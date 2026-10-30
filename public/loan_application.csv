@@ -1,0 +1,131 @@
+case_id,activity,timestamp,resource,loan_amount
+CASE-101,Submit Application,2026-09-01 08:30:00,System,15000
+CASE-101,Verify Identity & Documents,2026-09-01 09:15:00,Alice (Ops),15000
+CASE-101,Check Credit Score,2026-09-01 09:20:00,Automated Credit Bureau,15000
+CASE-101,Assess Loan Risk,2026-09-01 11:00:00,Charlie (Risk Analyst),15000
+CASE-101,Manager Approval,2026-09-03 14:30:00,David (Branch Manager),15000
+CASE-101,Approve Loan,2026-09-03 14:45:00,David (Branch Manager),15000
+CASE-101,Send Loan Offer,2026-09-03 15:00:00,System,15000
+CASE-101,Customer Accepted Offer,2026-09-04 10:20:00,Customer Portal,15000
+CASE-101,Disburse Funds,2026-09-04 11:00:00,Payment Gateway,15000
+CASE-102,Submit Application,2026-09-01 09:00:00,System,50000
+CASE-102,Verify Identity & Documents,2026-09-01 10:30:00,Bob (Ops),50000
+CASE-102,Check Credit Score,2026-09-01 10:35:00,Automated Credit Bureau,50000
+CASE-102,Assess Loan Risk,2026-09-01 14:00:00,Emma (Senior Risk),50000
+CASE-102,Manager Approval,2026-09-04 16:00:00,David (Branch Manager),50000
+CASE-102,Approve Loan,2026-09-04 16:15:00,David (Branch Manager),50000
+CASE-102,Send Loan Offer,2026-09-04 16:30:00,System,50000
+CASE-102,Customer Accepted Offer,2026-09-05 09:00:00,Customer Portal,50000
+CASE-102,Disburse Funds,2026-09-05 09:45:00,Payment Gateway,50000
+CASE-103,Submit Application,2026-09-01 10:00:00,System,8000
+CASE-103,Verify Identity & Documents,2026-09-01 11:15:00,Alice (Ops),8000
+CASE-103,Check Credit Score,2026-09-01 11:20:00,Automated Credit Bureau,8000
+CASE-103,Assess Loan Risk,2026-09-01 13:00:00,Charlie (Risk Analyst),8000
+CASE-103,Manager Approval,2026-09-03 11:00:00,David (Branch Manager),8000
+CASE-103,Approve Loan,2026-09-03 11:10:00,David (Branch Manager),8000
+CASE-103,Send Loan Offer,2026-09-03 11:30:00,System,8000
+CASE-103,Customer Declined Offer,2026-09-04 14:00:00,Customer Portal,8000
+CASE-103,Cancel Application,2026-09-04 14:15:00,System,8000
+CASE-104,Submit Application,2026-09-01 11:00:00,System,25000
+CASE-104,Verify Identity & Documents,2026-09-01 13:00:00,Bob (Ops),25000
+CASE-104,Request Additional Documents,2026-09-01 13:30:00,Bob (Ops),25000
+CASE-104,Verify Identity & Documents,2026-09-02 10:00:00,Bob (Ops),25000
+CASE-104,Check Credit Score,2026-09-02 10:10:00,Automated Credit Bureau,25000
+CASE-104,Assess Loan Risk,2026-09-02 14:00:00,Charlie (Risk Analyst),25000
+CASE-104,Manager Approval,2026-09-05 09:30:00,David (Branch Manager),25000
+CASE-104,Approve Loan,2026-09-05 09:45:00,David (Branch Manager),25000
+CASE-104,Send Loan Offer,2026-09-05 10:00:00,System,25000
+CASE-104,Customer Accepted Offer,2026-09-06 11:00:00,Customer Portal,25000
+CASE-104,Disburse Funds,2026-09-06 11:30:00,Payment Gateway,25000
+CASE-105,Submit Application,2026-09-01 13:00:00,System,12000
+CASE-105,Verify Identity & Documents,2026-09-01 14:00:00,Alice (Ops),12000
+CASE-105,Check Credit Score,2026-09-01 14:05:00,Automated Credit Bureau,12000
+CASE-105,Reject Loan,2026-09-01 14:10:00,Automated Risk Rule Engine,12000
+CASE-106,Submit Application,2026-09-02 08:45:00,System,30000
+CASE-106,Verify Identity & Documents,2026-09-02 09:30:00,Alice (Ops),30000
+CASE-106,Check Credit Score,2026-09-02 09:35:00,Automated Credit Bureau,30000
+CASE-106,Assess Loan Risk,2026-09-02 11:15:00,Emma (Senior Risk),30000
+CASE-106,Manager Approval,2026-09-05 15:00:00,David (Branch Manager),30000
+CASE-106,Approve Loan,2026-09-05 15:20:00,David (Branch Manager),30000
+CASE-106,Send Loan Offer,2026-09-05 15:40:00,System,30000
+CASE-106,Customer Accepted Offer,2026-09-07 10:15:00,Customer Portal,30000
+CASE-106,Disburse Funds,2026-09-07 10:45:00,Payment Gateway,30000
+CASE-107,Submit Application,2026-09-02 10:00:00,System,75000
+CASE-107,Verify Identity & Documents,2026-09-02 11:00:00,Bob (Ops),75000
+CASE-107,Check Credit Score,2026-09-02 11:05:00,Automated Credit Bureau,75000
+CASE-107,Assess Loan Risk,2026-09-02 15:00:00,Emma (Senior Risk),75000
+CASE-107,Manager Approval,2026-09-06 14:00:00,David (Branch Manager),75000
+CASE-107,Request Additional Documents,2026-09-06 14:30:00,David (Branch Manager),75000
+CASE-107,Verify Identity & Documents,2026-09-08 09:00:00,Bob (Ops),75000
+CASE-107,Assess Loan Risk,2026-09-08 11:00:00,Emma (Senior Risk),75000
+CASE-107,Manager Approval,2026-09-09 10:00:00,David (Branch Manager),75000
+CASE-107,Approve Loan,2026-09-09 10:15:00,David (Branch Manager),75000
+CASE-107,Send Loan Offer,2026-09-09 10:30:00,System,75000
+CASE-107,Customer Accepted Offer,2026-09-10 13:00:00,Customer Portal,75000
+CASE-107,Disburse Funds,2026-09-10 13:40:00,Payment Gateway,75000
+CASE-108,Submit Application,2026-09-02 13:30:00,System,5000
+CASE-108,Verify Identity & Documents,2026-09-02 14:15:00,Alice (Ops),5000
+CASE-108,Check Credit Score,2026-09-02 14:20:00,Automated Credit Bureau,5000
+CASE-108,Reject Loan,2026-09-02 14:25:00,Automated Risk Rule Engine,5000
+CASE-109,Submit Application,2026-09-03 08:30:00,System,18000
+CASE-109,Verify Identity & Documents,2026-09-03 09:15:00,Bob (Ops),18000
+CASE-109,Check Credit Score,2026-09-03 09:20:00,Automated Credit Bureau,18000
+CASE-109,Assess Loan Risk,2026-09-03 11:00:00,Charlie (Risk Analyst),18000
+CASE-109,Manager Approval,2026-09-06 11:30:00,David (Branch Manager),18000
+CASE-109,Approve Loan,2026-09-06 11:45:00,David (Branch Manager),18000
+CASE-109,Send Loan Offer,2026-09-06 12:00:00,System,18000
+CASE-109,Customer Accepted Offer,2026-09-07 09:30:00,Customer Portal,18000
+CASE-109,Disburse Funds,2026-09-07 10:00:00,Payment Gateway,18000
+CASE-110,Submit Application,2026-09-03 10:00:00,System,22000
+CASE-110,Verify Identity & Documents,2026-09-03 11:00:00,Alice (Ops),22000
+CASE-110,Check Credit Score,2026-09-03 11:05:00,Automated Credit Bureau,22000
+CASE-110,Assess Loan Risk,2026-09-03 14:00:00,Charlie (Risk Analyst),22000
+CASE-110,Manager Approval,2026-09-06 16:00:00,David (Branch Manager),22000
+CASE-110,Approve Loan,2026-09-06 16:15:00,David (Branch Manager),22000
+CASE-110,Send Loan Offer,2026-09-06 16:30:00,System,22000
+CASE-110,Customer Accepted Offer,2026-09-08 14:00:00,Customer Portal,22000
+CASE-110,Disburse Funds,2026-09-08 14:30:00,Payment Gateway,22000
+CASE-111,Submit Application,2026-09-03 13:00:00,System,60000
+CASE-111,Verify Identity & Documents,2026-09-03 14:00:00,Bob (Ops),60000
+CASE-111,Check Credit Score,2026-09-03 14:10:00,Automated Credit Bureau,60000
+CASE-111,Assess Loan Risk,2026-09-03 16:30:00,Emma (Senior Risk),60000
+CASE-111,Manager Approval,2026-09-07 11:00:00,David (Branch Manager),60000
+CASE-111,Reject Loan,2026-09-07 11:15:00,David (Branch Manager),60000
+CASE-112,Submit Application,2026-09-04 09:00:00,System,10000
+CASE-112,Verify Identity & Documents,2026-09-04 10:00:00,Alice (Ops),10000
+CASE-112,Check Credit Score,2026-09-04 10:05:00,Automated Credit Bureau,10000
+CASE-112,Assess Loan Risk,2026-09-04 11:30:00,Charlie (Risk Analyst),10000
+CASE-112,Manager Approval,2026-09-07 14:00:00,David (Branch Manager),10000
+CASE-112,Approve Loan,2026-09-07 14:10:00,David (Branch Manager),10000
+CASE-112,Send Loan Offer,2026-09-07 14:30:00,System,10000
+CASE-112,Customer Accepted Offer,2026-09-08 10:00:00,Customer Portal,10000
+CASE-112,Disburse Funds,2026-09-08 10:30:00,Payment Gateway,10000
+CASE-113,Submit Application,2026-09-04 11:00:00,System,14000
+CASE-113,Verify Identity & Documents,2026-09-04 12:00:00,Bob (Ops),14000
+CASE-113,Check Credit Score,2026-09-04 12:05:00,Automated Credit Bureau,14000
+CASE-113,Assess Loan Risk,2026-09-04 14:00:00,Charlie (Risk Analyst),14000
+CASE-113,Manager Approval,2026-09-07 16:30:00,David (Branch Manager),14000
+CASE-113,Approve Loan,2026-09-07 16:40:00,David (Branch Manager),14000
+CASE-113,Send Loan Offer,2026-09-07 17:00:00,System,14000
+CASE-113,Customer Declined Offer,2026-09-09 11:00:00,Customer Portal,14000
+CASE-113,Cancel Application,2026-09-09 11:15:00,System,14000
+CASE-114,Submit Application,2026-09-05 08:30:00,System,20000
+CASE-114,Verify Identity & Documents,2026-09-05 09:15:00,Alice (Ops),20000
+CASE-114,Check Credit Score,2026-09-05 09:20:00,Automated Credit Bureau,20000
+CASE-114,Assess Loan Risk,2026-09-05 11:00:00,Charlie (Risk Analyst),20000
+CASE-114,Manager Approval,2026-09-08 14:00:00,David (Branch Manager),20000
+CASE-114,Approve Loan,2026-09-08 14:15:00,David (Branch Manager),20000
+CASE-114,Send Loan Offer,2026-09-08 14:30:00,System,20000
+CASE-114,Customer Accepted Offer,2026-09-09 15:00:00,Customer Portal,20000
+CASE-114,Disburse Funds,2026-09-09 15:30:00,Payment Gateway,20000
+CASE-115,Submit Application,2026-09-05 10:00:00,System,35000
+CASE-115,Verify Identity & Documents,2026-09-05 11:00:00,Bob (Ops),35000
+CASE-115,Request Additional Documents,2026-09-05 11:30:00,Bob (Ops),35000
+CASE-115,Verify Identity & Documents,2026-09-07 09:00:00,Bob (Ops),35000
+CASE-115,Check Credit Score,2026-09-07 09:10:00,Automated Credit Bureau,35000
+CASE-115,Assess Loan Risk,2026-09-07 14:00:00,Emma (Senior Risk),35000
+CASE-115,Manager Approval,2026-09-10 10:00:00,David (Branch Manager),35000
+CASE-115,Approve Loan,2026-09-10 10:15:00,David (Branch Manager),35000
+CASE-115,Send Loan Offer,2026-09-10 10:30:00,System,35000
+CASE-115,Customer Accepted Offer,2026-09-11 11:00:00,Customer Portal,35000
+CASE-115,Disburse Funds,2026-09-11 11:30:00,Payment Gateway,35000

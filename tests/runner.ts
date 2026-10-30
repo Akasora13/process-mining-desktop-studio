@@ -1,0 +1,86 @@
+import { TestRegistry } from './harness/testUtils.js';
+
+// Tier 1 imports
+import './tier1/test_f1_load_sample.js';
+import './tier1/test_f2_parse_dfg.js';
+import './tier1/test_f3_serde_contracts.js';
+import './tier1/test_f4_elk_layout.js';
+import './tier1/test_f5_activity_node.js';
+import './tier1/test_f6_transition_edge.js';
+import './tier1/test_f7_threshold_sliders.js';
+import './tier1/test_f8_variant_sidebar.js';
+import './tier1/test_f9_header_kpis.js';
+import './tier1/test_f10_upload_wizard.js';
+import './tier1/test_f11_app_integration.js';
+
+// Tier 2 imports
+import './tier2/test_tier2_boundaries.js';
+
+// Tier 3 imports
+import './tier3/test_tier3_pairwise.js';
+
+// Tier 4 imports
+import './tier4/test_tier4_scenarios.js';
+
+// Tier 5 Adversarial imports
+import './tier5_adversarial_1.js';
+import './tier5_adversarial_2.js';
+
+async function runAllTests() {
+  const tests = TestRegistry.getTests();
+  console.log(`\n======================================================`);
+  console.log(`   PROCESS MINING STUDIO — E2E TEST SUITE RUNNER`);
+  console.log(`======================================================\n`);
+  console.log(`Total Registered Tests: ${tests.length}\n`);
+
+  let passed = 0;
+  let failed = 0;
+  const failures: { name: string; suite: string; error: string }[] = [];
+
+  let currentSuite = '';
+
+  for (const t of tests) {
+    if (t.suite !== currentSuite) {
+      currentSuite = t.suite;
+      console.log(`\n--- [${currentSuite}] ---`);
+    }
+
+    const start = Date.now();
+    try {
+      await t.fn();
+      const dur = Date.now() - start;
+      console.log(`  ✓ ${t.name} (${dur}ms)`);
+      passed++;
+    } catch (err: any) {
+      const dur = Date.now() - start;
+      console.log(`  ✗ ${t.name} (${dur}ms)`);
+      console.log(`    Error: ${err.message}`);
+      failed++;
+      failures.push({ name: t.name, suite: t.suite, error: err.stack || err.message });
+    }
+  }
+
+  console.log(`\n======================================================`);
+  console.log(`   EXECUTION SUMMARY`);
+  console.log(`======================================================`);
+  console.log(`Passed: ${passed}`);
+  console.log(`Failed: ${failed}`);
+  console.log(`Total:  ${tests.length}`);
+
+  if (failed > 0) {
+    console.log(`\nFAILURES DETAIL:`);
+    for (const f of failures) {
+      console.log(`\n[${f.suite}] ${f.name}`);
+      console.log(f.error);
+    }
+    process.exit(1);
+  } else {
+    console.log(`\nALL TESTS PASSED CLEANLY!\n`);
+    process.exit(0);
+  }
+}
+
+runAllTests().catch(err => {
+  console.error('Fatal test runner error:', err);
+  process.exit(1);
+});

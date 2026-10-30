@@ -1,0 +1,99 @@
+order_id,task_name,event_time,staff_or_station,order_value
+PZ-201,Order Placed Online,2026-10-15 18:05:00,Mobile App,125000
+PZ-201,Confirm Order & Payment,2026-10-15 18:06:00,Payment Gateway,125000
+PZ-201,Prepare Dough & Toppings,2026-10-15 18:08:00,Chef Marco,125000
+PZ-201,Bake in Stone Oven,2026-10-15 18:15:00,Oven Master Mario,125000
+PZ-201,Quality Inspection,2026-10-15 18:27:00,Chef Marco,125000
+PZ-201,Box & Package Order,2026-10-15 18:28:00,Packaging Station,125000
+PZ-201,Assign Delivery Driver,2026-10-15 18:32:00,Dispatch System,125000
+PZ-201,Driver Out for Delivery,2026-10-15 18:35:00,Driver Kevin,125000
+PZ-201,Order Delivered,2026-10-15 18:55:00,Driver Kevin,125000
+PZ-202,Order Placed Online,2026-10-15 18:10:00,Website,180000
+PZ-202,Confirm Order & Payment,2026-10-15 18:11:00,Payment Gateway,180000
+PZ-202,Prepare Dough & Toppings,2026-10-15 18:14:00,Chef Luigi,180000
+PZ-202,Bake in Stone Oven,2026-10-15 18:22:00,Oven Master Mario,180000
+PZ-202,Quality Inspection,2026-10-15 18:35:00,Chef Luigi,180000
+PZ-202,Box & Package Order,2026-10-15 18:36:00,Packaging Station,180000
+PZ-202,Assign Delivery Driver,2026-10-15 19:15:00,Dispatch System,180000
+PZ-202,Driver Out for Delivery,2026-10-15 19:20:00,Driver Budi,180000
+PZ-202,Order Delivered,2026-10-15 19:42:00,Driver Budi,180000
+PZ-203,Dine-in Order Placed,2026-10-15 18:15:00,Waiter Sarah,95000
+PZ-203,Confirm Order & Payment,2026-10-15 18:16:00,POS Terminal,95000
+PZ-203,Prepare Dough & Toppings,2026-10-15 18:18:00,Chef Marco,95000
+PZ-203,Bake in Stone Oven,2026-10-15 18:25:00,Oven Master Mario,95000
+PZ-203,Quality Inspection,2026-10-15 18:37:00,Chef Marco,95000
+PZ-203,Serve at Table,2026-10-15 18:39:00,Waiter Sarah,95000
+PZ-204,Order Placed Online,2026-10-15 18:20:00,Mobile App,150000
+PZ-204,Confirm Order & Payment,2026-10-15 18:21:00,Payment Gateway,150000
+PZ-204,Prepare Dough & Toppings,2026-10-15 18:24:00,Chef Luigi,150000
+PZ-204,Bake in Stone Oven,2026-10-15 18:32:00,Oven Master Mario,150000
+PZ-204,Quality Inspection,2026-10-15 18:45:00,Chef Luigi,150000
+PZ-204,Inspection Failed - Remake,2026-10-15 18:46:00,Chef Luigi,150000
+PZ-204,Prepare Dough & Toppings,2026-10-15 18:48:00,Chef Luigi,150000
+PZ-204,Bake in Stone Oven,2026-10-15 18:55:00,Oven Master Mario,150000
+PZ-204,Quality Inspection,2026-10-15 19:07:00,Chef Luigi,150000
+PZ-204,Box & Package Order,2026-10-15 19:08:00,Packaging Station,150000
+PZ-204,Assign Delivery Driver,2026-10-15 19:12:00,Dispatch System,150000
+PZ-204,Driver Out for Delivery,2026-10-15 19:16:00,Driver Kevin,150000
+PZ-204,Order Delivered,2026-10-15 19:35:00,Driver Kevin,150000
+PZ-205,Takeaway Order Placed,2026-10-15 18:25:00,Cashier Lisa,85000
+PZ-205,Confirm Order & Payment,2026-10-15 18:26:00,Cashier Lisa,85000
+PZ-205,Prepare Dough & Toppings,2026-10-15 18:28:00,Chef Marco,85000
+PZ-205,Bake in Stone Oven,2026-10-15 18:35:00,Oven Master Mario,85000
+PZ-205,Quality Inspection,2026-10-15 18:47:00,Chef Marco,85000
+PZ-205,Box & Package Order,2026-10-15 18:48:00,Packaging Station,85000
+PZ-205,Customer Collected,2026-10-15 18:52:00,Counter Pick-up,85000
+PZ-206,Order Placed Online,2026-10-15 18:30:00,Website,210000
+PZ-206,Confirm Order & Payment,2026-10-15 18:31:00,Payment Gateway,210000
+PZ-206,Prepare Dough & Toppings,2026-10-15 18:35:00,Chef Luigi,210000
+PZ-206,Bake in Stone Oven,2026-10-15 18:45:00,Oven Master Mario,210000
+PZ-206,Quality Inspection,2026-10-15 18:58:00,Chef Luigi,210000
+PZ-206,Box & Package Order,2026-10-15 18:59:00,Packaging Station,210000
+PZ-206,Assign Delivery Driver,2026-10-15 19:35:00,Dispatch System,210000
+PZ-206,Driver Out for Delivery,2026-10-15 19:38:00,Driver Budi,210000
+PZ-206,Order Delivered,2026-10-15 19:59:00,Driver Budi,210000
+PZ-207,Order Placed Online,2026-10-15 18:40:00,Mobile App,320000
+PZ-207,Confirm Order & Payment,2026-10-15 18:41:00,Payment Gateway,320000
+PZ-207,Ingredient Out of Stock,2026-10-15 18:44:00,Inventory Check,320000
+PZ-207,Order Cancelled,2026-10-15 18:45:00,Call Center Rep,320000
+PZ-207,Refund Processed,2026-10-15 18:48:00,Finance System,320000
+PZ-208,Order Placed Online,2026-10-15 18:45:00,Website,110000
+PZ-208,Confirm Order & Payment,2026-10-15 18:46:00,Payment Gateway,110000
+PZ-208,Prepare Dough & Toppings,2026-10-15 18:48:00,Chef Marco,110000
+PZ-208,Bake in Stone Oven,2026-10-15 18:55:00,Oven Master Mario,110000
+PZ-208,Quality Inspection,2026-10-15 19:07:00,Chef Marco,110000
+PZ-208,Box & Package Order,2026-10-15 19:08:00,Packaging Station,110000
+PZ-208,Assign Delivery Driver,2026-10-15 19:10:00,Dispatch System,110000
+PZ-208,Driver Out for Delivery,2026-10-15 19:14:00,Driver Alex,110000
+PZ-208,Order Delivered,2026-10-15 19:32:00,Driver Alex,110000
+PZ-209,Dine-in Order Placed,2026-10-15 18:50:00,Waiter Sarah,145000
+PZ-209,Confirm Order & Payment,2026-10-15 18:51:00,POS Terminal,145000
+PZ-209,Prepare Dough & Toppings,2026-10-15 18:54:00,Chef Luigi,145000
+PZ-209,Bake in Stone Oven,2026-10-15 19:02:00,Oven Master Mario,145000
+PZ-209,Quality Inspection,2026-10-15 19:15:00,Chef Luigi,145000
+PZ-209,Serve at Table,2026-10-15 19:17:00,Waiter Sarah,145000
+PZ-210,Takeaway Order Placed,2026-10-15 18:55:00,Cashier Lisa,165000
+PZ-210,Confirm Order & Payment,2026-10-15 18:56:00,Cashier Lisa,165000
+PZ-210,Prepare Dough & Toppings,2026-10-15 18:59:00,Chef Marco,165000
+PZ-210,Bake in Stone Oven,2026-10-15 19:08:00,Oven Master Mario,165000
+PZ-210,Quality Inspection,2026-10-15 19:20:00,Chef Marco,165000
+PZ-210,Box & Package Order,2026-10-15 19:21:00,Packaging Station,165000
+PZ-210,Customer Collected,2026-10-15 19:26:00,Counter Pick-up,165000
+PZ-211,Order Placed Online,2026-10-15 19:00:00,Mobile App,135000
+PZ-211,Confirm Order & Payment,2026-10-15 19:01:00,Payment Gateway,135000
+PZ-211,Prepare Dough & Toppings,2026-10-15 19:04:00,Chef Luigi,135000
+PZ-211,Bake in Stone Oven,2026-10-15 19:12:00,Oven Master Mario,135000
+PZ-211,Quality Inspection,2026-10-15 19:25:00,Chef Luigi,135000
+PZ-211,Box & Package Order,2026-10-15 19:26:00,Packaging Station,135000
+PZ-211,Assign Delivery Driver,2026-10-15 20:05:00,Dispatch System,135000
+PZ-211,Driver Out for Delivery,2026-10-15 20:08:00,Driver Alex,135000
+PZ-211,Order Delivered,2026-10-15 20:30:00,Driver Alex,135000
+PZ-212,Order Placed Online,2026-10-15 19:05:00,Website,140000
+PZ-212,Confirm Order & Payment,2026-10-15 19:06:00,Payment Gateway,140000
+PZ-212,Prepare Dough & Toppings,2026-10-15 19:09:00,Chef Marco,140000
+PZ-212,Bake in Stone Oven,2026-10-15 19:18:00,Oven Master Mario,140000
+PZ-212,Quality Inspection,2026-10-15 19:30:00,Chef Marco,140000
+PZ-212,Box & Package Order,2026-10-15 19:31:00,Packaging Station,140000
+PZ-212,Assign Delivery Driver,2026-10-15 19:34:00,Dispatch System,140000
+PZ-212,Driver Out for Delivery,2026-10-15 19:38:00,Driver Kevin,140000
+PZ-212,Order Delivered,2026-10-15 19:58:00,Driver Kevin,140000
