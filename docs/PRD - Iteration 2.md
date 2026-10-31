@@ -3,7 +3,7 @@
 
 **Author**: Antigravity Pair Programmer & Product Architect  
 **Status**: Approved Specification  
-**Version**: 2.0.0  
+**Version**: 2.1.0 (Updated with Canvas Controls, Arrowheads, Compact Nodes & Floating Inspector)  
 **Target Date**: Iteration 2  
 **Repository**: [Akasora13/process-mining-desktop-studio](https://github.com/Akasora13/process-mining-desktop-studio)
 
@@ -13,16 +13,26 @@
 
 Iteration 1 successfully established the core foundation: Tauri v2 desktop shell, high-performance native Rust Directly-Follows Graph (DFG) engine, outlier-resilient **Median Duration** bottleneck detection, dual threshold sliders, variant clustering, and multi-delimiter CSV ingestion.
 
-**Iteration 2 transforms this prototype into a dynamic investigation studio.** Rather than viewing a static graph, analysts can watch events unfold in simulated time, inspect specific bottlenecks and activities with granular drill-down metrics, filter cases across multiple operational dimensions (Celonis-style), and explore graph topology with intelligent threshold sliders that guarantee a Happy-Path floor.
+**Iteration 2 transforms this prototype into an ergonomic, dynamic investigation studio.** Rather than viewing a static graph, analysts can watch events unfold in simulated time, inspect specific bottlenecks and activities with floating drill-down windows, filter cases across multiple operational dimensions (Celonis-style), navigate with directional arrowheads, and explore graph topology with intelligent threshold sliders that guarantee a Happy-Path floor.
 
 ### In-Scope for Iteration 2:
-1. **Token Simulation & Process Animation Replay**: Animated tokens traversing edges based on historical timestamps with play/pause/scrubbing and speed controls.
-2. **Interactive Node & Edge Inspector**: Granular drill-down drawer revealing durations, frequency, resources, and associated Case IDs upon clicking any node or edge.
-3. **Multi-Dimensional Case Slicing Engine**: Rich multi-filter system supporting Case ID search, Activity inclusion/exclusion, Timeframe / Date range, and Throughput time.
+1. **Token Simulation & Process Animation Replay**: Animated SVG particles traversing edges based on historical timestamps with play/pause/scrubbing and speed controls (`1x`, `5x`, `20x`, `50x`).
+2. **Interactive Node & Edge Inspector (Floating Window + Studio Sidebar)**:
+   - Clicking an Activity Node or Transition Edge opens an instant **Floating Detail Popover / Window** and populates the **Studio Sidebar** with granular metrics (Frequency, Mean, Median, Min, Max durations, Resources, and Case IDs).
+3. **Multi-Dimensional Case Slicing Engine (Celonis-Style)**:
+   - Case ID multi-select / search.
+   - Activity Crop: Mandatory (`CONTAINS`) vs Exclude (`EXCLUDES`).
+   - Timeframe / Date Range picker (`BETWEEN`).
+   - Throughput / Lead time threshold filters.
 4. **Smart Sliders with Happy-Path Floor Invariant**: 
-   - 0% Activity slider guarantees preservation of all Happy Path activities.
-   - 0% Path slider displays the canonical non-cyclic forward path, smoothly expanding into alternative branches and recursive rework loops as the slider increases to 100%.
-5. **Modernized UI Layout & Studio Sidebar**: Relocation of top KPI summary cards into an integrated multi-tab Right Sidebar, freeing vertical screen real estate for the canvas and simulation timeline.
+   - **0% Activity Slider**: Guarantees preservation of all Happy Path activities (never produces an empty/broken graph).
+   - **0% Path Slider**: Displays the canonical non-cyclic forward path, smoothly expanding into alternative branches and recursive rework loops as the slider increases to 100%.
+5. **Canvas UX Refinements & Anti-Spaghetti Node Redesign**:
+   - **Directional Arrowheads**: Prominent arrowheads (`markerEnd: MarkerType.ArrowClosed`) on all transition edges to eliminate flow ambiguity.
+   - **Compact Node Anatomy (Anti-Bloat)**: Downsize nodes from 220px x 85px to sleek ~170px x 48px cards. Eliminate redundant repeating "cases" text; display clear activity name, concise frequency badge (e.g. `15x`), and minimalist Start/End indicator pips.
+   - **Metric Toggle Rename**: Rename toggle from `Performance` to **`Time`** (toggles between **Frequency** vs **Time**).
+   - **Deduplicated Canvas Controls**: Remove duplicate bottom-left zoom controls. Consolidate into a sleek top toolbar control group/dropdown containing **Zoom In**, **Zoom Out**, **Fit View**, and **Toggle Interactivity** (Lock/Unlock Pan & Zoom).
+6. **Modernized UI Layout & Studio Hub Sidebar**: Relocate top KPI summary cards into an integrated multi-tab Right Sidebar (`[KPI] [Variants] [Inspector] [Filters]`), freeing vertical canvas height for the simulation timeline controller.
 
 ### Deferred to Iteration 3:
 * Conformance Checking & Deviation Matrix (Fitness against normative models).
@@ -35,154 +45,160 @@ Iteration 1 successfully established the core foundation: Tauri v2 desktop shell
 ## 2. Feature Specifications
 
 ```
-+---------------------------------------------------------------------------------------------------+
-|                                            HEADER BAR                                             |
-|  [Logo] Process Mining Studio | Dataset: [Loan App v] | [Upload CSV] | Active Filters: [2 Active] |
-+---------------------------------------------------------------------------------------------------+
-|                                 SIMULATION TIMELINE CONTROLLER                                    |
-|  [> Play] [|| Pause] [<< Reset] [Speed: 5x v]  |====o===================| 2026-03-15 14:30:00     |
-+----------------------------------------------------------------------------------+----------------+
-|                                                                                  | STUDIO SIDEBAR |
-|                                                                                  | [KPI][Var][Ins]|
-|                               CANVAS WORKSPACE                                   |----------------|
-|                                                                                  | Selected Node: |
-|   (Start)                                                                        | Assess Risk    |
-|      |                                                                           | Frequency: 15  |
-|      v                                                                           | Median: 2.1d   |
-|   [Submit Form]                                                                  | Inflow / Out:  |
-|      |                                                                           | - From Review  |
-|      v                                                                           | - To Approval  |
-|   [Assess Risk] ===== (Red Bottleneck / Tokens Flowing) ====> [Manager Approval] | Cases (15):    |
-|      |                                                               |           | #1001, #1004...|
-|      +-- (Rework loop: 0% hides, 100% shows) <-----------------------+           |                |
-|                                                                                  |                |
-+----------------------------------------------------------------------------------+----------------+
-|  SLIDERS: Activity % [========o] (Min: Happy Path) | Path % [====o=====] (0%: Clean -> 100%: All)|
-+---------------------------------------------------------------------------------------------------+
++---------------------------------------------------------------------------------------------------------------+
+|                                                HEADER BAR                                                     |
+|  [Logo] Process Mining Studio | Dataset: [Loan App v] | [Upload CSV] | Active Filters: [2 Active] (Reset)     |
++---------------------------------------------------------------------------------------------------------------+
+|                                     SIMULATION TIMELINE CONTROLLER                                            |
+|  [> Play] [|| Pause] [<< Reset] [Speed: 5x v]  |====o===================| 2026-03-15 14:30:00                 |
++----------------------------------------------------------------------------------------------+----------------+
+|  TOOLBAR: Metric: [Freq | Time v] | Sliders: Act [====o] Path [==o===] | Canvas: [View Controls v]| STUDIO SIDEBAR |
++----------------------------------------------------------------------------------------------+ [KPI][Var][Ins]|
+|                                                                                              |----------------|
+|   (Start)                                                                                    | Selected Edge: |
+|      |                                                                                       | Assess -> Appr |
+|      v  (Clear Directional Arrow)                                                            | Calls: 15x     |
+|   +-----------------------+                                                                  | Median: 2.1d   |
+|   | 1. Submit Form   [15x]|                                                                  | Mean:   2.6d   |
+|   +-----------------------+                                                                  | Min:    1.2d   |
+|      |                                                                                       | Max:    4.8d   |
+|      v                                                                                       | Severity: High |
+|   +-----------------------+       (Bottleneck Arrow + Flowing Tokens)        +--------------+| Cases:         |
+|   | 2. Assess Risk   [15x]| ===============================================> | 3. Appr [14x]|| #1001, #1004...|
+|   +-----------------------+                                                  +--------------+|                |
+|      |                                                                              |        |                |
+|      +-- (Rework loop: 0% hides, 100% reveals) <------------------------------------+        |                |
+|                                                                                              |                |
++----------------------------------------------------------------------------------------------+----------------+
 ```
+
+---
 
 ### Feature 1: Token Simulation & Process Animation Replay
 
 #### 1.1 Objective & Mathematical Model
-Simulate the chronological execution of cases as visible moving tokens (SVG particles) traveling across transition edges.
+Simulate chronological process execution as animated SVG particles traveling along transition edges.
 * Let each event $e_i = (c, a, t)$ represent Case $c$, Activity $a$, and Timestamp $t$.
 * A transition edge between $(a_i \to a_{i+1})$ in Case $c$ spans time window $[t_i, t_{i+1}]$.
-* Virtual simulation time $T_{sim}(\tau)$ advances linearly:
+* Virtual simulation time advances linearly:
   $$T_{sim}(\tau) = T_{min} + \tau \cdot \text{speed\_multiplier}$$
-* A token for Case $c$ is active on edge $e = (a_i \to a_{i+1})$ if:
-  $$t_i \le T_{sim}(\tau) \le t_{i+1}$$
+* A token is active on edge $e = (a_i \to a_{i+1})$ if $t_i \le T_{sim}(\tau) \le t_{i+1}$.
 * Normalized position $p \in [0, 1]$ of the token along the SVG edge path:
   $$p = \frac{T_{sim}(\tau) - t_i}{t_{i+1} - t_i}$$
-* In performance-critical graphs, tokens on identical edges during identical timeframes batch-render without dropping below 60 FPS.
+* Rendered at 60 FPS using requestAnimationFrame with token pooling to prevent memory spikes on large logs.
 
 #### 1.2 User Controls
-* **Play / Pause**: Start/pause playback.
+* **Play / Pause**: Toggle simulation playback.
 * **Timeline Scrubber**: Drag slider across $[T_{min}, T_{max}]$ to jump to specific points in time.
-* **Speed Multiplier**: Toggle between `1x`, `5x`, `20x`, `50x`, `200x` real-time compression.
-* **Active Token Counter**: Displays how many cases are currently in-flight.
+* **Speed Multipliers**: `1x`, `5x`, `20x`, `50x`, `200x`.
+* **Active Token Counter**: Displays currently active in-flight cases.
 
 ---
 
-### Feature 2: Interactive Node & Edge Inspector Panel
+### Feature 2: Interactive Node & Edge Inspector (Floating Window + Studio Sidebar)
 
-#### 2.1 Node Inspector (Triggered by clicking an Activity Node)
-When an analyst selects a node in the diagram:
-1. **Activity Identity**: Name, absolute frequency, case coverage (% of all cases touching this activity).
-2. **Start / End Classification**: Whether this activity acts as a process initiation or terminal node.
-3. **Inflow Transitions**: List of immediate predecessor activities, transition counts, and median durations.
-4. **Outflow Transitions**: List of immediate successor activities, transition counts, and median durations.
-5. **Resources Involved**: Frequency of events handled by each actor/role for this activity.
-6. **Case IDs**: Clickable list of Case IDs that executed this activity (clicking a Case ID filters canvas to that case).
+#### 2.1 Interactive Click Behavior & Floating Window
+* When any Activity Node or Transition Edge is clicked:
+  1. An instant **Floating Detail Window / Popover** anchors adjacent to the clicked item on the canvas.
+  2. The **Studio Sidebar** switches automatically to the **Inspector** tab for persistent, deep analysis.
 
-#### 2.2 Edge Inspector (Triggered by clicking a Transition Edge)
-When an analyst selects a transition arrow:
-1. **Source & Target**: e.g., `Assess Loan Risk` $\to$ `Manager Approval`.
-2. **Transition Metrics**: Total count, percentage of cases traversing this edge.
-3. **Duration Profile**:
-   * **Median Duration** (Primary metric)
-   * **Mean Duration**
-   * **Min & Max Duration** (identifies outliers)
-4. **Bottleneck Status**: Green (Healthy) / Amber (Moderate) / Red (Severe bottleneck, $> 75\text{th}$ percentile).
-5. **Case Breakdown Table**: Case ID, actual start timestamp, completion timestamp, and transition duration.
+#### 2.2 Edge Inspector Metrics
+* **Identity**: Source Activity $\to$ Target Activity (e.g. `Assess Loan Risk` $\to$ `Manager Approval`).
+* **Volume Metrics**: Total Invocations (Calls count), Case Percentage (% of cases taking this path).
+* **Comprehensive Duration Profile**:
+  * **Median Duration** (Primary metric, outlier-resistant).
+  * **Mean Duration** (Average transition time).
+  * **Min Duration** (Fastest execution record).
+  * **Max Duration** (Slowest bottleneck outlier).
+* **Severity Status**: Normal (Green) / Moderate (Amber) / Critical Bottleneck (Red).
+* **Case Roster**: List of individual Case IDs with their specific start time, end time, and delta.
+
+#### 2.3 Node Inspector Metrics
+* **Identity**: Activity Name, Absolute Frequency, Case Coverage percentage.
+* **Topology**: In-Degree (predecessors) and Out-Degree (successors) with volume deltas.
+* **Resources**: Actors/roles executing this activity.
+* **Case Roster**: Clickable Case IDs passing through this node.
 
 ---
 
 ### Feature 3: Multi-Dimensional Case Slicing Engine (Celonis-Style)
 
 #### 3.1 Filter Dimensions
-The slicing engine acts as a pre-filter before DFG graph generation and metric calculation:
+Acts as a reactive pre-filter before DFG graph generation and metric calculation:
 
 | Filter Type | Operator | Behavior |
 | :--- | :--- | :--- |
-| **Activity Crop (Mandatory)** | `CONTAINS` | Retains only cases that passed through specified activity (e.g. `Assess Loan Risk`). |
-| **Activity Exclusion** | `EXCLUDES` | Drops cases that executed specified activity (e.g. exclude cases requiring `Request Additional Documents`). |
-| **Process Endpoints** | `STARTS_WITH` / `ENDS_WITH` | Filters cases by their exact entry or exit activity. |
+| **Activity Crop (Mandatory)** | `CONTAINS` | Retains only cases that executed specified activity. |
+| **Activity Exclusion** | `EXCLUDES` | Drops cases that executed specified activity (e.g. remove rework cases). |
+| **Process Endpoints** | `STARTS_WITH` / `ENDS_WITH` | Filters cases by initial or final activity. |
 | **Timeframe / Date Range** | `BETWEEN(t_start, t_end)` | Filters cases active within a defined chronological window. |
-| **Throughput Time** | `DURATION >= X` / `<= Y` | Identifies cases taking longer or shorter than threshold (e.g. lead time $> 5 \text{ days}$). |
-| **Case ID Search** | `IN [id1, id2, ...]` | Direct search / multi-select of specific case identifiers. |
+| **Throughput Time** | `DURATION >= X` / `<= Y` | Identifies cases exceeding lead time thresholds. |
+| **Case ID Search** | `IN [id1, id2, ...]` | Search / multi-select specific case identifiers. |
 
 #### 3.2 Reactive Cascade
-When any filter is applied or removed:
-1. Filtered event subset $E_{filtered}$ is determined.
-2. DFG transitions, median bottleneck durations, and trace variants are recalculated instantly.
-3. ELK.js layout refreshes smoothly, preserving user zoom/pan state where possible.
-4. Active filter count badge displayed in HeaderBar (`"2 Filters Active"` with 1-click Reset).
+Applying or removing any filter triggers immediate graph recomputation, variant re-clustering, and layout update, with an active filter badge in the HeaderBar.
 
 ---
 
 ### Feature 4: Smart Threshold Sliders with Happy-Path Floor Invariant
 
 #### 4.1 Activity Slider (Happy-Path Baseline Guarantee)
-* **Problem in Iteration 1**: Sliding Activity % down to 0% could reduce the graph to a single disconnected node or empty canvas, which provides zero analytical value.
-* **Iteration 2 Invariant**:
-  * Let $HP_{activities} = \{ a \in \text{Variant \#1} \}$ be the set of unique activities belonging to the most frequent execution trace (**Happy Path**).
-  * Let $k_{min} = |HP_{activities}|$.
-  * **Floor Rule**: At `activityPct = 0%`, the active activity set $A_{active}$ is guaranteed to include **100% of $HP_{activities}$**:
-    $$A_{active}(0\%) = HP_{activities}$$
-  * For $\text{activityPct} > 0\%$, additional activities outside the Happy Path are introduced ordered strictly by descending total frequency:
-    $$|A_{active}(p)| = k_{min} + \lceil (|A_{total}| - k_{min}) \times p \rceil$$
+* **Floor Rule**: At `activityPct = 0%`, the active activity set $A_{active}$ is guaranteed to include **100% of the Happy Path activities** (Variant #1):
+  $$A_{active}(0\%) = HP_{activities}$$
+* Moving the slider towards $100\%$ progressively introduces secondary activities ordered strictly by descending frequency.
 
 #### 4.2 Path Slider (Canonical vs Rework Progressive Disclosure)
-* **Problem in Iteration 1**: Path filtering pruned edges purely by arbitrary volume, sometimes severing necessary process continuity.
-* **Iteration 2 Invariant**:
-  * **At `pathPct = 0%`**: Display **only the canonical non-cyclic forward transitions** connecting active nodes in the Happy Path. Self-loops ($A \to A$) and backward/rework edges ($B \to A$ where $B$ is downstream) are hidden to reveal the pure forward process flow.
-  * **As `pathPct` increases from $0\% \to 50\%$**: Secondary forward alternative branches connecting active nodes are revealed.
-  * **As `pathPct` increases from $50\% \to 100\%$**: Recursive loops, rework cycles, and low-frequency edge deviations are progressively rendered.
-  * **At `pathPct = 100%`**: All discovered transitions between active nodes are displayed.
+* **At `pathPct = 0%`**: Display **only the canonical non-cyclic forward transitions** connecting active nodes in the Happy Path (hides self-loops $A \to A$ and backward cycles $B \to A$).
+* **At `0% - 50%`**: Introduces alternative forward branches connecting active nodes.
+* **At `50% - 100%`**: Progressively reveals recursive loops, rework cycles, and low-frequency edge deviations.
+* **At `100%`**: Displays all discovered transitions between active nodes.
 
 ---
 
-### Feature 5: Modernized UI Layout & Studio Sidebar
+### Feature 5: Canvas UX Refinements & Anti-Spaghetti Redesign
 
-#### 5.1 Clean HeaderBar
-* Strip the 5 top summary cards out of the top navigation bar to reclaim ~90px of vertical canvas height.
-* Retain:
-  * Brand & Title: `Process Mining Desktop Studio`
-  * Dataset Switcher: Quick toggle between `Loan Application`, `Pizza Orders`, and `Upload Custom CSV`.
-  * Active Filter Indicator: Pill badge showing active filters with quick-clear button.
-  * Simulation Playback Bar: Integrated playback controls and speed toggle.
+#### 5.1 Clear Directional Arrowheads
+* All edges render with prominent, high-contrast closed arrowheads (`markerEnd: { type: MarkerType.ArrowClosed }`).
+* Arrowhead colors match edge bottleneck status (Green $\to$ Amber $\to$ Red) to clearly communicate both **flow direction** and **delay severity**.
 
-#### 5.2 Studio Hub (Right Sidebar)
-Consolidated tabbed drawer containing 4 functional tabs:
-1. **Summary & KPIs Tab**:
-   * Total Cases, Total Events, Distinct Activities, Distinct Variants.
-   * Process Lead Time (Median & Mean).
-   * Filtered vs Total Case ratio (e.g. `12 / 15 Cases (80%)`).
-2. **Variants Tab**:
-   * Ranked list of execution patterns.
-   * Happy Path badge on Variant #1.
-   * "Highlight on Canvas" toggle.
-3. **Inspector Tab**:
-   * Context-sensitive: switches automatically between **Node Inspector** and **Edge Inspector** upon canvas click.
-   * Detail statistics, transition times, resource lists, and affected Case IDs.
-4. **Slicing & Filters Tab**:
-   * Accordion controls for Activity Crop (Contains/Excludes), Date Range Picker, and Case Search.
+#### 5.2 Compact Node Anatomy (Anti-Bloat)
+* Node dimensions reduced from 220px x 85px to a streamlined ~170px x 48px card.
+* **Eliminate Text Bloat**: Remove redundant repeating words like `"cases"`, `"cases"`, `"cases"`.
+* **Clean Card Layout**:
+  * Left: Status pip / dot (Green for Start, Slate for Internal, Red for End).
+  * Center: Activity Name (clean font, bold, truncated with tooltip if necessary).
+  * Right: Compact Frequency Pill (e.g. `15x`).
+* Drastically reduces canvas crowding, preventing spaghetti-diagram confusion on complex event logs.
+
+#### 5.3 Metric Nomenclature
+* Rename metric toggle from `Performance` to **`Time`** in the control toolbar (options: **Frequency** vs **Time**, with Median vs Mean duration selection).
+
+#### 5.4 Deduplicated Canvas Controls & Dropdown
+* Remove the redundant bottom-left zoom controls overlay (`<Controls />`).
+* Move canvas viewport management into the top control toolbar as a compact button group or dropdown:
+  * **Zoom In** (`+`)
+  * **Zoom Out** (`-`)
+  * **Fit View** (`[ ]`)
+  * **Toggle Interactivity** (`Lock / Unlock` canvas dragging & zooming)
+
+---
+
+### Feature 6: Modernized UI Layout & Studio Hub Sidebar
+
+#### 6.1 Clean HeaderBar
+* Strip the 5 top summary cards from the top bar to reclaim vertical screen space.
+* Retain: Logo/Title, Dataset Switcher, Active Filter Pills, and CSV Upload trigger.
+
+#### 6.2 Studio Hub (Right Sidebar)
+Consolidated multi-tab drawer:
+1. **Summary & KPIs Tab**: Total Cases, Total Events, Distinct Activities, Variants, Lead Time.
+2. **Variants Tab**: Ranked execution traces, Happy Path badge, "Highlight on Canvas" toggle.
+3. **Inspector Tab**: Contextual deep-dive for selected Node or Edge.
+4. **Slicing & Filters Tab**: Accordion controls for Activity Crop, Date Range, and Case Search.
 
 ---
 
 ## 3. Data Contracts & Rust Engine Enhancements
-
-### 3.1 Updated Serde Rust IPC Contracts (`src-tauri/src/process_mining.rs`)
 
 ```rust
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -190,12 +206,26 @@ pub struct FilterCriteria {
     pub activity_pct: f64,
     pub path_pct: f64,
     pub selected_variant_id: Option<usize>,
-    pub date_range: Option<(i64, i64)>, // Unix timestamp range (min, max)
+    pub date_range: Option<(i64, i64)>,
     pub include_activities: Vec<String>,
     pub exclude_activities: Vec<String>,
     pub case_ids: Vec<String>,
     pub min_lead_time_sec: Option<f64>,
     pub max_lead_time_sec: Option<f64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct EdgeDetailMetrics {
+    pub source: String,
+    pub target: String,
+    pub total_calls: usize,
+    pub case_count: usize,
+    pub case_pct: f64,
+    pub median_duration_sec: f64,
+    pub mean_duration_sec: f64,
+    pub min_duration_sec: f64,
+    pub max_duration_sec: f64,
+    pub cases: Vec<CaseTransitionTiming>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -217,30 +247,18 @@ pub struct SimulationData {
 }
 ```
 
-### 3.2 Dual Engine Parity (Rust & In-Browser TypeScript)
-All slicing algorithms and token extraction methods will be implemented natively in:
-1. `src-tauri/src/process_mining.rs` (high-speed compiled Rust for desktop production).
-2. `src/services/tauriApi.ts` (TypeScript fallback engine for browser dev mode & tests).
-
 ---
 
 ## 4. Verification & Testing Strategy
 
-1. **Unit & Mathematical Verification**:
-   - Verify Happy Path floor invariant: slider at 0% produces exactly $|HP_{activities}|$ nodes.
-   - Verify Path slider non-cyclic filter: 0% path threshold contains 0 self-loops and 0 backward cycles.
-2. **Slicing Invariants**:
-   - Verify `EXCLUDE("Request Additional Documents")` drops Case #1002 and Case #1009 from loan application dataset.
-   - Verify Date Range filter correctly bounds event timestamps.
-3. **Simulation Continuity**:
-   - Verify token positions $p \in [0.0, 1.0]$ with monotonic time increment.
-   - Ensure 0 negative duration tokens.
-4. **Automated Test Suite Expansion**:
-   - Add Tier 6 test suites (`tests/tier6_iteration2/`) covering simulation, inspector data structure, slicing combinations, and happy-path floor logic.
-
----
-
-## 5. Architectural Agreement & Next Steps
-
-* **Iteration 2 Focus**: Token Simulation, Drill-down Inspector, Celonis Slicing, Happy-Path Slider Baseline, and Sidebar Hub.
-* **Deferred to Iteration 3**: Conformance Checking, Root Cause Analysis, Resource/Social Mining, and High-res Export.
+1. **Canvas & Layout Verification**:
+   - Verify closed arrowheads render at the target node of every transition edge.
+   - Verify compact node dimensions (170px x 48px) prevent overlap during ELK.js Sugiyama layout.
+   - Verify bottom-left zoom controls are removed and top control dropdown executes Zoom In/Out, Fit View, and Interactivity Toggle cleanly.
+2. **Floating Inspector & Metric Naming**:
+   - Verify clicking an edge renders floating window with Median, Mean, Min, and Max duration.
+   - Verify toolbar metric toggle reads "Time" instead of "Performance".
+3. **Happy Path Floor & Slicing Invariants**:
+   - Slider at 0% activity retains 100% of Happy Path activities.
+   - Slider at 0% path contains 0 self-loops and 0 backward cycles.
+   - Activity exclude filter drops target cases accurately.
