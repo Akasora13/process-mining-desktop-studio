@@ -17,7 +17,10 @@ Selamat datang di dokumentasi teknis dan produk **Process Mining Desktop Studio*
 ## 📚 Dokumen Utama
 
 * 📄 **[[PRD - Process Mining Desktop Studio]]**
-  *Dokumen Spesifikasi Produk (PRD) menyeluruh: latar belakang, use case, spesifikasi fungsional, algoritma inti (DFG, Bottleneck, Variant Analysis), arsitektur antarmuka, hingga metrik non-fungsional.*
+  *Dokumen Spesifikasi Produk (PRD) Iterasi 1: latar belakang, use case, spesifikasi fungsional, algoritma inti (DFG, Bottleneck, Variant Analysis), arsitektur antarmuka, hingga metrik non-fungsional.*
+
+* 📄 **[[PRD - Iteration 2]]**
+  *Dokumen Spesifikasi Produk Iterasi 2: Simulasi Token 60 FPS SVG Centering, Canvas Auto-Lock, Slicing Multi-Dimensi, Ingesti Atribut Dinamis, Persistensi Proyek (.pms Schema 2.0.0), dan Algoritma Dominant Backbone.*
 
 * ⚙️ **[[Architecture & Technical Design]]**
   *Detail rekayasa perangkat lunak: arsitektur Tauri v2 + Native Rust backend, skema IPC (Tauri Commands), layouting ELK.js, serta pipeline kalkulasi data.*
@@ -34,15 +37,21 @@ Selamat datang di dokumentasi teknis dan produk **Process Mining Desktop Studio*
       │
       ▼
 [Rust Backend Engine (Tauri Core)]
-  ├── CSV Parsing & Normalization
+  ├── CSV Parsing & Normalization (Multi-Delimiter, UTF-8 BOM)
+  ├── Dynamic Attributes & CaseTransitionTiming Propagation
+  ├── Dominant Backbone (0% Path Island-Free Invariant)
   ├── DFG (Directly-Follows Graph) Builder
-  ├── Duration & Bottleneck Matrix (Mean/Median)
-  └── Trace Variant Clustering & Hashing
+  ├── Duration & Bottleneck Matrix (Median Prioritization)
+  ├── Trace Variant Clustering & Hashing
+  └── Token Simulation Math (Exact Duration Interpolation)
       │
       ▼ (Tauri IPC Invoke)
 [Frontend (React + Vite + TypeScript)]
   ├── React Flow (@xyflow/react) Visual Canvas
+  ├── 60 FPS Token Simulation Overlay (getPointAtLength)
+  ├── Canvas Auto-Lock during Simulation (Pan/Zoom/Drag Freeze)
   ├── ELK.js Hierarchical Layout Engine (Sugiyama)
-  ├── Dual Sliders (Activity & Path Filters)
-  └── Variant Inspector ("Highlight on Canvas")
+  ├── Multi-Dimensional Slicing & Filter Pill Strip
+  ├── Studio Hub Drawer (Variants, Inspector, Filters, Cases)
+  └── .pms Project State Persistence (Schema 2.0.0)
 ```
