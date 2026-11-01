@@ -552,7 +552,7 @@ export const StudioHubSidebar: React.FC<StudioHubSidebarProps> = ({
                   </span>
                 </div>
                 <div className="text-xl font-bold text-slate-100 font-mono">
-                  {summary ? summary.total_cases.toLocaleString() : '—'}
+                  {summary ? summary.total_cases.toLocaleString() : '-'}
                 </div>
               </div>
 
@@ -564,7 +564,7 @@ export const StudioHubSidebar: React.FC<StudioHubSidebarProps> = ({
                   </span>
                 </div>
                 <div className="text-xl font-bold text-slate-100 font-mono">
-                  {summary ? summary.total_events.toLocaleString() : '—'}
+                  {summary ? summary.total_events.toLocaleString() : '-'}
                 </div>
               </div>
 
@@ -576,7 +576,7 @@ export const StudioHubSidebar: React.FC<StudioHubSidebarProps> = ({
                   </span>
                 </div>
                 <div className="text-xl font-bold text-slate-100 font-mono">
-                  {summary ? summary.total_activities.toLocaleString() : '—'}
+                  {summary ? summary.total_activities.toLocaleString() : '-'}
                 </div>
               </div>
 
@@ -588,7 +588,7 @@ export const StudioHubSidebar: React.FC<StudioHubSidebarProps> = ({
                   </span>
                 </div>
                 <div className="text-xl font-bold text-slate-100 font-mono">
-                  {summary ? summary.total_variants.toLocaleString() : '—'}
+                  {summary ? summary.total_variants.toLocaleString() : '-'}
                 </div>
               </div>
             </div>
@@ -917,10 +917,10 @@ export const StudioHubSidebar: React.FC<StudioHubSidebarProps> = ({
                               <td className="px-3 py-1.5 text-slate-200 font-semibold">{c.caseId}</td>
                               <td className="px-3 py-1.5 text-teal-400 font-semibold">{c.durationSeconds}s</td>
                               <td className="px-3 py-1.5 text-slate-400 font-sans text-[10px]">{c.endTime}</td>
-                              <td className="px-3 py-1.5 text-slate-300 font-sans">{c.resource || '—'}</td>
+                              <td className="px-3 py-1.5 text-slate-300 font-sans">{c.resource || '-'}</td>
                               {dynamicAttributeKeys.map((attr) => (
                                 <td key={attr} className="px-3 py-1.5 text-slate-300">
-                                  {c.attributes?.[attr] !== undefined ? String(c.attributes[attr]) : '—'}
+                                  {c.attributes?.[attr] !== undefined ? String(c.attributes[attr]) : '-'}
                                 </td>
                               ))}
                             </tr>
@@ -981,7 +981,7 @@ export const StudioHubSidebar: React.FC<StudioHubSidebarProps> = ({
                         Case Coverage
                       </div>
                       <div className="text-lg font-bold text-slate-100 font-mono mt-0.5">
-                        {nodeDetails ? `${nodeDetails.casePct.toFixed(1)}%` : '—'}
+                        {nodeDetails ? `${nodeDetails.casePct.toFixed(1)}%` : '-'}
                       </div>
                     </div>
                   </div>

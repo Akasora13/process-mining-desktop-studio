@@ -810,27 +810,27 @@ export const UploadModal: React.FC<UploadModalProps> = ({
                         previewRows.map((row, rIdx) => (
                           <tr key={rIdx} className="hover:bg-slate-800/30 font-mono text-[11px]">
                             <td className="px-3 py-1.5 text-emerald-400 whitespace-nowrap">
-                              {caseIdx !== -1 && row[caseIdx] ? row[caseIdx] : '—'}
+                              {caseIdx !== -1 && row[caseIdx] ? row[caseIdx] : '-'}
                             </td>
                             <td className="px-3 py-1.5 text-slate-200 whitespace-nowrap">
-                              {actIdx !== -1 && row[actIdx] ? row[actIdx] : '—'}
+                              {actIdx !== -1 && row[actIdx] ? row[actIdx] : '-'}
                             </td>
                             <td className="px-3 py-1.5 text-cyan-400 whitespace-nowrap">
-                              {timeIdx !== -1 && row[timeIdx] ? row[timeIdx] : '—'}
+                              {timeIdx !== -1 && row[timeIdx] ? row[timeIdx] : '-'}
                             </td>
                             <td className="px-3 py-1.5 text-slate-400 whitespace-nowrap">
                               {resIndices.length > 0
                                 ? resIndices
                                     .map((idx) => row[idx])
                                     .filter(Boolean)
-                                    .join(', ') || '—'
-                                : '—'}
+                                    .join(', ') || '-'
+                                : '-'}
                             </td>
                             {sanitizedAdditionalCols.map((col) => {
                               const idx = headers.indexOf(col);
                               return (
                                 <td key={col} className="px-3 py-1.5 text-slate-300 whitespace-nowrap">
-                                  {idx !== -1 && row[idx] !== undefined && row[idx] !== '' ? row[idx] : '—'}
+                                  {idx !== -1 && row[idx] !== undefined && row[idx] !== '' ? row[idx] : '-'}
                                 </td>
                               );
                             })}

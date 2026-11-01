@@ -180,7 +180,7 @@ export const ControlToolbar: React.FC<ControlToolbarProps> = ({
                 ? 'bg-teal-600 text-white shadow-sm'
                 : 'text-slate-400 hover:text-slate-200 hover:bg-slate-700/50'
             }`}
-            title="Display median transition duration (resilient to outlier pauses — recommended)"
+            title="Display median transition duration (resilient to outlier pauses - recommended)"
             aria-pressed={durationMetric === 'median' || !durationMetric}
           >
             <Divide className="w-3 h-3" />

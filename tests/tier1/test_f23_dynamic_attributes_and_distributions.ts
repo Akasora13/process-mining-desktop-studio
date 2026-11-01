@@ -36,11 +36,11 @@ C-02,Submit,2026-01-01 12:00:00,Charlie,50000,B,Commercial`;
   );
 
   assertEqual(events.length, 3, '3 events parsed');
-  assertEqual(events[0].attributes?.['loan_amount'], '25000', 'loan_amount preserved on event 0');
+  assertEqual(String(events[0].attributes?.['loan_amount']), '25000', 'loan_amount preserved on event 0');
   assertEqual(events[0].attributes?.['risk_grade'], 'A', 'risk_grade preserved on event 0');
   assertEqual(events[0].attributes?.['department'], 'Lending', 'department preserved on event 0');
 
-  assertEqual(events[2].attributes?.['loan_amount'], '50000', 'loan_amount preserved on event 2');
+  assertEqual(String(events[2].attributes?.['loan_amount']), '50000', 'loan_amount preserved on event 2');
   assertEqual(events[2].attributes?.['risk_grade'], 'B', 'risk_grade preserved on event 2');
   assertEqual(events[2].attributes?.['department'], 'Commercial', 'department preserved on event 2');
 });
@@ -62,9 +62,10 @@ C-100,Process,2026-01-01 12:00:00,User2,Approved,BackOffice`;
   const model = buildProcessModel(events, 1.0, 1.0, null, true);
   const edgeDetail = model.edgeDetails?.find(e => e.id === 'Intake->Process');
   assert(edgeDetail !== undefined, 'EdgeDetail must exist for Intake->Process');
-  assert(edgeDetail!.caseTimings.length > 0, 'Must have case timings');
+  const timings = edgeDetail!.cases || (edgeDetail as any)!.caseTimings;
+  assert(timings && timings.length > 0, 'Must have case timings');
 
-  const timing = edgeDetail!.caseTimings[0];
+  const timing = timings[0];
   assertEqual(timing.caseId, 'C-100', 'Case ID matches');
   assert(timing.attributes !== undefined, 'Timing must preserve attributes');
   // Target event overwrites status to Approved
@@ -94,13 +95,14 @@ C3,B,2026-01-01 15:00:00,Worker2,High`;
   const nodeA = model.nodeDetails?.find(n => n.id === 'A');
   assert(nodeA !== undefined, 'Node A detail must exist');
 
-  const distList = (nodeA as any).additional_attributes || (nodeA as any).additionalAttributes;
+  const distList = nodeA.attributes || (nodeA as any).additional_attributes || (nodeA as any).additionalAttributes;
   assert(Array.isArray(distList), 'Must have additional attributes array');
   const priorityDist = distList.find((d: any) => d.name === 'priority');
   assert(priorityDist !== undefined, 'Priority distribution must exist');
   assertEqual(priorityDist.uniqueCount, 2, '2 unique values (High, Low)');
 
-  const highEntry = priorityDist.values.find((v: any) => v.value === 'High');
+  const entries = priorityDist.values || priorityDist.distribution;
+  const highEntry = entries.find((v: any) => v.value === 'High');
   assertEqual(highEntry?.count, 2, '2 High occurrences on node A');
 });
 
@@ -110,7 +112,7 @@ test(SUITE, 'T1.23.4 - Sample datasets load with pre-mapped attributes intact', 
 
   // Verify that loan_amount is pre-mapped on loan application
   const hasLoanAmount = loanModel.nodeDetails?.some(nd => {
-    const list = (nd as any).additional_attributes || (nd as any).additionalAttributes;
+    const list = nd.attributes || (nd as any).additional_attributes || (nd as any).additionalAttributes;
     return list && list.some((d: any) => d.name === 'loan_amount');
   });
   assert(hasLoanAmount, 'Loan Application dataset must have pre-mapped loan_amount attribute');

@@ -21,6 +21,10 @@ import './tier1/test_f17_m3_canvas_refinements.js';
 import './tier1/test_f18_inspector_and_studio_hub.js';
 import './tier1/test_f19_token_simulation_engine.js';
 import './tier1/test_f20_two_ui_versions.js';
+import './tier1/test_f21_dominant_backbone.js';
+import './tier1/test_f22_simulation_svg_centering.js';
+import './tier1/test_f23_dynamic_attributes_and_distributions.js';
+import './tier1/test_f24_guardrails_and_licensing.js';
 
 // Tier 2 imports
 import './tier2/test_tier2_boundaries.js';
@@ -34,6 +38,8 @@ import './tier4/test_tier4_scenarios.js';
 // Tier 5 Adversarial imports
 import './tier5_adversarial_1.js';
 import './tier5_adversarial_2.js';
+import './tier5_adversarial_dominant_backbone.js';
+import './tier5_adversarial_dynamic_attributes.js';
 
 async function runAllTests() {
   const tests = TestRegistry.getTests();
