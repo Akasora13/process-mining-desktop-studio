@@ -3,6 +3,10 @@
  * Matches Rust Serde JSON serialization contracts in `src-tauri/src/process_mining.rs`.
  */
 
+// =============================================================================
+// 1. Iteration 1 Core Contracts (Preserved in snake_case for Serde conformity)
+// =============================================================================
+
 export interface DfgNode {
   id: string;
   label: string;
@@ -42,20 +46,27 @@ export interface ProcessMiningSummary {
   human_avg_case_duration: string;
 }
 
-export interface ProcessModelResult {
-  summary: ProcessMiningSummary;
-  nodes: DfgNode[];
-  edges: DfgEdge[];
-  variants: TraceVariant[];
-}
+// =============================================================================
+// 2. Iteration 2 Multi-Dimensional Slicing & Filter Contracts
+// =============================================================================
 
-export type MetricMode = 'frequency' | 'performance';
-export type DurationMetric = 'median' | 'mean';
+export interface FilterCriteria {
+  caseIds?: string[];               // IN [id1, id2, ...]
+  mandatoryActivities?: string[];    // CONTAINS (must contain all specified)
+  excludedActivities?: string[];     // EXCLUDES (drops if contains any)
+  startActivities?: string[];        // STARTS_WITH
+  endActivities?: string[];          // ENDS_WITH
+  dateRange?: [number, number];      // BETWEEN(unix_start, unix_end)
+  minDurationSeconds?: number;       // Lead time >= min
+  maxDurationSeconds?: number;       // Lead time <= max
+}
 
 export interface FilterParams {
   activityPct: number;
   pathPct: number;
   selectedVariant: number | null;
+  filterCriteria?: FilterCriteria;
+  smartSliders?: boolean;
 }
 
 export interface ParseCsvParams extends FilterParams {
@@ -63,11 +74,158 @@ export interface ParseCsvParams extends FilterParams {
   caseCol: string;
   activityCol: string;
   timeCol: string;
+  resourceCol?: string | string[];
+  additionalCols?: string[];
 }
+
+// =============================================================================
+// 3. Iteration 2 Detailed Node & Edge Inspector Contracts
+// =============================================================================
+
+export interface ValueDistribution {
+  value: string;
+  count: number;
+  percentage?: number;
+}
+
+export interface AttributeDistribution {
+  name: string;
+  key?: string;
+  uniqueCount: number;
+  distribution: ValueDistribution[];
+  summary?: { min: number; max: number; median: number; mean: number };
+}
+
+export interface CaseTransitionTiming {
+  caseId: string;
+  startTime: string;
+  endTime: string;
+  durationSeconds: number;
+  resource?: string;
+  attributes?: Record<string, string | number>;
+}
+
+export interface EdgeDetailMetrics {
+  id: string;
+  source: string;
+  target: string;
+  totalCalls: number;
+  caseCount: number;
+  casePct: number;
+  medianDurationSeconds: number;
+  meanDurationSeconds: number;
+  minDurationSeconds: number;
+  maxDurationSeconds: number;
+  humanMedianDuration: string;
+  humanMeanDuration: string;
+  humanMinDuration: string;
+  humanMaxDuration: string;
+  severity: 'normal' | 'moderate' | 'bottleneck';
+  cases: CaseTransitionTiming[];
+  attributes?: AttributeDistribution[];
+}
+
+export interface NodeDetailMetrics {
+  id: string;
+  label: string;
+  absoluteFrequency: number;
+  caseCount: number;
+  casePct: number;
+  inDegree: number;
+  outDegree: number;
+  predecessors: string[];
+  successors: string[];
+  resources: { name: string; count: number }[];
+  caseIds: string[];
+  attributes?: AttributeDistribution[];
+}
+
+// =============================================================================
+// 4. Iteration 2 Token Simulation Contracts
+// =============================================================================
+
+export interface SimulationToken {
+  caseId: string;
+  sourceNode: string;
+  targetNode: string;
+  startTimestamp: number; // Unix seconds
+  endTimestamp: number;   // Unix seconds
+  durationSeconds: number;
+}
+
+export interface SimulationPlaybackState {
+  isPlaying: boolean;
+  isLooping: boolean; // Continuous infinite replay toggle
+  speed: 0.5 | 1 | 2 | 5 | 10 | 20 | 50 | 200;
+  currentTime: number; // Virtual timestamp in unix seconds
+  minTime: number;
+  maxTime: number;
+  activeTokenCount: number;
+}
+
+// =============================================================================
+// 5. Iteration 2 Project State Persistence (.pms Schema)
+// =============================================================================
+
+export interface PmsProjectFile {
+  version: '2.0.0';
+  name: string;
+  savedAt: string;
+  dataset: {
+    filename: string;
+    rawCsv: string;
+    columnMapping: {
+      caseId: string;
+      activity: string;
+      timestamp: string;
+      resource?: string | string[];
+      additionalColumns?: string[];
+    };
+  };
+  filters: FilterCriteria;
+  uiState: {
+    activityPct: number;
+    pathPct: number;
+    metricMode: 'frequency' | 'time' | 'performance';
+    durationMetric: 'median' | 'mean';
+    selectedVariantId: number | null;
+    uiVersion?: 'baseline' | 'celonis';
+  };
+}
+
+// =============================================================================
+// 6. Complete Model Result (Extended with Iteration 2 & Backward Compatible Aliases)
+// =============================================================================
+
+export interface ProcessModelResult {
+  summary: ProcessMiningSummary;
+  nodes: DfgNode[];
+  edges: DfgEdge[];
+  variants: TraceVariant[];
+  // Iteration 2 extensions (camelCase primary):
+  edgeDetails?: EdgeDetailMetrics[];
+  nodeDetails?: NodeDetailMetrics[];
+  simulationTokens?: SimulationToken[];
+  filterCriteria?: FilterCriteria;
+  // Backward compatibility aliases (snake_case):
+  edge_details?: EdgeDetailMetrics[];
+  node_details?: NodeDetailMetrics[];
+  simulation_tokens?: SimulationToken[];
+  filter_criteria?: FilterCriteria;
+}
+
+// =============================================================================
+// 7. UI Utility & Ingestion Types
+// =============================================================================
+
+export type MetricMode = 'frequency' | 'performance' | 'time';
+export type DurationMetric = 'median' | 'mean';
+export type UiVersion = 'celonis' | 'baseline';
 
 export interface EventRecord {
   case_id: string;
   activity: string;
   timestamp: Date;
   resource?: string;
+  attributes?: Record<string, string | number>;
 }

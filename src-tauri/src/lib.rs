@@ -1,6 +1,6 @@
 pub mod process_mining;
 
-use process_mining::ProcessModelResult;
+use process_mining::{FilterCriteria, ProcessModelResult};
 
 #[tauri::command]
 fn parse_and_compute_dfg(
@@ -8,12 +8,44 @@ fn parse_and_compute_dfg(
     case_col: String,
     activity_col: String,
     time_col: String,
+    resource_col: Option<serde_json::Value>,
     activity_pct: f64,
     path_pct: f64,
     selected_variant: Option<usize>,
+    filter_criteria: Option<FilterCriteria>,
 ) -> Result<ProcessModelResult, String> {
-    let events = process_mining::parse_csv_to_events(&csv_content, &case_col, &activity_col, &time_col)?;
-    process_mining::build_process_model(&events, activity_pct, path_pct, selected_variant)
+    let res_cols_vec: Vec<String> = match resource_col {
+        Some(serde_json::Value::Array(arr)) => arr
+            .into_iter()
+            .filter_map(|v| v.as_str().map(|s| s.to_string()))
+            .collect(),
+        Some(serde_json::Value::String(s)) if !s.trim().is_empty() => s
+            .split(|c| c == ',' || c == ';')
+            .map(|part| part.trim().to_string())
+            .filter(|part| !part.is_empty())
+            .collect(),
+        _ => Vec::new(),
+    };
+
+    let res_cols_refs: Vec<&str> = res_cols_vec.iter().map(|s| s.as_str()).collect();
+    let res_cols_opt = if res_cols_refs.is_empty() {
+        None
+    } else {
+        Some(res_cols_refs.as_slice())
+    };
+
+    let events = process_mining::parse_csv_to_events_with_resources(
+        &csv_content,
+        &case_col,
+        &activity_col,
+        &time_col,
+        res_cols_opt,
+    )?;
+    let filtered_events = match filter_criteria {
+        Some(ref criteria) if !criteria.is_empty() => process_mining::slice_event_log(&events, criteria),
+        _ => events,
+    };
+    process_mining::build_process_model_extended(&filtered_events, activity_pct, path_pct, selected_variant, true)
 }
 
 #[tauri::command]
@@ -21,10 +53,15 @@ fn load_sample_dataset(
     activity_pct: f64,
     path_pct: f64,
     selected_variant: Option<usize>,
+    filter_criteria: Option<FilterCriteria>,
 ) -> Result<ProcessModelResult, String> {
     const SAMPLE_CSV: &str = include_str!("../sample_data/loan_application.csv");
     let events = process_mining::parse_csv_to_events(SAMPLE_CSV, "case_id", "activity", "timestamp")?;
-    process_mining::build_process_model(&events, activity_pct, path_pct, selected_variant)
+    let filtered_events = match filter_criteria {
+        Some(ref criteria) if !criteria.is_empty() => process_mining::slice_event_log(&events, criteria),
+        _ => events,
+    };
+    process_mining::build_process_model_extended(&filtered_events, activity_pct, path_pct, selected_variant, true)
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -52,7 +89,7 @@ mod tests {
 
     #[test]
     fn test_ipc_load_sample_dataset() {
-        let res = load_sample_dataset(1.0, 1.0, None).expect("sample dataset should load and build");
+        let res = load_sample_dataset(1.0, 1.0, None, None).expect("sample dataset should load and build");
         assert_eq!(res.summary.total_cases, 15);
         assert_eq!(res.summary.total_variants, 6);
         assert!(!res.nodes.is_empty());
@@ -71,8 +108,10 @@ T1,Review,2026-09-01 10:30:00
             "ID".to_string(),
             "Step".to_string(),
             "Time".to_string(),
+            None,
             1.0,
             1.0,
+            None,
             None,
         ).expect("should parse dynamic csv and compute dfg");
 

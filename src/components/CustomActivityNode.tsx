@@ -1,24 +1,50 @@
 /**
  * Custom Activity Node component for Process Mining Directly-Follows Graph (DFG).
- * Renders activity label, execution frequency, start/end indicators, and variant highlight glow.
+ * Renders compact activity card (~170x48px) with status pips, activity name,
+ * compact frequency badge, and cyan glow for selection / active variants.
  */
 
 import { memo } from 'react';
 import { Handle, Position } from '@xyflow/react';
 import type { NodeProps, Node } from '@xyflow/react';
-import { Play, Flag } from 'lucide-react';
 import type { ActivityNodeData } from '../utils/elkLayout';
 
-export function CustomActivityNode({ data }: NodeProps<Node<ActivityNodeData>>) {
-  const isHighlighted = Boolean(data.isHighlighted);
+function formatCompactFrequency(freq: number): string {
+  if (freq >= 1_000_000) {
+    return `${(freq / 1_000_000).toFixed(1).replace(/\.0$/, '')}M`;
+  }
+  if (freq >= 1_000) {
+    return `${(freq / 1_000).toFixed(1).replace(/\.0$/, '')}k`;
+  }
+  return `${freq}x`;
+}
+
+export function CustomActivityNode({
+  data,
+  selected,
+  targetPosition = Position.Top,
+  sourcePosition = Position.Bottom,
+}: NodeProps<Node<ActivityNodeData>>) {
+  const isHighlighted = Boolean(data.isHighlighted) || Boolean(selected);
   const isDimmed = Boolean(data.isDimmed);
+  const compactFrequency = formatCompactFrequency(data.absoluteFrequency);
+
+  // Status indicator tooltip
+  const statusTitle =
+    data.isStart && data.isEnd
+      ? 'Process Start & End Activity'
+      : data.isStart
+        ? 'Process Start Activity'
+        : data.isEnd
+          ? 'Process End Activity'
+          : 'Intermediate Activity';
 
   // Dynamic styling according to highlight and dim state
   const containerClasses = [
-    'relative flex flex-col justify-between w-[220px] h-[72px] px-3 py-2 rounded-xl select-none transition-all duration-200 box-border',
+    'relative flex items-center justify-between w-[170px] h-[48px] px-2.5 py-1.5 rounded-lg select-none transition-all duration-200 box-border',
     isHighlighted
-      ? 'bg-slate-850 ring-2 ring-cyan-400 border border-cyan-400 shadow-[0_0_18px_rgba(34,211,238,0.45)] text-slate-50'
-      : 'bg-slate-900 border border-slate-700/80 shadow-lg text-slate-100',
+      ? 'bg-slate-900 ring-2 ring-cyan-400 border border-cyan-400 shadow-[0_0_16px_rgba(34,211,238,0.45)] text-slate-50'
+      : 'bg-slate-900 border border-slate-700/80 shadow-md text-slate-100 hover:border-slate-500/80',
     isDimmed ? 'opacity-25 transition-opacity' : 'opacity-100',
   ]
     .filter(Boolean)
@@ -27,77 +53,98 @@ export function CustomActivityNode({ data }: NodeProps<Node<ActivityNodeData>>) 
   return (
     <div
       className={containerClasses}
-      style={{ width: 220, height: 72 }}
+      style={{ width: 170, height: 48 }}
       data-testid={`activity-node-${data.label}`}
     >
-      {/* Top Handle: Inbound transitions */}
+      {/* Target Handle: Inbound transitions */}
       <Handle
         type="target"
-        position={Position.Top}
-        className="w-2.5 h-2.5 !bg-slate-400 !border-2 !border-slate-900 rounded-full transition-transform hover:scale-125"
+        position={targetPosition}
+        className={`w-2.5 h-2.5 !border-2 !border-slate-900 rounded-full transition-transform hover:scale-125 ${
+          isHighlighted ? '!bg-cyan-400' : '!bg-slate-400'
+        }`}
       />
 
-      {/* Top Row: Start / End badges & Frequency count */}
-      <div className="flex items-center justify-between gap-1.5 w-full h-5">
-        <div className="flex items-center gap-1 overflow-hidden">
+      {/* Floating Start / End Badges */}
+      {(data.isStart || data.isEnd) && (
+        <div className="absolute -top-2.5 left-2 flex items-center gap-1 z-10 pointer-events-none">
           {data.isStart && (
             <span
-              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 shrink-0"
-              title="Process Start Activity"
               data-testid="badge-start"
+              className="px-1.5 py-0.2 rounded text-[9px] font-bold uppercase tracking-wider bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 shadow-xs backdrop-blur-xs"
             >
-              <Play className="w-2.5 h-2.5 fill-current" />
-              <span>Start</span>
+              START
             </span>
           )}
           {data.isEnd && (
             <span
-              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-semibold bg-purple-500/20 text-purple-400 border border-purple-500/30 shrink-0"
-              title="Process End Activity"
               data-testid="badge-end"
+              className="px-1.5 py-0.2 rounded text-[9px] font-bold uppercase tracking-wider bg-purple-500/20 text-purple-300 border border-purple-500/40 shadow-xs backdrop-blur-xs"
             >
-              <Flag className="w-2.5 h-2.5 fill-current" />
-              <span>End</span>
+              END
             </span>
           )}
         </div>
+      )}
 
-        {/* Frequency count badge */}
-        <span
-          className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-mono font-medium bg-slate-800/90 text-slate-300 border border-slate-700/70 shrink-0"
-          title={`${data.absoluteFrequency} total executions across ${data.caseFrequency} cases`}
-          data-testid="badge-frequency"
-        >
-          {data.caseFrequency > 0 ? `${data.caseFrequency} cases` : `${data.absoluteFrequency}x`}
-        </span>
-      </div>
+      {/* Main Content: Left Status Pip, Center Activity Label, Right Frequency Pill */}
+      <div className="flex items-center justify-between w-full h-full gap-2 overflow-hidden">
+        {/* Left: Status Indicator Pip */}
+        <div className="flex items-center gap-1 shrink-0" title={statusTitle}>
+          {data.isStart && (
+            <span
+              className="w-2 h-2 rounded-full bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.7)] ring-1 ring-emerald-500/40"
+              title="Process Start Activity"
+            />
+          )}
+          {data.isEnd && (
+            <span
+              className="w-2 h-2 rounded-full bg-purple-400 shadow-[0_0_6px_rgba(192,132,252,0.7)] ring-1 ring-purple-500/40"
+              title="Process End Activity"
+            />
+          )}
+          {!data.isStart && !data.isEnd && (
+            <span
+              className="w-1.5 h-1.5 rounded-full bg-slate-600/70"
+              title="Intermediate Activity"
+            />
+          )}
+        </div>
 
-      {/* Middle Row: Activity Label with Ellipsis Truncation and Tooltip */}
-      <div className="w-full my-auto">
-        <div
-          className="text-xs font-semibold text-slate-100 truncate tracking-tight"
-          title={data.label}
-          data-testid="node-activity-label"
-        >
-          {data.label}
+        {/* Center: Activity Label with Ellipsis Truncation */}
+        <div className="flex-1 min-w-0">
+          <span
+            className="block text-xs font-semibold text-slate-100 truncate tracking-tight text-left"
+            title={data.label}
+            data-testid="node-activity-label"
+          >
+            {data.label}
+          </span>
+        </div>
+
+        {/* Right: Compact Frequency Pill Badge */}
+        <div className="shrink-0">
+          <span
+            className={`inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-mono font-medium border select-none transition-colors ${
+              isHighlighted
+                ? 'bg-cyan-950/80 border-cyan-500/40 text-cyan-200'
+                : 'bg-slate-800/90 border-slate-700/70 text-slate-300'
+            }`}
+            title={`${data.absoluteFrequency.toLocaleString()} total executions across ${data.caseFrequency.toLocaleString()} cases`}
+            data-testid="badge-frequency"
+          >
+            {compactFrequency}
+          </span>
         </div>
       </div>
 
-      {/* Bottom Row: Secondary Metric Detail */}
-      <div className="flex items-center justify-between text-[10px] font-mono text-slate-400 w-full h-3.5">
-        <span className="truncate">{data.absoluteFrequency}x</span>
-        {data.caseFrequency > 0 && (
-          <span className="text-slate-500 truncate">
-            {data.caseFrequency} cases
-          </span>
-        )}
-      </div>
-
-      {/* Bottom Handle: Outbound transitions */}
+      {/* Source Handle: Outbound transitions */}
       <Handle
         type="source"
-        position={Position.Bottom}
-        className="w-2.5 h-2.5 !bg-slate-400 !border-2 !border-slate-900 rounded-full transition-transform hover:scale-125"
+        position={sourcePosition}
+        className={`w-2.5 h-2.5 !border-2 !border-slate-900 rounded-full transition-transform hover:scale-125 ${
+          isHighlighted ? '!bg-cyan-400' : '!bg-slate-400'
+        }`}
       />
     </div>
   );

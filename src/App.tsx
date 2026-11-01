@@ -4,8 +4,6 @@ import {
   ReactFlowProvider,
   Background,
   BackgroundVariant,
-  Controls,
-  MiniMap,
   useNodesState,
   useEdgesState,
   useReactFlow,
@@ -18,25 +16,94 @@ import type {
   MetricMode,
   DurationMetric,
   ParseCsvParams,
+  PmsProjectFile,
+  EventRecord,
+  FilterCriteria,
+  UiVersion,
 } from './types/processMining';
-import { loadSampleDataset, parseAndComputeDfg } from './services/tauriApi';
+
+const UI_VERSION_STORAGE_KEY = 'pms_ui_version';
+
+function getStoredUiVersion(): UiVersion {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      const stored = window.localStorage.getItem(UI_VERSION_STORAGE_KEY);
+      if (stored === 'baseline' || stored === 'celonis') {
+        return stored;
+      }
+    }
+  } catch {
+    // Fallback if localStorage access is denied or unavailable
+  }
+  return 'celonis';
+}
+import {
+  parseAndComputeDfg,
+  parseCsvToEvents,
+  sliceEventLog,
+  SAMPLE_DATASETS,
+} from './services/tauriApi';
+import {
+  serializeProject,
+  deserializeProject,
+  exportProjectToFile,
+  importProjectFromFile,
+  loadProjectModel,
+} from './services/projectStorage';
 import { calculateElkLayout } from './utils/elkLayout';
 import type { ActivityNodeData, TransitionEdgeData } from './utils/elkLayout';
+import {
+  calculateSimulationBounds,
+  advanceSimulationTime,
+  getActiveTokensAtTime,
+} from './utils/simulationEngine';
+
 import CustomActivityNode from './components/CustomActivityNode';
 import CustomTransitionEdge from './components/CustomTransitionEdge';
 import HeaderBar from './components/HeaderBar';
 import ControlToolbar from './components/ControlToolbar';
-import VariantSidebar from './components/VariantSidebar';
+import StudioHubSidebar from './components/StudioHubSidebar';
+import type { StudioTab } from './components/StudioHubSidebar';
+import FloatingInspectorPopover from './components/FloatingInspectorPopover';
+import SimulationTimelineController from './components/SimulationTimelineController';
+import SimulationTokenOverlay from './components/SimulationTokenOverlay';
 import UploadModal from './components/UploadModal';
+import OnboardingHub from './components/OnboardingHub';
+import SaveProjectModal from './components/SaveProjectModal';
+import RawDataViewerModal from './components/RawDataViewerModal';
 
-type DatasetState =
-  | { type: 'sample' }
+export type ActiveDataset =
   | {
-      type: 'custom';
-      csvContent: string;
+      type: 'sample';
+      sampleId: 'loan' | 'pizza';
+      name: string;
+      filename: string;
+      rawCsv: string;
       caseCol: string;
       activityCol: string;
       timeCol: string;
+      resourceCol?: string | string[];
+    }
+  | {
+      type: 'custom';
+      name: string;
+      filename: string;
+      rawCsv: string;
+      caseCol: string;
+      activityCol: string;
+      timeCol: string;
+      resourceCol?: string | string[];
+    }
+  | {
+      type: 'project';
+      name: string;
+      filename: string;
+      rawCsv: string;
+      caseCol: string;
+      activityCol: string;
+      timeCol: string;
+      resourceCol?: string | string[];
+      projectFile: PmsProjectFile;
     };
 
 /**
@@ -46,10 +113,18 @@ type DatasetState =
 function ProcessMiningStudio() {
   const { fitView, zoomIn, zoomOut } = useReactFlow();
 
-  // Core application state
+  // Core application model & data states
   const [model, setModel] = useState<ProcessModelResult | null>(null);
-  const [loading, setLoading] = useState<boolean>(true);
+  const [loading, setLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
+
+  // Active dataset state (null by default on clean decoupled startup)
+  const [currentDataset, setCurrentDataset] = useState<ActiveDataset | null>(null);
+  const [projectName, setProjectName] = useState<string | null>(null);
+
+  // Raw & sliced event records backing the dataset
+  const [rawEvents, setRawEvents] = useState<EventRecord[]>([]);
+  const [filterCriteria, setFilterCriteria] = useState<FilterCriteria | undefined>(undefined);
 
   // Threshold filter state (0.0 - 1.0)
   const [activityPct, setActivityPct] = useState<number>(1.0);
@@ -57,15 +132,47 @@ function ProcessMiningStudio() {
 
   // Selection & metric mode state
   const [selectedVariantId, setSelectedVariantId] = useState<number | null>(null);
-  const [metricMode, setMetricMode] = useState<MetricMode>('frequency');
+  const [metricMode, setMetricMode] = useState<MetricMode>('time');
   const [durationMetric, setDurationMetric] = useState<DurationMetric>('median');
 
-  // UI Drawer and Modal states
-  const [isSidebarOpen, setIsSidebarOpen] = useState<boolean>(true);
-  const [isUploadOpen, setIsUploadOpen] = useState<boolean>(false);
+  // Milestone 4 Dual-UI Version Mode ('celonis' | 'baseline')
+  const [uiVersion, setUiVersion] = useState<UiVersion>(getStoredUiVersion);
 
-  // Active dataset state
-  const [currentDataset, setCurrentDataset] = useState<DatasetState>({ type: 'sample' });
+  const handleUiVersionChange = useCallback((newVersion: UiVersion) => {
+    setUiVersion(newVersion);
+    try {
+      if (typeof window !== 'undefined' && window.localStorage) {
+        window.localStorage.setItem(UI_VERSION_STORAGE_KEY, newVersion);
+      }
+    } catch {
+      // Storage error ignored
+    }
+  }, []);
+
+  // UI Navigation, Drawers, Modals and Canvas lock state
+  const [isHubOpen, setIsHubOpen] = useState<boolean>(true); // Fullscreen onboarding on startup
+  const [isSidebarOpen, setIsSidebarOpen] = useState<boolean>(true);
+  const [sidebarActiveTab, setSidebarActiveTab] = useState<StudioTab>('variants');
+  const [isCanvasLocked, setIsCanvasLocked] = useState<boolean>(false);
+  const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);
+  const [selectedElement, setSelectedElement] = useState<{ type: 'node' | 'edge'; id: string } | null>(null);
+  const [popoverPosition, setPopoverPosition] = useState<{ x: number; y: number } | null>(null);
+
+  const [isUploadOpen, setIsUploadOpen] = useState<boolean>(false);
+  const [isSaveModalOpen, setIsSaveModalOpen] = useState<boolean>(false);
+  const [isRawDataOpen, setIsRawDataOpen] = useState<boolean>(false);
+  const [initialUploadFile, setInitialUploadFile] = useState<{
+    name: string;
+    size: number;
+    content: string;
+  } | null>(null);
+
+  // Simulation timeline & playback state
+  const [isSimulationOpen, setIsSimulationOpen] = useState<boolean>(false);
+  const [isPlaying, setIsPlaying] = useState<boolean>(false);
+  const [isLooping, setIsLooping] = useState<boolean>(false);
+  const [simulationSpeed, setSimulationSpeed] = useState<0.5 | 1 | 2 | 5 | 10>(1);
+  const [simulationTime, setSimulationTime] = useState<number>(0);
 
   // React Flow graph states
   const [nodes, setNodes, onNodesChange] = useNodesState<Node<ActivityNodeData>>([]);
@@ -96,59 +203,189 @@ function ProcessMiningStudio() {
   }>({
     activityPct: 1.0,
     pathPct: 1.0,
-    datasetType: 'sample',
+    datasetType: 'none',
   });
 
-  // Canvas zoom and fit view actions
+  // Calculate distinct activities across the entire dataset
+  const allActivities = useMemo(() => {
+    const set = new Set<string>();
+    for (const e of rawEvents) {
+      set.add(e.activity);
+    }
+    return Array.from(set).sort();
+  }, [rawEvents]);
+
+  // Dynamically compute sliced events based on active filters and selected variant
+  const slicedEvents = useMemo(() => {
+    if (!filterCriteria && selectedVariantId === null) {
+      return rawEvents;
+    }
+    let filtered = rawEvents;
+    if (filterCriteria) {
+      filtered = sliceEventLog(filtered, filterCriteria);
+    }
+    if (selectedVariantId !== null && model) {
+      const variant = model.variants.find((v) => v.id === selectedVariantId);
+      if (variant) {
+        const caseSet = new Set(variant.sample_case_ids);
+        filtered = filtered.filter((e) => caseSet.has(e.case_id));
+      }
+    }
+    return filtered;
+  }, [rawEvents, filterCriteria, selectedVariantId, model]);
+
+  // Simulation bounds calculation from tokens
+  const simBounds = useMemo(() => {
+    const tokens = model?.simulationTokens || model?.simulation_tokens || [];
+    return calculateSimulationBounds(tokens);
+  }, [model]);
+
+  // Adjust simulation time when model bounds change
+  const [prevMinTime, setPrevMinTime] = useState(simBounds.minTime);
+  if (simBounds.minTime !== prevMinTime) {
+    setPrevMinTime(simBounds.minTime);
+    if (simBounds.minTime > 0) {
+      setSimulationTime(simBounds.minTime);
+    }
+  }
+
+  // Active tokens at current simulated time
+  const activeTokens = useMemo(() => {
+    const tokens = model?.simulationTokens || model?.simulation_tokens || [];
+    return getActiveTokensAtTime(tokens, simulationTime);
+  }, [model, simulationTime]);
+
+  // Simulation Animation Frame Loop
+  const lastFrameTimeRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (!isPlaying) {
+      lastFrameTimeRef.current = null;
+      return;
+    }
+
+    let animationFrameId: number;
+
+    const tick = (timestamp: number) => {
+      if (lastFrameTimeRef.current === null) {
+        lastFrameTimeRef.current = timestamp;
+      }
+      const deltaSeconds = (timestamp - lastFrameTimeRef.current) / 1000;
+      lastFrameTimeRef.current = timestamp;
+
+      setSimulationTime((prevTime) => {
+        const { nextTime, isFinished } = advanceSimulationTime(
+          prevTime,
+          deltaSeconds,
+          simulationSpeed,
+          simBounds.minTime,
+          simBounds.maxTime,
+          isLooping,
+          true
+        );
+        if (isFinished && !isLooping) {
+          setIsPlaying(false);
+        }
+        return nextTime;
+      });
+
+      animationFrameId = requestAnimationFrame(tick);
+    };
+
+    animationFrameId = requestAnimationFrame(tick);
+    return () => {
+      cancelAnimationFrame(animationFrameId);
+    };
+  }, [isPlaying, simulationSpeed, simBounds, isLooping]);
+
+  // Canvas Viewport Actions
   const handleFitView = useCallback(() => {
-    fitView({ duration: 300, padding: 0.2 });
+    fitView({ padding: 0.2, duration: 400 });
   }, [fitView]);
 
   const handleZoomIn = useCallback(() => {
-    zoomIn({ duration: 300 });
+    zoomIn({ duration: 250 });
   }, [zoomIn]);
 
   const handleZoomOut = useCallback(() => {
-    zoomOut({ duration: 300 });
+    zoomOut({ duration: 250 });
   }, [zoomOut]);
 
-  // Instant local slider update handlers
-  const handleActivityPctChange = useCallback((val: number) => {
-    setActivityPct(val);
+  const handleToggleLock = useCallback(() => {
+    setIsCanvasLocked((prev) => !prev);
   }, []);
 
-  const handlePathPctChange = useCallback((val: number) => {
-    setPathPct(val);
+  // Element Selection & Inspector Popover Actions
+  const handleSelectEdge = useCallback((edgeId: string, event?: React.MouseEvent) => {
+    setSelectedEdgeId((prev) => (prev === edgeId ? null : edgeId));
+    setSelectedElement({ type: 'edge', id: edgeId });
+    if (event) {
+      setPopoverPosition({ x: event.clientX, y: event.clientY });
+    }
   }, []);
 
-  // Variant selection toggle handler
-  const handleSelectVariant = useCallback((id: number | null) => {
-    setSelectedVariantId(id);
+  const handleEdgeClick = useCallback(
+    (event: React.MouseEvent, edge: Edge) => {
+      handleSelectEdge(edge.id, event);
+    },
+    [handleSelectEdge]
+  );
+
+  const handleNodeClick = useCallback(
+    (event: React.MouseEvent, node: Node) => {
+      setSelectedElement({ type: 'node', id: node.id });
+      setPopoverPosition({ x: event.clientX, y: event.clientY });
+    },
+    []
+  );
+
+  const handlePaneClick = useCallback(() => {
+    setPopoverPosition(null);
+    setSelectedElement(null);
+    setSelectedEdgeId(null);
   }, []);
 
-  // Dataset reset action: restores sample dataset and 100% threshold sliders
-  const handleReset = useCallback(async () => {
-    setActivityPct(1.0);
-    setPathPct(1.0);
-    setSelectedVariantId(null);
-    setMetricMode('frequency');
-    setDurationMetric('median');
-    setCurrentDataset({ type: 'sample' });
+  const handleViewInSidebar = useCallback((type: 'node' | 'edge', id: string) => {
+    setSelectedElement({ type, id });
+    if (type === 'edge') setSelectedEdgeId(id);
+    setSidebarActiveTab('inspector');
+    setIsSidebarOpen(true);
+    setPopoverPosition(null);
+  }, []);
 
-    lastQueriedRef.current = {
-      activityPct: 1.0,
-      pathPct: 1.0,
-      datasetType: 'sample',
-    };
+  // Variant selection handler
+  const handleSelectVariant = useCallback((variantId: number | null) => {
+    setSelectedVariantId((prev) => (prev === variantId ? null : variantId));
+  }, []);
+
+  // Threshold slider change handlers
+  const handleActivityPctChange = useCallback((pct: number) => {
+    setActivityPct(pct);
+  }, []);
+
+  const handlePathPctChange = useCallback((pct: number) => {
+    setPathPct(pct);
+  }, []);
+
+  // Slicing filter handlers
+  const handleApplyFilterCriteria = useCallback(async (criteria: FilterCriteria) => {
+    setFilterCriteria(criteria);
+    if (!currentDataset) return;
 
     setLoading(true);
     setError(null);
-
     try {
-      const result = await loadSampleDataset({
-        activityPct: 1.0,
-        pathPct: 1.0,
-        selectedVariant: null,
+      const result = await parseAndComputeDfg({
+        csvContent: currentDataset.rawCsv,
+        caseCol: currentDataset.caseCol,
+        activityCol: currentDataset.activityCol,
+        timeCol: currentDataset.timeCol,
+        resourceCol: currentDataset.resourceCol,
+        activityPct,
+        pathPct,
+        selectedVariant: selectedVariantId,
+        filterCriteria: criteria,
+        smartSliders: true,
       });
       setModel(result);
     } catch (err) {
@@ -156,84 +393,307 @@ function ProcessMiningStudio() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [currentDataset, activityPct, pathPct, selectedVariantId]);
 
-  // CSV upload submit handler
-  const handleUploadSubmit = useCallback(async (params: ParseCsvParams) => {
+  const handleRemoveFilter = useCallback(
+    async (key: keyof FilterCriteria, value?: string) => {
+      if (!filterCriteria) return;
+      const updated: FilterCriteria = { ...filterCriteria };
+      if (key === 'mandatoryActivities' && value) {
+        updated.mandatoryActivities = updated.mandatoryActivities?.filter((a) => a !== value);
+        if (updated.mandatoryActivities?.length === 0) delete updated.mandatoryActivities;
+      } else if (key === 'excludedActivities' && value) {
+        updated.excludedActivities = updated.excludedActivities?.filter((a) => a !== value);
+        if (updated.excludedActivities?.length === 0) delete updated.excludedActivities;
+      } else if (key === 'startActivities' && value) {
+        updated.startActivities = updated.startActivities?.filter((a) => a !== value);
+        if (updated.startActivities?.length === 0) delete updated.startActivities;
+      } else if (key === 'endActivities' && value) {
+        updated.endActivities = updated.endActivities?.filter((a) => a !== value);
+        if (updated.endActivities?.length === 0) delete updated.endActivities;
+      } else if (key === 'minDurationSeconds') {
+        delete updated.minDurationSeconds;
+      } else if (key === 'maxDurationSeconds') {
+        delete updated.maxDurationSeconds;
+      } else if (key === 'caseIds') {
+        delete updated.caseIds;
+      } else if (key === 'dateRange') {
+        delete updated.dateRange;
+      }
+      const finalCriteria = Object.keys(updated).length > 0 ? updated : undefined;
+      await handleApplyFilterCriteria(finalCriteria || {});
+    },
+    [filterCriteria, handleApplyFilterCriteria]
+  );
+
+  const handleClearAllFilters = useCallback(async () => {
+    await handleApplyFilterCriteria({});
+  }, [handleApplyFilterCriteria]);
+
+  const handleFilterByElement = useCallback(
+    async (type: 'node' | 'edge', id: string, edgeCases?: string[]) => {
+      const updated: FilterCriteria = { ...(filterCriteria || {}) };
+      if (type === 'node') {
+        const current = updated.mandatoryActivities ? [...updated.mandatoryActivities] : [];
+        if (!current.includes(id)) {
+          current.push(id);
+        }
+        updated.mandatoryActivities = current;
+      } else {
+        let caseList = edgeCases;
+        if (!caseList || caseList.length === 0) {
+          const detail = (model?.edgeDetails || model?.edge_details || []).find((e) => e.id === id);
+          caseList = detail?.cases.map((c) => c.caseId) || [];
+        }
+        const distinct = Array.from(new Set(caseList));
+        if (distinct.length > 0) {
+          updated.caseIds = distinct;
+        }
+      }
+      setPopoverPosition(null);
+      await handleApplyFilterCriteria(updated);
+    },
+    [filterCriteria, model, handleApplyFilterCriteria]
+  );
+
+  // 1. Path A: Launch curated sample dataset
+  const handleSelectSampleDataset = useCallback(async (sampleId: 'loan' | 'pizza') => {
     setLoading(true);
     setError(null);
-    setSelectedVariantId(null);
-    setActivityPct(1.0);
-    setPathPct(1.0);
-    setCurrentDataset({
-      type: 'custom',
-      csvContent: params.csvContent,
-      caseCol: params.caseCol,
-      activityCol: params.activityCol,
-      timeCol: params.timeCol,
-    });
-
-    lastQueriedRef.current = {
-      activityPct: 1.0,
-      pathPct: 1.0,
-      datasetType: 'custom',
-      csvContent: params.csvContent,
-    };
 
     try {
-      const result = await parseAndComputeDfg(params);
+      const config = SAMPLE_DATASETS[sampleId];
+      const events = parseCsvToEvents(
+        config.content,
+        config.caseCol,
+        config.activityCol,
+        config.timeCol,
+        config.resourceCol
+      );
+
+      const result = await parseAndComputeDfg({
+        csvContent: config.content,
+        caseCol: config.caseCol,
+        activityCol: config.activityCol,
+        timeCol: config.timeCol,
+        resourceCol: config.resourceCol,
+        activityPct: 1.0,
+        pathPct: 1.0,
+        selectedVariant: null,
+        smartSliders: true,
+      });
+
+      setRawEvents(events);
+      setFilterCriteria(undefined);
+      setSelectedVariantId(null);
+      setSelectedElement(null);
+      setSelectedEdgeId(null);
+      setPopoverPosition(null);
+      setActivityPct(1.0);
+      setPathPct(1.0);
+      setProjectName(config.name);
+      setCurrentDataset({
+        type: 'sample',
+        sampleId,
+        name: config.name,
+        filename: config.filename,
+        rawCsv: config.content,
+        caseCol: config.caseCol,
+        activityCol: config.activityCol,
+        timeCol: config.timeCol,
+        resourceCol: config.resourceCol,
+      });
+
       setModel(result);
-      setIsUploadOpen(false);
+      setIsHubOpen(false);
+      isInitialMount.current = false;
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      setError(msg);
-      throw err;
+      setError(err instanceof Error ? err.message : String(err));
     } finally {
       setLoading(false);
     }
   }, []);
 
-  // 1. Initial dataset load on mount
-  useEffect(() => {
-    let isCancelled = false;
+  // 2. Path B: Upload custom CSV event log
+  const handleUploadEventLog = useCallback(
+    (droppedFile?: { name: string; size: number; content: string }) => {
+      setInitialUploadFile(droppedFile ?? null);
+      setIsUploadOpen(true);
+    },
+    []
+  );
 
-    async function loadInitialData() {
+  const handleUploadSubmit = useCallback(
+    async (params: ParseCsvParams) => {
       setLoading(true);
       setError(null);
 
       try {
-        const result = await loadSampleDataset({
-          activityPct: 1.0,
-          pathPct: 1.0,
-          selectedVariant: null,
+        const events = parseCsvToEvents(
+          params.csvContent,
+          params.caseCol,
+          params.activityCol,
+          params.timeCol,
+          params.resourceCol
+        );
+
+        const result = await parseAndComputeDfg({
+          ...params,
+          smartSliders: true,
         });
 
-        if (!isCancelled) {
-          setModel(result);
-          isInitialMount.current = false;
-        }
+        const name = initialUploadFile?.name || 'Custom Dataset';
+        setRawEvents(events);
+        setFilterCriteria(undefined);
+        setSelectedVariantId(null);
+        setSelectedElement(null);
+        setSelectedEdgeId(null);
+        setPopoverPosition(null);
+        setActivityPct(params.activityPct ?? 1.0);
+        setPathPct(params.pathPct ?? 1.0);
+        setProjectName(name);
+        setCurrentDataset({
+          type: 'custom',
+          name,
+          filename: initialUploadFile?.name || 'custom_dataset.csv',
+          rawCsv: params.csvContent,
+          caseCol: params.caseCol,
+          activityCol: params.activityCol,
+          timeCol: params.timeCol,
+          resourceCol: params.resourceCol,
+        });
+
+        setModel(result);
+        setIsUploadOpen(false);
+        setIsHubOpen(false);
+        setInitialUploadFile(null);
+        isInitialMount.current = false;
       } catch (err) {
-        if (!isCancelled) {
-          setError(err instanceof Error ? err.message : String(err));
-          isInitialMount.current = false;
-        }
+        const msg = err instanceof Error ? err.message : String(err);
+        setError(msg);
+        throw err;
       } finally {
-        if (!isCancelled) {
-          setLoading(false);
-        }
+        setLoading(false);
       }
+    },
+    [initialUploadFile]
+  );
+
+  // 3. Path C: Open saved .pms project
+  const handleOpenProject = useCallback(async (project: PmsProjectFile) => {
+    setLoading(true);
+    setError(null);
+
+    try {
+      const events = parseCsvToEvents(
+        project.dataset.rawCsv,
+        project.dataset.columnMapping.caseId,
+        project.dataset.columnMapping.activity,
+        project.dataset.columnMapping.timestamp,
+        project.dataset.columnMapping.resource
+      );
+
+      const { model: loadedModel } = await loadProjectModel(project);
+
+      setRawEvents(events);
+      setFilterCriteria(project.filters);
+      setActivityPct(project.uiState.activityPct);
+      setPathPct(project.uiState.pathPct);
+      setMetricMode((project.uiState.metricMode as MetricMode) || 'time');
+      setDurationMetric(project.uiState.durationMetric);
+      setSelectedVariantId(project.uiState.selectedVariantId);
+      setSelectedElement(null);
+      setSelectedEdgeId(null);
+      setPopoverPosition(null);
+      setProjectName(project.name);
+      setCurrentDataset({
+        type: 'project',
+        name: project.name,
+        filename: project.dataset.filename,
+        rawCsv: project.dataset.rawCsv,
+        caseCol: project.dataset.columnMapping.caseId,
+        activityCol: project.dataset.columnMapping.activity,
+        timeCol: project.dataset.columnMapping.timestamp,
+        resourceCol: project.dataset.columnMapping.resource,
+        projectFile: project,
+      });
+
+      if (project.uiState.uiVersion) {
+        handleUiVersionChange(project.uiState.uiVersion);
+      }
+
+      setModel(loadedModel);
+      setIsHubOpen(false);
+      isInitialMount.current = false;
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setLoading(false);
     }
+  }, [handleUiVersionChange]);
 
-    loadInitialData();
+  // Save Project Handler
+  const handleSaveProject = useCallback(
+    async (name: string) => {
+      if (!currentDataset) return;
 
-    return () => {
-      isCancelled = true;
-    };
-  }, []);
+      const serialized = serializeProject({
+        name,
+        filename: currentDataset.filename,
+        rawCsv: currentDataset.rawCsv,
+        columnMapping: {
+          caseId: currentDataset.caseCol,
+          activity: currentDataset.activityCol,
+          timestamp: currentDataset.timeCol,
+          resource: currentDataset.resourceCol,
+        },
+        filters: filterCriteria || {},
+        uiState: {
+          activityPct,
+          pathPct,
+          metricMode,
+          durationMetric,
+          selectedVariantId,
+          uiVersion,
+        },
+      });
 
-  // 2. Debounced Slider Recalculation (300ms debounce timer)
+      const project = deserializeProject(serialized);
+      await exportProjectToFile(project);
+      setProjectName(name);
+    },
+    [
+      currentDataset,
+      filterCriteria,
+      activityPct,
+      pathPct,
+      metricMode,
+      durationMetric,
+      selectedVariantId,
+      uiVersion,
+    ]
+  );
+
+  // Load .pms project from native/browser file dialog
+  const handleLoadProjectClick = useCallback(async () => {
+    try {
+      const project = await importProjectFromFile();
+      if (project) {
+        await handleOpenProject(project);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
+  }, [handleOpenProject]);
+
+  // Reset sample dataset handler
+  const handleReset = useCallback(async () => {
+    await handleSelectSampleDataset('loan');
+  }, [handleSelectSampleDataset]);
+
+  // Debounced Slider Recalculation (300ms debounce timer)
   useEffect(() => {
-    if (isInitialMount.current) {
+    if (isInitialMount.current || !currentDataset) {
       return;
     }
 
@@ -241,8 +701,7 @@ function ProcessMiningStudio() {
       lastQueriedRef.current.activityPct === activityPct &&
       lastQueriedRef.current.pathPct === pathPct &&
       lastQueriedRef.current.datasetType === currentDataset.type &&
-      lastQueriedRef.current.csvContent ===
-        (currentDataset.type === 'custom' ? currentDataset.csvContent : undefined);
+      lastQueriedRef.current.csvContent === currentDataset.rawCsv;
 
     if (isSameAsLast) {
       return;
@@ -255,34 +714,25 @@ function ProcessMiningStudio() {
       setError(null);
 
       try {
-        let result: ProcessModelResult;
-        if (currentDataset.type === 'sample') {
-          result = await loadSampleDataset({
-            activityPct,
-            pathPct,
-            selectedVariant: null,
-          });
-        } else {
-          result = await parseAndComputeDfg({
-            csvContent: currentDataset.csvContent,
-            caseCol: currentDataset.caseCol,
-            activityCol: currentDataset.activityCol,
-            timeCol: currentDataset.timeCol,
-            activityPct,
-            pathPct,
-            selectedVariant: null,
-          });
-        }
+        const result = await parseAndComputeDfg({
+          csvContent: currentDataset.rawCsv,
+          caseCol: currentDataset.caseCol,
+          activityCol: currentDataset.activityCol,
+          timeCol: currentDataset.timeCol,
+          resourceCol: currentDataset.resourceCol,
+          activityPct,
+          pathPct,
+          selectedVariant: null,
+          filterCriteria,
+          smartSliders: true,
+        });
 
         if (!isCancelled) {
           lastQueriedRef.current = {
             activityPct,
             pathPct,
             datasetType: currentDataset.type,
-            csvContent:
-              currentDataset.type === 'custom'
-                ? currentDataset.csvContent
-                : undefined,
+            csvContent: currentDataset.rawCsv,
           };
           setModel(result);
         }
@@ -301,9 +751,9 @@ function ProcessMiningStudio() {
       isCancelled = true;
       clearTimeout(timer);
     };
-  }, [activityPct, pathPct, currentDataset]);
+  }, [activityPct, pathPct, currentDataset, filterCriteria]);
 
-  // 3. ELK Layout Calculation and Reactive State Update
+  // ELK Layout Calculation and Reactive State Update
   useEffect(() => {
     if (!model) {
       setNodes([]);
@@ -326,11 +776,27 @@ function ProcessMiningStudio() {
           metricMode,
           durationMetric,
           selectedVariantActivities,
+          arrowheadSize: 8,
         });
 
         if (!isCancelled) {
-          setNodes(layout.nodes);
-          setEdges(layout.edges);
+          setNodes(
+            layout.nodes.map((node) => ({
+              ...node,
+              selected: selectedElement?.type === 'node' && selectedElement.id === node.id,
+            }))
+          );
+          setEdges(
+            layout.edges.map((edge) => ({
+              ...edge,
+              selected: edge.id === selectedEdgeId,
+              data: {
+                ...edge.data,
+                isSelected: edge.id === selectedEdgeId,
+                onSelectEdge: handleSelectEdge,
+              } as TransitionEdgeData,
+            }))
+          );
         }
       } catch (err) {
         console.error('Failed to compute ELK layout:', err);
@@ -342,19 +808,114 @@ function ProcessMiningStudio() {
     return () => {
       isCancelled = true;
     };
-  }, [model, selectedVariantId, metricMode, durationMetric, setNodes, setEdges]);
+  }, [
+    model,
+    selectedVariantId,
+    metricMode,
+    durationMetric,
+    selectedEdgeId,
+    selectedElement,
+    handleSelectEdge,
+    setNodes,
+    setEdges,
+  ]);
+
+  // Selected element lookups for Inspector Popover & Sidebar
+  const selectedEdgeDetail = useMemo(() => {
+    if (selectedElement?.type !== 'edge') return null;
+    const details = model?.edgeDetails || model?.edge_details || [];
+    return details.find((d) => d.id === selectedElement.id) || null;
+  }, [selectedElement, model]);
+
+  const selectedEdgeData = useMemo(() => {
+    if (selectedElement?.type !== 'edge') return null;
+    return model?.edges.find((e) => e.id === selectedElement.id) || null;
+  }, [selectedElement, model]);
+
+  const selectedNodeDetail = useMemo(() => {
+    if (selectedElement?.type !== 'node') return null;
+    const details = model?.nodeDetails || model?.node_details || [];
+    return details.find((d) => d.id === selectedElement.id) || null;
+  }, [selectedElement, model]);
+
+  const selectedNodeData = useMemo(() => {
+    if (selectedElement?.type !== 'node') return null;
+    return model?.nodes.find((n) => n.id === selectedElement.id) || null;
+  }, [selectedElement, model]);
 
   return (
-    <div className="flex flex-col h-screen w-screen overflow-hidden bg-slate-950 text-slate-100 select-none">
+    <div
+      data-ui-version={uiVersion}
+      className={`flex flex-col h-screen w-screen overflow-hidden text-slate-100 select-none transition-colors duration-150 ${
+        uiVersion === 'celonis'
+          ? 'bg-[#0B132B] font-sans'
+          : 'bg-slate-950 font-sans'
+      }`}
+    >
+      {/* Onboarding Hub (Fullscreen by default on startup or when switching datasets) */}
+      {isHubOpen && (
+        <OnboardingHub
+          hasActiveDataset={currentDataset !== null}
+          activeDatasetName={projectName || currentDataset?.name}
+          onResumeActiveDataset={() => setIsHubOpen(false)}
+          onUploadEventLog={handleUploadEventLog}
+          onOpenProject={handleOpenProject}
+          onSelectSampleDataset={handleSelectSampleDataset}
+          isLoading={loading}
+          errorMessage={error}
+          onDismissError={() => setError(null)}
+        />
+      )}
+
       {/* Top Navigation & KPI Summary Header */}
       <HeaderBar
+        uiVersion={uiVersion}
+        onUiVersionChange={handleUiVersionChange}
         summary={model?.summary ?? null}
+        projectName={projectName}
         onImportClick={() => setIsUploadOpen(true)}
         onResetClick={handleReset}
         onToggleSidebar={() => setIsSidebarOpen((prev) => !prev)}
         isSidebarOpen={isSidebarOpen}
         isLoading={loading}
+        onSaveProjectClick={() => setIsSaveModalOpen(true)}
+        onLoadProjectClick={handleLoadProjectClick}
+        onViewRawDataClick={() => setIsRawDataOpen(true)}
+        onOpenHub={() => setIsHubOpen(true)}
+        rawEventCount={rawEvents.length}
+        filterCriteria={filterCriteria}
+        onRemoveFilter={handleRemoveFilter}
+        onClearAllFilters={handleClearAllFilters}
+        isSimulationOpen={isSimulationOpen}
+        onToggleSimulation={() => setIsSimulationOpen((prev) => !prev)}
       />
+
+      {/* Collapsible Simulation Timeline Controller (Docked below HeaderBar) */}
+      {isSimulationOpen && (
+        <SimulationTimelineController
+          isPlaying={isPlaying}
+          onTogglePlay={() => {
+            if (!isPlaying && simulationTime >= simBounds.maxTime) {
+              setSimulationTime(simBounds.minTime);
+            }
+            setIsPlaying((p) => !p);
+          }}
+          onReset={() => {
+            setIsPlaying(false);
+            setSimulationTime(simBounds.minTime);
+          }}
+          currentTime={simulationTime}
+          minTime={simBounds.minTime}
+          maxTime={simBounds.maxTime}
+          onSeek={setSimulationTime}
+          speed={simulationSpeed}
+          onChangeSpeed={setSimulationSpeed}
+          isLooping={isLooping}
+          onToggleLoop={() => setIsLooping((l) => !l)}
+          activeTokenCount={activeTokens.length}
+          onClose={() => setIsSimulationOpen(false)}
+        />
+      )}
 
       {/* Main Viewport Container */}
       <div className="flex-1 relative flex overflow-hidden">
@@ -367,6 +928,7 @@ function ProcessMiningStudio() {
               pathPct={pathPct}
               metricMode={metricMode}
               durationMetric={durationMetric}
+              isLocked={isCanvasLocked}
               onActivityPctChange={handleActivityPctChange}
               onPathPctChange={handlePathPctChange}
               onMetricModeChange={setMetricMode}
@@ -374,6 +936,7 @@ function ProcessMiningStudio() {
               onFitView={handleFitView}
               onZoomIn={handleZoomIn}
               onZoomOut={handleZoomOut}
+              onToggleLock={handleToggleLock}
             />
           </div>
 
@@ -382,11 +945,23 @@ function ProcessMiningStudio() {
             <div
               role="status"
               aria-live="polite"
-              className="absolute inset-0 bg-slate-950/60 backdrop-blur-xs z-30 flex items-center justify-center select-none"
+              className={`absolute inset-0 backdrop-blur-xs z-30 flex items-center justify-center select-none ${
+                uiVersion === 'celonis' ? 'bg-[#070D1E]/70' : 'bg-slate-950/60'
+              }`}
             >
-              <div className="flex items-center gap-2.5 px-4 py-2.5 rounded-xl bg-slate-900/90 border border-slate-700/80 shadow-2xl">
-                <Loader2 className="w-5 h-5 text-emerald-400 animate-spin" />
-                <span className="text-xs font-medium text-slate-200">
+              <div
+                className={`flex items-center gap-2.5 px-4 py-2.5 rounded-xl border shadow-2xl ${
+                  uiVersion === 'celonis'
+                    ? 'bg-[#0B132B]/95 border-blue-500/40 text-slate-100'
+                    : 'bg-slate-900/90 border-slate-700/80 text-slate-200'
+                }`}
+              >
+                <Loader2
+                  className={`w-5 h-5 animate-spin ${
+                    uiVersion === 'celonis' ? 'text-blue-500' : 'text-emerald-400'
+                  }`}
+                />
+                <span className={`text-xs font-medium ${uiVersion === 'celonis' ? 'font-mono' : ''}`}>
                   Calculating Process Graph Layout...
                 </span>
               </div>
@@ -419,7 +994,13 @@ function ProcessMiningStudio() {
           {/* Empty State Banner */}
           {model && model.nodes.length === 0 && !loading && (
             <div className="absolute inset-0 flex flex-col items-center justify-center text-center p-6 text-slate-400 pointer-events-none select-none z-10">
-              <div className="p-4 rounded-2xl bg-slate-900/90 border border-slate-800 shadow-xl max-w-sm">
+              <div
+                className={`p-4 rounded-2xl border shadow-xl max-w-sm ${
+                  uiVersion === 'celonis'
+                    ? 'bg-[#0B132B]/95 border-blue-900/60'
+                    : 'bg-slate-900/90 border-slate-800'
+                }`}
+              >
                 <p className="text-sm font-medium text-slate-200">No Visible Activities</p>
                 <p className="text-xs text-slate-400 mt-1">
                   No activities match the current filter thresholds. Increase activity threshold or reset sample dataset.
@@ -428,45 +1009,116 @@ function ProcessMiningStudio() {
             </div>
           )}
 
+          {/* Floating Element Inspector Popover */}
+          <FloatingInspectorPopover
+            position={popoverPosition}
+            selectedType={selectedElement?.type ?? null}
+            nodeData={selectedNodeData}
+            nodeDetails={selectedNodeDetail}
+            edgeData={selectedEdgeData}
+            edgeDetails={selectedEdgeDetail}
+            onClose={() => setPopoverPosition(null)}
+            onViewInSidebar={handleViewInSidebar}
+            onFilterCases={handleFilterByElement}
+          />
+
           {/* Interactive React Flow Canvas */}
           <ReactFlow
             nodes={nodes}
             edges={edges}
             onNodesChange={onNodesChange}
             onEdgesChange={onEdgesChange}
+            onEdgeClick={handleEdgeClick}
+            onNodeClick={handleNodeClick}
+            onPaneClick={handlePaneClick}
             nodeTypes={nodeTypes}
             edgeTypes={edgeTypes}
             fitView
             fitViewOptions={{ padding: 0.2 }}
             minZoom={0.1}
             maxZoom={2.5}
+            panOnDrag={!isCanvasLocked}
+            zoomOnScroll={!isCanvasLocked}
+            zoomOnPinch={!isCanvasLocked}
+            panOnScroll={false}
+            nodesDraggable={!isCanvasLocked}
+            elementsSelectable={true}
           >
-            <Background variant={BackgroundVariant.Dots} gap={16} size={1} color="#334155" />
-            <Controls className="!bg-slate-900 !border !border-slate-800 !rounded-xl !shadow-xl [&>button]:!bg-slate-900 [&>button]:!border-slate-800 [&>button]:!fill-slate-300 [&>button:hover]:!bg-slate-800" />
-            <MiniMap
-              nodeStrokeColor="#64748b"
-              nodeColor="#334155"
-              maskColor="rgba(15, 23, 42, 0.7)"
-              className="!bg-slate-900 !border !border-slate-800 !rounded-xl !shadow-xl"
+            <Background
+              variant={BackgroundVariant.Dots}
+              gap={16}
+              size={1}
+              color={uiVersion === 'celonis' ? '#1E293B' : '#334155'}
+            />
+            {/* Note: React Flow attribution is strictly preserved per AGENTS.md invariant */}
+            {/* Token Simulation Animation Overlay */}
+            <SimulationTokenOverlay
+              activeTokens={isSimulationOpen ? activeTokens : []}
+              nodes={nodes}
+              edges={edges}
             />
           </ReactFlow>
         </div>
 
-        {/* Process Variants Drawer */}
-        <VariantSidebar
+        {/* Studio Hub Multi-Tab Right Drawer */}
+        <StudioHubSidebar
+          isOpen={isSidebarOpen}
+          onClose={() => setIsSidebarOpen(false)}
+          activeTab={sidebarActiveTab}
+          onTabChange={setSidebarActiveTab}
+          summary={model?.summary}
           variants={model?.variants ?? []}
           selectedVariantId={selectedVariantId}
           onSelectVariant={handleSelectVariant}
-          isOpen={isSidebarOpen}
-          onClose={() => setIsSidebarOpen(false)}
+          selectedElement={selectedElement}
+          nodeData={selectedNodeData}
+          nodeDetails={selectedNodeDetail}
+          edgeData={selectedEdgeData}
+          edgeDetails={selectedEdgeDetail}
+          filterCriteria={filterCriteria}
+          onApplyFilterCriteria={handleApplyFilterCriteria}
+          allActivities={allActivities}
+          onFilterCases={handleFilterByElement}
         />
       </div>
 
       {/* CSV File Upload Wizard Modal */}
       <UploadModal
         isOpen={isUploadOpen}
-        onClose={() => setIsUploadOpen(false)}
+        onClose={() => {
+          setIsUploadOpen(false);
+          setInitialUploadFile(null);
+        }}
         onSubmit={handleUploadSubmit}
+        initialFile={initialUploadFile}
+      />
+
+      {/* Save Project Modal */}
+      <SaveProjectModal
+        isOpen={isSaveModalOpen}
+        onClose={() => setIsSaveModalOpen(false)}
+        onSave={handleSaveProject}
+        defaultName={projectName || currentDataset?.name}
+        datasetName={currentDataset?.name}
+        totalCases={model?.summary.total_cases ?? 0}
+        totalEvents={model?.summary.total_events ?? 0}
+        activeFilterCount={
+          filterCriteria
+            ? Object.values(filterCriteria).filter((v) => v !== undefined && (!Array.isArray(v) || v.length > 0)).length
+            : 0
+        }
+        activityPct={activityPct}
+        pathPct={pathPct}
+      />
+
+      {/* Raw Event Log Viewer Modal */}
+      <RawDataViewerModal
+        isOpen={isRawDataOpen}
+        onClose={() => setIsRawDataOpen(false)}
+        allEvents={rawEvents}
+        slicedEvents={slicedEvents}
+        isFiltered={rawEvents.length !== slicedEvents.length || Boolean(filterCriteria)}
+        datasetName={projectName || currentDataset?.name || 'Current Dataset'}
       />
     </div>
   );

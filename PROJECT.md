@@ -1,232 +1,188 @@
-# Project: Process Mining Desktop Studio Frontend Prototype
+# Project: Process Mining Desktop Studio — Iteration 2
 
 ## Architecture
-The Process Mining Desktop Studio frontend prototype is built with React 19, TypeScript, `@xyflow/react` (React Flow v12), `elkjs` (Sugiyama hierarchical layout), and Tailwind CSS v4. It connects to the native Tauri v2 Rust backend via IPC (`invoke` from `@tauri-apps/api/core`) with an automatic, seamless fallback to client-side mock data and CSV parsing when running in web browser environments.
+Process Mining Desktop Studio is a desktop-native process analytics tool built with Tauri v2, React 19, TypeScript, `@xyflow/react` (React Flow v12), `elkjs` (Sugiyama layout), and Tailwind CSS v4, backed by a native Rust compute engine in `src-tauri`.
+
+Iteration 2 expands the foundation into an enterprise-ready analytical studio:
+- **Rust Engine & Slicing (`src-tauri/src/process_mining.rs`)**: High-performance multi-dimensional case slicing, smart sliders with happy-path floor guarantee, detailed duration profiling (median/mean/min/max), simulation token generation, and project state serialization.
+- **Onboarding Hub (`src/components/OnboardingHub.tsx`)**: Decoupled first-launch screen offering CSV upload, `.pms` project loading, and built-in sample exploration.
+- **Project Persistence (`src/services/projectStorage.ts`)**: `.pms` JSON format preserving raw event logs, column mappings, and all filter/slider states.
+- **Raw Data Viewer (`src/components/RawDataViewerModal.tsx`)**: Virtualized, paginated, searchable tabular audit table.
+- **Simulation Timeline Controller & Overlay (`src/components/SimulationTimelineController.tsx`, `src/components/SimulationTokenOverlay.tsx`)**: Collapsible timeline bar with play/pause/loop and 60 FPS animated SVG particle replay.
+- **Dual-Level Inspector (`src/components/FloatingInspectorPopover.tsx`, `src/components/StudioHubSidebar.tsx`)**: Instant canvas popover plus deep drill-down case roster in the right sidebar.
+- **Refined Canvas (`src/components/CustomActivityNode.tsx`, `src/components/CustomTransitionEdge.tsx`)**: Closed directional arrowheads (`MarkerType.ArrowClosed`), compact ~170x48px node cards, and consolidated top viewport dropdown.
 
 ```
-┌────────────────────────────────────────────────────────────────────────┐
-│                              App.tsx                                   │
-│            (State Orchestrator, 300ms Debouncing, Layout)              │
-└──────────────┬───────────────────┬───────────────────┬─────────────────┘
-               │                   │                   │
-               ▼                   ▼                   ▼
-      ┌─────────────────┐ ┌─────────────────┐ ┌───────────────────┐
-      │  HeaderBar.tsx  │ │ControlToolbar.tsx│ │ VariantSidebar.tsx│
-      │ (KPI Summaries) │ │(Dual Sliders &  │ │(Variants & Case   │
-      │                 │ │ Mode Toggles)   │ │  Trace Inspector) │
-      └─────────────────┘ └─────────────────┘ └───────────────────┘
-               │                   │                   │
-               ▼                   ▼                   ▼
- ┌───────────────────────────────────────────────────────────────────────┐
- │                   ReactFlow Canvas Container                          │
- │  ┌─────────────────────────────┐   ┌───────────────────────────────┐  │
- │  │   CustomActivityNode.tsx    │   │    CustomTransitionEdge.tsx   │  │
- │  │(Frequencies, Badges: Start/ │   │ (Dynamic Stroke Width,        │  │
- │  │ End, Highlighting glow/dim) │   │  Bottleneck Color Gradient)   │  │
- │  └─────────────────────────────┘   └───────────────────────────────┘  │
- └───────────────────────────────────┬───────────────────────────────────┘
-                                     │
-                                     ▼
-                        ┌────────────────────────┐
-                        │      elkLayout.ts      │
-                        │ (Sugiyama Layered Alg) │
-                        └────────────┬───────────┘
-                                     │
-                                     ▼
-                        ┌────────────────────────┐
-                        │      tauriApi.ts       │
-                        │ (IPC Bridge & Fallback)│
-                        └────────────┬───────────┘
-                                     │
-                   ┌─────────────────┴─────────────────┐
-                   ▼                                   ▼
-        [Tauri v2 IPC (Native)]               [Browser Mock Engine]
-     (load_sample_dataset /                 (loan_application.csv fetch /
-      parse_and_compute_dfg)                 client-side CSV fallback)
+┌─────────────────────────────────────────────────────────────────────────────────┐
+│                                   HeaderBar.tsx                                 │
+│  [Logo] Process Mining Studio | [Save Project] [Load .pms] [Raw Data] | Pills   │
+└────────────────────────────────────────┬────────────────────────────────────────┘
+                                         │
+                                         ▼ (Toggleable)
+┌─────────────────────────────────────────────────────────────────────────────────┐
+│                         SimulationTimelineController.tsx                        │
+│  [Play/Pause] [Loop] [<< Reset] [Speed 1x-200x] |====o====| T_sim | Token Count │
+└────────────────────────────────────────┬────────────────────────────────────────┘
+                                         │
+                 ┌───────────────────────┴───────────────────────┐
+                 ▼                                               ▼
+┌─────────────────────────────────────────────────┐ ┌───────────────────────────┐
+│            ReactFlow Canvas Container           │ │    StudioHubSidebar.tsx   │
+│  ┌───────────────────────┐ ┌─────────────────┐  │ │ [KPI] [Variants]          │
+│  │ CustomActivityNode    │ │CustomTransition │  │ │ [Inspector] [Filters]     │
+│  │ (~170x48px compact)   │ │Edge (Closed Arr)│  │ │                           │
+│  └───────────────────────┘ └─────────────────┘  │ │ Full Case Roster &        │
+│  ┌───────────────────────────────────────────┐  │ │ Multi-Dimensional Slicing │
+│  │ FloatingInspectorPopover.tsx              │  │ └───────────────────────────┘
+│  │ (Calls, Med/Mean/Min/Max, 3 Sample Cases) │  │
+│  └───────────────────────────────────────────┘  │
+│  ┌───────────────────────────────────────────┐  │
+│  │ SimulationTokenOverlay.tsx (60 FPS SVG)   │  │
+│  └───────────────────────────────────────────┘  │
+└─────────────────────────────────────────────────┘
 ```
 
 ## Code Layout
-- `src/types/processMining.ts`: TypeScript contracts matching Rust Serde snake_case JSON serialization.
-- `src/services/tauriApi.ts`: Tauri v2 IPC bridge wrapping invoke calls with browser fallback engine.
-- `src/utils/elkLayout.ts`: ELK.js Sugiyama layered hierarchical layout computation.
-- `src/components/CustomActivityNode.tsx`: React Flow node with activity badges and start/end tags.
-- `src/components/CustomTransitionEdge.tsx`: React Flow edge with frequency stroke and bottleneck duration gradient.
-- `src/components/HeaderBar.tsx`: Top bar with 5 KPI summary metrics, CSV import button, reset action, and sidebar toggle.
-- `src/components/ControlToolbar.tsx`: Floating canvas toolbar with dual threshold sliders (0-100%), metric mode toggle, and zoom controls.
-- `src/components/VariantSidebar.tsx`: Right drawer displaying process variants, frequencies, sample case IDs, and trace highlight trigger.
-- `src/components/UploadModal.tsx`: CSV drag & drop modal with delimiter auto-detection and smart column mapping wizard.
-- `src/App.tsx`: Main application entry assembling all components with reactive state management and 300ms debouncing.
-- `src/main.tsx`: React DOM mount point importing `@xyflow/react/dist/style.css` and `index.css`.
+- `src/types/processMining.ts`: Core Serde-compatible data contracts, filter criteria, inspector metrics, simulation tokens, and `.pms` schema.
+- `src-tauri/src/process_mining.rs`: Native Rust data models, slicing engine, happy-path floor logic, duration statistics, and token generation.
+- `src-tauri/src/lib.rs`: Tauri command handlers exposing IPC bridge.
+- `src/services/tauriApi.ts`: Tauri IPC bridge with browser mock fallback.
+- `src/services/projectStorage.ts`: `.pms` project save/load serialization service.
+- `src/utils/elkLayout.ts`: Sugiyama hierarchical layout updated for compact ~170x48px node dimensions.
+- `src/utils/simulationEngine.ts`: Simulation clock, token interpolation math, and playback state machine.
+- `src/components/OnboardingHub.tsx`: Fullscreen onboarding hub with 3 launch cards.
+- `src/components/RawDataViewerModal.tsx`: Searchable, sortable, paginated event log table.
+- `src/components/SaveProjectModal.tsx`: Project naming prompt before `.pms` export.
+- `src/components/CustomActivityNode.tsx`: Compact ~170x48px node anatomy with status pip, activity name, and frequency badge.
+- `src/components/CustomTransitionEdge.tsx`: Closed directional arrowheads (`MarkerType.ArrowClosed`), bottleneck duration gradient, and variant glow.
+- `src/components/FloatingInspectorPopover.tsx`: Instant floating popover for clicked node/edge.
+- `src/components/StudioHubSidebar.tsx`: Multi-tab drawer (`[KPI]`, `[Variants]`, `[Inspector]`, `[Filters]`).
+- `src/components/SimulationTimelineController.tsx`: Collapsible playback bar under HeaderBar.
+- `src/components/SimulationTokenOverlay.tsx`: 60 FPS SVG particle animation overlay synchronized with canvas transform.
+- `src/components/ControlToolbar.tsx`: Top dropdown canvas viewport controls, metric toggle (`Frequency` vs `Time`), and sliders.
+- `src/components/HeaderBar.tsx`: Minimalist top bar with project name, project actions, raw data viewer trigger, and interactive filter pills.
+- `src/App.tsx`: State orchestrator wiring onboarding, simulation, slicing, and inspectors.
 
 ## Feature Inventory
 | # | Feature | Description | Milestone | Source |
 |---|---------|-------------|-----------|--------|
-| 1 | IPC `load_sample_dataset` | Loads and parses built-in loan application dataset | M1 | `src-tauri/src/lib.rs:20`, PRD §3.1 |
-| 2 | IPC `parse_and_compute_dfg` | Parses user CSV with dynamic column mappings | M1 | `src-tauri/src/lib.rs:6`, PRD §3.1 |
-| 3 | TypeScript Serde Contracts | `DfgNode`, `DfgEdge`, `TraceVariant`, `ProcessMiningSummary` | M1 | `src-tauri/src/process_mining.rs:5` |
-| 4 | Browser Fallback Engine | Automatically provides sample data & parsing when Tauri unavailable | M1 | `ORIGINAL_REQUEST.md §R1` |
-| 5 | Multi-delimiter Ingestion | Auto-detects `,`, `;`, `\t`, `\|` in browser fallback | M1 | `src-tauri/src/process_mining.rs:254` |
-| 6 | Flexible Timestamp Parsing | Parses ISO8601, RFC3339, 12h/24h, epoch in fallback | M1 | `src-tauri/src/process_mining.rs:123` |
-| 7 | Chronological Trace Sorting | Sorts each case's events by timestamp ascending | M1 | `src-tauri/src/process_mining.rs:451` |
-| 8 | Directly-Follows Graph Matrix | Extracts source->target transitions with counts | M1 | `src-tauri/src/process_mining.rs:587` |
-| 9 | Duration Statistics Math | Computes mean and median duration for edges/cases | M1 | `src-tauri/src/process_mining.rs:108` |
-| 10 | Human Duration Formatter | Converts seconds to `"30s"`, `"45m"`, `"4h 15m"`, `"3.2d"` | M1 | `src-tauri/src/process_mining.rs:66` |
-| 11 | Variant Clustering & Hashing | Groups identical execution traces into numbered variants | M1 | `src-tauri/src/process_mining.rs:455` |
-| 12 | Activity Threshold Math | Filters top N% activities by absolute frequency | M1 | `src-tauri/src/process_mining.rs:608` |
-| 13 | Path Threshold Math | Filters top N% edges by transition frequency | M1 | `src-tauri/src/process_mining.rs:666` |
-| 14 | Variant Subgraph Math | Filters graph to only events belonging to `selectedVariant` | M1 | `src-tauri/src/process_mining.rs:544` |
-| 15 | ELK.js Sugiyama Layout | Computes layered hierarchical node positions (DOWN direction) | M2 | `elkLayout.ts`, PRD §3.3 |
-| 16 | Node Overlap Prevention | Configures 100px layer spacing and 60px node spacing | M2 | `elkLayout.ts`, Architecture §4 |
-| 17 | Custom Activity Node | Displays activity name, execution count, hover tooltip | M2 | `CustomActivityNode.tsx`, PRD §3.3 |
-| 18 | Start & End Badges | Emerald badge for `is_start`, Purple badge for `is_end` | M2 | `CustomActivityNode.tsx`, PRD §3.3 |
-| 19 | Custom Transition Edge | Bezier edge with dynamic stroke width (1.5px to 8px) | M2 | `CustomTransitionEdge.tsx`, PRD §3.3 |
-| 20 | Bottleneck Color Scale | Colors edges Green -> Amber -> Red based on duration ratio | M2 | `CustomTransitionEdge.tsx`, PRD §3.3 |
-| 21 | Interactive Edge Labels | Centered pill badge showing frequency count or lead time | M2 | `CustomTransitionEdge.tsx`, PRD §3.3 |
-| 22 | Variant Canvas Highlighting | Glowing Cyan/Emerald route for selected variant, dims others | M2 | `CustomActivityNode.tsx`, `CustomTransitionEdge.tsx` |
-| 23 | HeaderBar KPI Cards | 5 summary cards: Cases, Events, Activities, Variants, Lead Time | M3 | `HeaderBar.tsx`, PRD §3.1 |
-| 24 | HeaderBar Action Controls | CSV import button, sample dataset reset, sidebar toggle | M3 | `HeaderBar.tsx`, PRD §3.1 |
-| 25 | ControlToolbar Dual Sliders | 0-100% sliders for Activity % and Path % with live badges | M3 | `ControlToolbar.tsx`, PRD §3.4 |
-| 26 | Frequency/Performance Mode | Toggles canvas between count view and duration view | M3 | `ControlToolbar.tsx`, PRD §3.4 |
-| 27 | Median/Mean Metric Switch | Toggles between median and mean transition durations | M3 | `ControlToolbar.tsx`, PRD §3.4 |
-| 28 | Canvas Fit View & Zoom | Action buttons to fit view, zoom in, and zoom out | M3 | `ControlToolbar.tsx`, Architecture §6.3 |
-| 29 | Variant Explorer Drawer | Scrollable card list of process variants sorted by frequency | M3 | `VariantSidebar.tsx`, PRD §3.5 |
-| 30 | Case Inspector Chip List | Expandable chip list of sample case IDs per variant | M3 | `VariantSidebar.tsx`, PRD §3.5 |
-| 31 | CSV Upload & File Dropzone | Drag-and-drop file picker accepting `.csv`, `.tsv`, `.txt` | M3 | `UploadModal.tsx`, PRD §3.1 |
-| 32 | Smart Column Mapping Wizard | Dropdowns for Case ID, Activity, Timestamp with auto-match | M3 | `UploadModal.tsx`, PRD §3.1 |
-| 33 | CSV Schema Preview Table | Top 3 rows table previewing mapped data before submission | M3 | `UploadModal.tsx`, PRD §3.1 |
-| 34 | Full Application Assembly | Integrates ReactFlowProvider, Background, Controls, MiniMap | M4 | `App.tsx`, `ORIGINAL_REQUEST.md §R4` |
-| 35 | 300ms Debounced State | Debounces slider changes to prevent lag and IPC spam | M4 | `App.tsx`, Architecture §6.4 |
-| 36 | Reactive Layout Recalculation | Automatically recalculates ELK layout on dataset/filter change | M4 | `App.tsx`, Architecture §6.4 |
-| 37 | Loading & Error Overlays | Displays accessible loading spinners and error alerts | M4 | `App.tsx`, PRD §3.1 |
+| 1 | Multi-Dimensional Slicing Engine | Case slicing by activity crop (CONTAINS/EXCLUDES), endpoints, date range, throughput | M1 | PRD §2.6, §3.2 |
+| 2 | Smart Sliders Happy-Path Floor | 0% Activity locks to Variant #1 Happy Path; 0% Path locks canonical forward flow | M1 | PRD §2.7, §7.1 |
+| 3 | Granular Edge & Node Metrics | Median, Mean, Min, Max durations, severity tiers, and case transition timings | M1 | PRD §2.5, §3.3 |
+| 4 | Simulation Token Chronology | Chronological event token generation for process animation replay | M1 | PRD §2.4, §3.4 |
+| 5 | Rust Engine IPC & Type Contracts | Rust structs and TypeScript contracts in `src/types/processMining.ts` | M1 | PRD §3.1, Plan §3 |
+| 6 | Fullscreen Onboarding Hub | Decoupled startup screen: Upload Event Log, Open .pms, Explore Samples | M2 | PRD §2.1, Plan §4 |
+| 7 | Raw Event Log Viewer Modal | Searchable, sortable, paginated (50 rows/page) tabular event viewer | M2 | PRD §2.3, Plan §4 |
+| 8 | Project State Persistence (.pms) | Project naming prompt + native .pms JSON export/import | M2 | PRD §2.2, Plan §4 |
+| 9 | Closed Directional Arrowheads | `MarkerType.ArrowClosed` on all edges matching bottleneck color | M3 | PRD §2.8, §8.1 |
+| 10 | Compact Node Anatomy (~170x48px) | Anti-bloat node cards with status pip, activity name, frequency badge | M3 | PRD §2.8, §8.2 |
+| 11 | Metric Nomenclature Rename | Renamed from Performance to 'Time' (Frequency vs Time) | M3 | PRD §2.8, §8.3 |
+| 12 | Top Dropdown Canvas Controls | Zoom In, Zoom Out, Fit View, Lock/Unlock canvas pan & zoom | M3 | PRD §2.8, §8.4 |
+| 13 | Floating Inspector Popover | Instant floating popover on element click (top metrics + 3 sample cases) | M4 | PRD §2.5, §5.1 |
+| 14 | Studio Hub Multi-Tab Sidebar | Right sidebar with `[KPI]`, `[Variants]`, `[Inspector]`, `[Filters]` tabs | M4 | PRD §2.9, §9.2 |
+| 15 | Interactive HeaderBar Filter Pills | Live filter badges with quick 'x' dismiss and 'Clear All' | M4 | PRD §2.6, §9.1 |
+| 16 | Collapsible Simulation Timeline | Toggleable playback bar under HeaderBar via 'Simulate' button | M5 | PRD §2.4, §4.2 |
+| 17 | Simulation Playback & Loop Toggle | Play/pause, scrubber, speed multipliers (1x-200x), auto-pause at T_max, loop toggle | M5 | PRD §2.4, §4.2 |
+| 18 | 60 FPS Animated Token Layer | `requestAnimationFrame` SVG particle traversal synchronized with canvas transform | M5 | PRD §2.4, §4.1 |
+| 19 | Iteration 2 E2E Suite & Validation | 250+ automated tests in `tests/runner.ts` and Rust unit tests | M6 | Plan §4.6 |
+| 20 | Adversarial & Forensic Hardening | Adversarial stress testing (Tier 5) + Forensic integrity audit | M6 | Plan §4.6 |
 
 ## Milestones
 | # | Name | Scope | Dependencies | Status |
 |---|------|-------|-------------|--------|
-| M1 | Paket 1: Type Definitions & IPC Bridge | `src/types/processMining.ts`, `src/services/tauriApi.ts` (with browser mock fallback) | none | DONE |
-| M2 | Paket 2: Visual Graph Rendering & Hierarchical Layout | `src/utils/elkLayout.ts`, `src/components/CustomActivityNode.tsx`, `src/components/CustomTransitionEdge.tsx` | M1 | DONE |
-| M3 | Paket 3: Interactive Controls, Variant Sidebar & Upload Wizard | `src/components/HeaderBar.tsx`, `src/components/ControlToolbar.tsx`, `src/components/VariantSidebar.tsx`, `src/components/UploadModal.tsx` | M1 | DONE |
-| M4 | Paket 4: Application Assembly & Reactive State Management | `src/App.tsx`, `src/main.tsx` style integration | M1, M2, M3 | DONE |
-| M5 | Final Milestone: E2E Validation & Adversarial Hardening | Pass 100% E2E tests (Tiers 1-4) + Adversarial hardening (Tier 5) | M4, E2E Test Suite | DONE (181/181 Tests Passed, Clean Victory Audit) |
+| M1 | Core Rust Engine & TypeScript Contracts | `src-tauri/src/process_mining.rs`, `src-tauri/src/lib.rs`, `src/types/processMining.ts`, `src/services/tauriApi.ts` | none | DONE |
+| M2 | Onboarding Hub, Raw Data Viewer, & Project State (.pms) | `src/components/OnboardingHub.tsx`, `src/components/RawDataViewerModal.tsx`, `src/services/projectStorage.ts`, `src/components/SaveProjectModal.tsx` | M1 | DONE |
+| M3 | Canvas UX Refinements & Anti-Spaghetti Redesign | `src/components/CustomActivityNode.tsx`, `src/components/CustomTransitionEdge.tsx`, `src/utils/elkLayout.ts`, `src/components/ControlToolbar.tsx` | M1 | DONE |
+| M4 | Interactive Floating Popover & Studio Hub Right Sidebar | `src/components/FloatingInspectorPopover.tsx`, `src/components/StudioHubSidebar.tsx`, `src/components/HeaderBar.tsx` | M1, M2, M3 | DONE |
+| M5 | Token Simulation & Process Animation Replay | `src/utils/simulationEngine.ts`, `src/components/SimulationTimelineController.tsx`, `src/components/SimulationTokenOverlay.tsx` | M1, M3 | DONE |
+| M6 | Final Milestone: E2E Validation & Adversarial Hardening | Comprehensive test coverage (248 tests), build & lint check, Tier 5 adversarial stress testing, clean forensic audit | M1, M2, M3, M4, M5 | DONE |
 
 ## Interface Contracts
 
-### M1 ↔ M2 & M3 & M4 (`src/types/processMining.ts`)
+### M1 Contracts (`src/types/processMining.ts`)
 ```typescript
-export interface DfgNode {
-  id: string;
-  label: string;
-  absolute_frequency: number;
-  case_frequency: number;
-  is_start: boolean;
-  is_end: boolean;
+export interface FilterCriteria {
+  caseIds?: string[];
+  mandatoryActivities?: string[];
+  excludedActivities?: string[];
+  startActivities?: string[];
+  endActivities?: string[];
+  dateRange?: [number, number];
+  minDurationSeconds?: number;
+  maxDurationSeconds?: number;
 }
 
-export interface DfgEdge {
+export interface CaseTransitionTiming {
+  caseId: string;
+  startTime: string;
+  endTime: string;
+  durationSeconds: number;
+  resource?: string;
+}
+
+export interface EdgeDetailMetrics {
   id: string;
   source: string;
   target: string;
-  frequency: number;
-  mean_duration_seconds: number;
-  median_duration_seconds: number;
-  human_mean_duration: string;
-  human_median_duration: string;
+  totalCalls: number;
+  caseCount: number;
+  casePct: number;
+  medianDurationSeconds: number;
+  meanDurationSeconds: number;
+  minDurationSeconds: number;
+  maxDurationSeconds: number;
+  humanMedianDuration: string;
+  humanMeanDuration: string;
+  humanMinDuration: string;
+  humanMaxDuration: string;
+  severity: 'normal' | 'moderate' | 'bottleneck';
+  cases: CaseTransitionTiming[];
 }
 
-export interface TraceVariant {
-  id: number;
-  activities: string[];
-  case_count: number;
-  percentage: number;
-  sample_case_ids: string[];
-  avg_case_duration_seconds: number;
-  human_avg_case_duration: string;
-}
-
-export interface ProcessMiningSummary {
-  total_cases: number;
-  total_events: number;
-  total_activities: number;
-  total_variants: number;
-  avg_case_duration_seconds: number;
-  human_avg_case_duration: string;
-}
-
-export interface ProcessModelResult {
-  summary: ProcessMiningSummary;
-  nodes: DfgNode[];
-  edges: DfgEdge[];
-  variants: TraceVariant[];
-}
-
-export type MetricMode = 'frequency' | 'performance';
-export type DurationMetric = 'median' | 'mean';
-
-export interface FilterParams {
-  activityPct: number;
-  pathPct: number;
-  selectedVariant: number | null;
-}
-
-export interface ParseCsvParams extends FilterParams {
-  csvContent: string;
-  caseCol: string;
-  activityCol: string;
-  timeCol: string;
-}
-```
-
-### M1 ↔ Frontend Components (`src/services/tauriApi.ts`)
-```typescript
-export function isTauriEnvironment(): boolean;
-export function loadSampleDataset(params?: Partial<FilterParams>): Promise<ProcessModelResult>;
-export function parseAndComputeDfg(params: ParseCsvParams): Promise<ProcessModelResult>;
-```
-
-### M2 ↔ M4 (`src/utils/elkLayout.ts`)
-```typescript
-import type { Node, Edge } from '@xyflow/react';
-
-export interface ActivityNodeData {
+export interface NodeDetailMetrics {
+  id: string;
   label: string;
   absoluteFrequency: number;
-  caseFrequency: number;
-  isStart: boolean;
-  isEnd: boolean;
-  isHighlighted?: boolean;
-  isDimmed?: boolean;
+  caseCount: number;
+  casePct: number;
+  inDegree: number;
+  outDegree: number;
+  predecessors: string[];
+  successors: string[];
+  resources: { name: string; count: number }[];
+  caseIds: string[];
 }
 
-export interface TransitionEdgeData {
-  frequency: number;
-  maxFrequency: number;
-  meanDurationSeconds: number;
-  medianDurationSeconds: number;
-  maxDurationSeconds: number;
-  humanMeanDuration: string;
-  humanMedianDuration: string;
-  metricMode: MetricMode;
-  durationMetric: DurationMetric;
-  isHighlighted?: boolean;
-  isDimmed?: boolean;
+export interface SimulationToken {
+  caseId: string;
+  sourceNode: string;
+  targetNode: string;
+  startTimestamp: number;
+  endTimestamp: number;
+  durationSeconds: number;
 }
 
-export async function calculateElkLayout(
-  nodes: DfgNode[],
-  edges: DfgEdge[],
-  options?: {
-    metricMode?: MetricMode;
-    durationMetric?: DurationMetric;
-    selectedVariantActivities?: string[] | null;
-  }
-): Promise<{ nodes: Node<ActivityNodeData>[]; edges: Edge<TransitionEdgeData>[] }>;
+export interface PmsProjectFile {
+  version: '2.0.0';
+  name: string;
+  savedAt: string;
+  dataset: {
+    filename: string;
+    rawCsv: string;
+    columnMapping: {
+      caseId: string;
+      activity: string;
+      timestamp: string;
+      resource?: string;
+    };
+  };
+  filters: FilterCriteria;
+  uiState: {
+    activityPct: number;
+    pathPct: number;
+    metricMode: 'frequency' | 'time';
+    durationMetric: 'median' | 'mean';
+    selectedVariantId: number | null;
+  };
+}
 ```
-
-### M3 ↔ M4 Component Props
-- `HeaderBarProps`:
-  `{ summary: ProcessMiningSummary; onImportClick: () => void; onResetClick: () => void; onToggleSidebar: () => void; isSidebarOpen: boolean; }`
-- `ControlToolbarProps`:
-  `{ activityPct: number; pathPct: number; metricMode: MetricMode; durationMetric: DurationMetric; onActivityPctChange: (val: number) => void; onPathPctChange: (val: number) => void; onMetricModeChange: (mode: MetricMode) => void; onDurationMetricChange: (metric: DurationMetric) => void; onFitView: () => void; onZoomIn: () => void; onZoomOut: () => void; }`
-- `VariantSidebarProps`:
-  `{ variants: TraceVariant[]; selectedVariantId: number | null; onSelectVariant: (id: number | null) => void; isOpen: boolean; onClose: () => void; }`
-- `UploadModalProps`:
-  `{ isOpen: boolean; onClose: () => void; onSubmit: (params: ParseCsvParams) => Promise<void>; }`

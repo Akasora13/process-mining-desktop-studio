@@ -2,12 +2,14 @@ use std::collections::{HashMap, HashSet};
 use chrono::NaiveDateTime;
 use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
 pub struct EventRecord {
     pub case_id: String,
     pub activity: String,
     pub timestamp: NaiveDateTime,
     pub resource: Option<String>,
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    pub attributes: HashMap<String, String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -53,12 +55,155 @@ pub struct ProcessMiningSummary {
     pub human_avg_case_duration: String,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct FilterCriteria {
+    #[serde(default)]
+    pub case_ids: Option<Vec<String>>,
+    #[serde(default)]
+    pub mandatory_activities: Option<Vec<String>>,
+    #[serde(default)]
+    pub excluded_activities: Option<Vec<String>>,
+    #[serde(default)]
+    pub start_activities: Option<Vec<String>>,
+    #[serde(default)]
+    pub end_activities: Option<Vec<String>>,
+    #[serde(default)]
+    pub date_range: Option<[i64; 2]>,
+    #[serde(default)]
+    pub min_duration_seconds: Option<f64>,
+    #[serde(default)]
+    pub max_duration_seconds: Option<f64>,
+}
+
+impl FilterCriteria {
+    pub fn is_empty(&self) -> bool {
+        self.case_ids.as_ref().map_or(true, |v| v.is_empty())
+            && self.mandatory_activities.as_ref().map_or(true, |v| v.is_empty())
+            && self.excluded_activities.as_ref().map_or(true, |v| v.is_empty())
+            && self.start_activities.as_ref().map_or(true, |v| v.is_empty())
+            && self.end_activities.as_ref().map_or(true, |v| v.is_empty())
+            && self.date_range.is_none()
+            && self.min_duration_seconds.is_none()
+            && self.max_duration_seconds.is_none()
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct ValueCount {
+    pub value: String,
+    pub count: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub percentage: Option<f64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct AttributeDistribution {
+    pub name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub key: Option<String>,
+    pub unique_count: usize,
+    pub distribution: Vec<ValueCount>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct CaseTransitionTiming {
+    pub case_id: String,
+    pub start_time: String,
+    pub end_time: String,
+    pub duration_seconds: f64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub resource: Option<String>,
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    pub attributes: HashMap<String, String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct EdgeDetailMetrics {
+    pub id: String,
+    pub source: String,
+    pub target: String,
+    pub total_calls: usize,
+    pub case_count: usize,
+    pub case_pct: f64,
+    pub median_duration_seconds: f64,
+    pub mean_duration_seconds: f64,
+    pub min_duration_seconds: f64,
+    pub max_duration_seconds: f64,
+    pub human_median_duration: String,
+    pub human_mean_duration: String,
+    pub human_min_duration: String,
+    pub human_max_duration: String,
+    pub severity: String,
+    pub cases: Vec<CaseTransitionTiming>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub attributes: Option<Vec<AttributeDistribution>>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ResourceCount {
+    pub name: String,
+    pub count: usize,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct NodeDetailMetrics {
+    pub id: String,
+    pub label: String,
+    pub absolute_frequency: usize,
+    pub case_count: usize,
+    pub case_pct: f64,
+    pub in_degree: usize,
+    pub out_degree: usize,
+    pub predecessors: Vec<String>,
+    pub successors: Vec<String>,
+    pub resources: Vec<ResourceCount>,
+    pub case_ids: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub attributes: Option<Vec<AttributeDistribution>>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct SimulationToken {
+    pub case_id: String,
+    pub source_node: String,
+    pub target_node: String,
+    pub start_timestamp: i64,
+    pub end_timestamp: i64,
+    pub duration_seconds: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectState {
+    pub version: String,
+    pub name: String,
+    pub saved_at: String,
+    pub raw_csv: String,
+    pub filter_criteria: FilterCriteria,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct ProcessModelResult {
     pub summary: ProcessMiningSummary,
     pub nodes: Vec<DfgNode>,
     pub edges: Vec<DfgEdge>,
     pub variants: Vec<TraceVariant>,
+    #[serde(default, rename = "edgeDetails", alias = "edge_details")]
+    pub edge_details: Option<Vec<EdgeDetailMetrics>>,
+    #[serde(default, rename = "nodeDetails", alias = "node_details")]
+    pub node_details: Option<Vec<NodeDetailMetrics>>,
+    #[serde(default, rename = "simulationTokens", alias = "simulation_tokens")]
+    pub simulation_tokens: Option<Vec<SimulationToken>>,
+    #[serde(default, rename = "filterCriteria", alias = "filter_criteria")]
+    pub filter_criteria: Option<FilterCriteria>,
 }
 
 /// Formats duration in seconds into human readable representations:
@@ -305,6 +450,16 @@ pub fn parse_csv_to_events(
     activity_col: &str,
     time_col: &str,
 ) -> Result<Vec<EventRecord>, String> {
+    parse_csv_to_events_with_resources(csv_content, case_col, activity_col, time_col, None)
+}
+
+pub fn parse_csv_to_events_with_resources(
+    csv_content: &str,
+    case_col: &str,
+    activity_col: &str,
+    time_col: &str,
+    resource_cols: Option<&[&str]>,
+) -> Result<Vec<EventRecord>, String> {
     let clean_csv = csv_content.strip_prefix('\u{feff}').unwrap_or(csv_content);
     let clean_csv = strip_leading_blank_lines(clean_csv);
 
@@ -358,9 +513,38 @@ pub fn parse_csv_to_events(
         )
     })?;
 
-    let resource_idx = find_col("resource")
-        .or_else(|| find_col("org:resource"))
-        .or_else(|| find_col("user"));
+    let mut resource_indices: Vec<usize> = Vec::new();
+    if let Some(cols) = resource_cols {
+        for col_name in cols {
+            if let Some(idx) = find_col(col_name) {
+                if !resource_indices.contains(&idx) {
+                    resource_indices.push(idx);
+                }
+            }
+        }
+    }
+
+    if resource_indices.is_empty() {
+        for cand in &["resource", "org:resource", "user", "role", "staff_or_station"] {
+            if let Some(idx) = find_col(cand) {
+                if !resource_indices.contains(&idx) {
+                    resource_indices.push(idx);
+                    break;
+                }
+            }
+        }
+    }
+
+    // Discover all non-core custom attribute column indices
+    let mut attribute_indices: Vec<(String, usize)> = Vec::new();
+    for (idx, header) in headers.iter().enumerate() {
+        if idx != case_idx && idx != activity_idx && idx != time_idx && !resource_indices.contains(&idx) {
+            let col_name = clean_str(header).to_string();
+            if !col_name.is_empty() {
+                attribute_indices.push((col_name, idx));
+            }
+        }
+    }
 
     let mut records = Vec::new();
     for (row_idx, result) in reader.records().enumerate() {
@@ -391,30 +575,193 @@ pub fn parse_csv_to_events(
         let timestamp = parse_flexible_timestamp(time_str)
             .map_err(|e| format!("Row {}: {}", row_idx + 2, e))?;
 
-        let resource = resource_idx
-            .and_then(|idx| record.get(idx))
-            .map(|s| s.trim().to_string())
-            .filter(|s| !s.is_empty());
+        let mut collected_resources: Vec<String> = Vec::new();
+        for &r_idx in &resource_indices {
+            if let Some(raw_val) = record.get(r_idx) {
+                let cleaned = clean_str(raw_val);
+                if !cleaned.is_empty() {
+                    for part in cleaned.split(|c| c == ',' || c == ';' || c == '/') {
+                        let trimmed = part.trim();
+                        if !trimmed.is_empty() && !collected_resources.iter().any(|existing| existing == trimmed) {
+                            collected_resources.push(trimmed.to_string());
+                        }
+                    }
+                }
+            }
+        }
+
+        let resource = if !collected_resources.is_empty() {
+            Some(collected_resources.join(", "))
+        } else {
+            None
+        };
+
+        let mut attributes: HashMap<String, String> = HashMap::new();
+        for (col_name, attr_idx) in &attribute_indices {
+            if let Some(raw_val) = record.get(*attr_idx) {
+                let cleaned = clean_str(raw_val);
+                if !cleaned.is_empty() {
+                    attributes.insert(col_name.clone(), cleaned.to_string());
+                }
+            }
+        }
 
         records.push(EventRecord {
             case_id: case_id.to_string(),
             activity: activity.to_string(),
             timestamp,
             resource,
+            attributes,
         });
     }
 
     Ok(records)
 }
 
-/// Builds the process model (DFG nodes, edges, variants, and summary) from events.
-/// Implements filtering by `activity_pct` (0.0 to 1.0), `path_pct` (0.0 to 1.0),
-/// and optional `selected_variant`.
+/// Slices the event log according to multi-dimensional filter criteria.
+/// Cases that do not satisfy all criteria are dropped completely as entire traces.
+pub fn slice_event_log(events: &[EventRecord], criteria: &FilterCriteria) -> Vec<EventRecord> {
+    if events.is_empty() || criteria.is_empty() {
+        return events.to_vec();
+    }
+
+    let mut case_order: Vec<String> = Vec::new();
+    let mut case_events_map: HashMap<String, Vec<&EventRecord>> = HashMap::new();
+
+    for ev in events {
+        if !case_events_map.contains_key(&ev.case_id) {
+            case_order.push(ev.case_id.clone());
+        }
+        case_events_map.entry(ev.case_id.clone()).or_default().push(ev);
+    }
+
+    let case_ids_filter: Option<HashSet<&str>> = criteria
+        .case_ids
+        .as_ref()
+        .map(|v| v.iter().map(|s| s.as_str()).collect());
+
+    let mandatory_filter: Option<Vec<&str>> = criteria
+        .mandatory_activities
+        .as_ref()
+        .map(|v| v.iter().map(|s| s.as_str()).collect());
+
+    let excluded_filter: Option<HashSet<&str>> = criteria
+        .excluded_activities
+        .as_ref()
+        .map(|v| v.iter().map(|s| s.as_str()).collect());
+
+    let start_filter: Option<HashSet<&str>> = criteria
+        .start_activities
+        .as_ref()
+        .map(|v| v.iter().map(|s| s.as_str()).collect());
+
+    let end_filter: Option<HashSet<&str>> = criteria
+        .end_activities
+        .as_ref()
+        .map(|v| v.iter().map(|s| s.as_str()).collect());
+
+    let mut qualifying_cases: HashSet<String> = HashSet::new();
+
+    for case_id in &case_order {
+        let c_events = &case_events_map[case_id];
+        if c_events.is_empty() {
+            continue;
+        }
+
+        if let Some(ref set) = case_ids_filter {
+            if !set.contains(case_id.as_str()) {
+                continue;
+            }
+        }
+
+        let mut sorted_events = c_events.clone();
+        sorted_events.sort_by(|a, b| a.timestamp.cmp(&b.timestamp));
+
+        let first_act = &sorted_events.first().unwrap().activity;
+        let last_act = &sorted_events.last().unwrap().activity;
+
+        if let Some(ref set) = start_filter {
+            if !set.contains(first_act.as_str()) {
+                continue;
+            }
+        }
+
+        if let Some(ref set) = end_filter {
+            if !set.contains(last_act.as_str()) {
+                continue;
+            }
+        }
+
+        let case_acts: HashSet<&str> = sorted_events.iter().map(|e| e.activity.as_str()).collect();
+
+        if let Some(ref req_acts) = mandatory_filter {
+            if !req_acts.iter().all(|req| case_acts.contains(req)) {
+                continue;
+            }
+        }
+
+        if let Some(ref ex_acts) = excluded_filter {
+            if ex_acts.iter().any(|ex| case_acts.contains(ex)) {
+                continue;
+            }
+        }
+
+        let first_ts = sorted_events.first().unwrap().timestamp.and_utc().timestamp();
+        let last_ts = sorted_events.last().unwrap().timestamp.and_utc().timestamp();
+
+        if let Some([start_ts, end_ts]) = criteria.date_range {
+            if last_ts < start_ts || first_ts > end_ts {
+                continue;
+            }
+        }
+
+        let duration_secs = if sorted_events.len() > 1 {
+            let start = sorted_events.first().unwrap().timestamp;
+            let end = sorted_events.last().unwrap().timestamp;
+            (end - start).num_milliseconds() as f64 / 1000.0
+        } else {
+            0.0
+        };
+
+        if let Some(min_dur) = criteria.min_duration_seconds {
+            if duration_secs < min_dur {
+                continue;
+            }
+        }
+
+        if let Some(max_dur) = criteria.max_duration_seconds {
+            if duration_secs > max_dur {
+                continue;
+            }
+        }
+
+        qualifying_cases.insert(case_id.clone());
+    }
+
+    events
+        .iter()
+        .filter(|e| qualifying_cases.contains(&e.case_id))
+        .cloned()
+        .collect()
+}
+
+/// Preserves legacy signature for existing tests and callers
 pub fn build_process_model(
     events: &[EventRecord],
     activity_pct: f64,
     path_pct: f64,
     selected_variant: Option<usize>,
+) -> Result<ProcessModelResult, String> {
+    build_process_model_extended(events, activity_pct, path_pct, selected_variant, false)
+}
+
+/// Extended builder supporting smart sliders, detailed metrics, and simulation tokens.
+pub fn build_process_model_extended(
+    events: &[EventRecord],
+    activity_pct: f64,
+    path_pct: f64,
+    selected_variant: Option<usize>,
+    smart_sliders: bool,
 ) -> Result<ProcessModelResult, String> {
     if events.is_empty() {
         return Ok(ProcessModelResult {
@@ -429,6 +776,10 @@ pub fn build_process_model(
             nodes: Vec::new(),
             edges: Vec::new(),
             variants: Vec::new(),
+            edge_details: Some(Vec::new()),
+            node_details: Some(Vec::new()),
+            simulation_tokens: Some(Vec::new()),
+            filter_criteria: None,
         });
     }
 
@@ -546,7 +897,6 @@ pub fn build_process_model(
             if let Some(cids) = variant_all_case_ids.get(&vid) {
                 cids.clone()
             } else {
-                // If invalid variant ID provided, fallback to all cases
                 case_order.iter().cloned().collect()
             }
         }
@@ -558,9 +908,13 @@ pub fn build_process_model(
     let mut node_case_set: HashMap<String, HashSet<String>> = HashMap::new();
     let mut start_activities: HashSet<String> = HashSet::new();
     let mut end_activities: HashSet<String> = HashSet::new();
+    let mut node_resource_counts: HashMap<String, HashMap<String, usize>> = HashMap::new();
+    let mut node_attr_counts: HashMap<String, HashMap<String, HashMap<String, usize>>> = HashMap::new();
 
     // Map: (source, target) -> Vec<duration_seconds>
     let mut edge_durations: HashMap<(String, String), Vec<f64>> = HashMap::new();
+    // Map: (source, target) -> Vec<CaseTransitionTiming>
+    let mut edge_case_timings: HashMap<(String, String), Vec<CaseTransitionTiming>> = HashMap::new();
 
     for case_id in &case_order {
         if !active_case_ids.contains(case_id) {
@@ -582,6 +936,29 @@ pub fn build_process_model(
                 .entry(ev.activity.clone())
                 .or_default()
                 .insert(case_id.clone());
+
+            for (k, v) in &ev.attributes {
+                *node_attr_counts
+                    .entry(ev.activity.clone())
+                    .or_default()
+                    .entry(k.clone())
+                    .or_default()
+                    .entry(v.clone())
+                    .or_insert(0) += 1;
+            }
+
+            if let Some(ref r) = ev.resource {
+                for part in r.split(|c| c == ',' || c == ';' || c == '/') {
+                    let trimmed = part.trim();
+                    if !trimmed.is_empty() {
+                        *node_resource_counts
+                            .entry(ev.activity.clone())
+                            .or_default()
+                            .entry(trimmed.to_string())
+                            .or_insert(0) += 1;
+                    }
+                }
+            }
         }
 
         for i in 0..c_events.len().saturating_sub(1) {
@@ -589,10 +966,29 @@ pub fn build_process_model(
             let tgt = &c_events[i + 1];
             let delta = (tgt.timestamp - src.timestamp).num_milliseconds() as f64 / 1000.0;
             let dur = delta.max(0.0);
+            let key = (src.activity.clone(), tgt.activity.clone());
+
             edge_durations
-                .entry((src.activity.clone(), tgt.activity.clone()))
+                .entry(key.clone())
                 .or_default()
                 .push(dur);
+
+            let mut timing_attrs = src.attributes.clone();
+            for (k, v) in &tgt.attributes {
+                timing_attrs.insert(k.clone(), v.clone());
+            }
+
+            edge_case_timings
+                .entry(key)
+                .or_default()
+                .push(CaseTransitionTiming {
+                    case_id: case_id.clone(),
+                    start_time: src.timestamp.format("%Y-%m-%dT%H:%M:%S").to_string(),
+                    end_time: tgt.timestamp.format("%Y-%m-%dT%H:%M:%S").to_string(),
+                    duration_seconds: dur,
+                    resource: tgt.resource.clone().or_else(|| src.resource.clone()),
+                    attributes: timing_attrs,
+                });
         }
     }
 
@@ -610,20 +1006,36 @@ pub fn build_process_model(
     } else {
         1.0
     };
-    let keep_act_count = if n_act == 0 {
-        0
+
+    let kept_activities: HashSet<String> = if smart_sliders && !variants.is_empty() {
+        let hp = &variants[0].activities;
+        let hp_set: HashSet<String> = hp.iter().cloned().collect();
+        let secondary: Vec<String> = candidate_activities
+            .iter()
+            .filter(|a| !hp_set.contains(*a))
+            .cloned()
+            .collect();
+        let k_sec = ((secondary.len() as f64) * clamped_act_pct).ceil() as usize;
+        let k_sec = k_sec.min(secondary.len());
+
+        let mut kept = hp_set;
+        for sec in &secondary[..k_sec] {
+            kept.insert(sec.clone());
+        }
+        kept
     } else {
-        ((n_act as f64) * clamped_act_pct).ceil() as usize
+        let keep_act_count = if n_act == 0 {
+            0
+        } else {
+            ((n_act as f64) * clamped_act_pct).ceil() as usize
+        };
+        let keep_act_count = keep_act_count.clamp(if n_act > 0 { 1 } else { 0 }, n_act);
+        candidate_activities[..keep_act_count].iter().cloned().collect()
     };
-    let keep_act_count = keep_act_count.clamp(if n_act > 0 { 1 } else { 0 }, n_act);
 
-    let kept_activities: HashSet<String> = candidate_activities[..keep_act_count]
+    let nodes: Vec<DfgNode> = candidate_activities
         .iter()
-        .cloned()
-        .collect();
-
-    let nodes: Vec<DfgNode> = candidate_activities[..keep_act_count]
-        .iter()
+        .filter(|act| kept_activities.contains(*act))
         .map(|act| DfgNode {
             id: act.clone(),
             label: act.clone(),
@@ -636,17 +1048,17 @@ pub fn build_process_model(
 
     // 7. Filter edges based on `path_pct` and `kept_activities`
     let mut valid_edges: Vec<DfgEdge> = Vec::new();
-    for ((source, target), durations) in edge_durations {
-        if kept_activities.contains(&source) && kept_activities.contains(&target) {
+    for ((source, target), durations) in &edge_durations {
+        if kept_activities.contains(source) && kept_activities.contains(target) {
             let freq = durations.len();
             let mean_dur = durations.iter().sum::<f64>() / freq as f64;
-            let median_dur = calculate_median(&durations);
+            let median_dur = calculate_median(durations);
             let edge_id = format!("{}->{}", source, target);
 
             valid_edges.push(DfgEdge {
                 id: edge_id,
-                source,
-                target,
+                source: source.clone(),
+                target: target.clone(),
                 frequency: freq,
                 mean_duration_seconds: mean_dur,
                 median_duration_seconds: median_dur,
@@ -662,25 +1074,452 @@ pub fn build_process_model(
             .then_with(|| a.id.cmp(&b.id))
     });
 
-    let n_edges = valid_edges.len();
-    let clamped_path_pct = if path_pct.is_finite() {
-        path_pct.clamp(0.0, 1.0)
-    } else {
-        1.0
-    };
-    let mut keep_edge_count = ((n_edges as f64) * clamped_path_pct).round() as usize;
-    if clamped_path_pct > 0.0 && keep_edge_count == 0 && n_edges > 0 {
-        keep_edge_count = 1;
-    }
-    let keep_edge_count = keep_edge_count.min(n_edges);
+    let edges: Vec<DfgEdge> = if smart_sliders {
+        let mut hp_forward_set = HashSet::new();
+        let mut pos_map: HashMap<String, f64> = HashMap::new();
+        if !variants.is_empty() {
+            let hp = &variants[0].activities;
+            for (i, act) in hp.iter().enumerate() {
+                pos_map.entry(act.clone()).or_insert(i as f64);
+                if i + 1 < hp.len() && act != &hp[i + 1] {
+                    hp_forward_set.insert((act.clone(), hp[i + 1].clone()));
+                }
+            }
+        }
 
-    let edges = valid_edges[..keep_edge_count].to_vec();
+        for _ in 0..5 {
+            for edge in &valid_edges {
+                if let Some(&src_pos) = pos_map.get(&edge.source) {
+                    if !pos_map.contains_key(&edge.target) {
+                        pos_map.insert(edge.target.clone(), src_pos + 0.5);
+                    }
+                }
+                if let Some(&tgt_pos) = pos_map.get(&edge.target) {
+                    if !pos_map.contains_key(&edge.source) {
+                        pos_map.insert(edge.source.clone(), (tgt_pos - 0.5).max(0.0));
+                    }
+                }
+            }
+        }
+
+        let mut e_hp_forward = Vec::new();
+        let mut e_forward_branches = Vec::new();
+        let mut e_rework = Vec::new();
+
+        for edge in &valid_edges {
+            if hp_forward_set.contains(&(edge.source.clone(), edge.target.clone())) {
+                e_hp_forward.push(edge.clone());
+            } else {
+                let src_pos = pos_map.get(&edge.source).copied().unwrap_or(999.0);
+                let tgt_pos = pos_map.get(&edge.target).copied().unwrap_or(999.0);
+
+                if edge.source == edge.target || src_pos >= tgt_pos {
+                    e_rework.push(edge.clone());
+                } else {
+                    e_forward_branches.push(edge.clone());
+                }
+            }
+        }
+
+        e_forward_branches.sort_by(|a, b| {
+            b.frequency.cmp(&a.frequency).then_with(|| a.id.cmp(&b.id))
+        });
+        e_rework.sort_by(|a, b| {
+            b.frequency.cmp(&a.frequency).then_with(|| a.id.cmp(&b.id))
+        });
+
+        // 7a. Dominant Backbone Algorithm:
+        // Ensure every visible activity retains its dominant inbound and outbound transitions so that
+        // zero disconnected islands form at 0% Path.
+        let mut dominant_edge_ids: HashSet<String> = HashSet::new();
+        let mut dominant_edges: Vec<DfgEdge> = Vec::new();
+
+        let edge_comparator = |a: &&DfgEdge, b: &&DfgEdge| -> std::cmp::Ordering {
+            // 1. Primary: Frequency descending (highest volume first)
+            if b.frequency != a.frequency {
+                return b.frequency.cmp(&a.frequency);
+            }
+            // 2. Tie-break: Least recursive path (forward transition > backward rework > self-loop)
+            let a_is_loop = a.source == a.target;
+            let b_is_loop = b.source == b.target;
+            let a_src_pos = pos_map.get(&a.source).copied().unwrap_or(999.0);
+            let a_tgt_pos = pos_map.get(&a.target).copied().unwrap_or(999.0);
+            let b_src_pos = pos_map.get(&b.source).copied().unwrap_or(999.0);
+            let b_tgt_pos = pos_map.get(&b.target).copied().unwrap_or(999.0);
+            let a_is_fwd = !a_is_loop && a_src_pos < a_tgt_pos;
+            let b_is_fwd = !b_is_loop && b_src_pos < b_tgt_pos;
+
+            let a_rec_score = if a_is_fwd { 0 } else if !a_is_loop { 1 } else { 2 };
+            let b_rec_score = if b_is_fwd { 0 } else if !b_is_loop { 1 } else { 2 };
+            if a_rec_score != b_rec_score {
+                return a_rec_score.cmp(&b_rec_score);
+            }
+
+            // 3. Tie-break: Faster lead time (lower median duration, then lower mean duration)
+            let med_cmp = a.median_duration_seconds.partial_cmp(&b.median_duration_seconds).unwrap_or(std::cmp::Ordering::Equal);
+            if med_cmp != std::cmp::Ordering::Equal {
+                return med_cmp;
+            }
+            let mean_cmp = a.mean_duration_seconds.partial_cmp(&b.mean_duration_seconds).unwrap_or(std::cmp::Ordering::Equal);
+            if mean_cmp != std::cmp::Ordering::Equal {
+                return mean_cmp;
+            }
+
+            // 4. Deterministic edge ID ascending
+            a.id.cmp(&b.id)
+        };
+
+        for act in &candidate_activities {
+            if !kept_activities.contains(act) {
+                continue;
+            }
+
+            let is_start_node = start_activities.contains(act);
+            let is_end_node = end_activities.contains(act);
+            let is_pure_start = is_start_node && !is_end_node;
+            let is_pure_end = is_end_node && !is_start_node;
+
+            // Dominant Outbound Transition:
+            // Mandatory for intermediate activities and pure start nodes; optional for pure end nodes.
+            let mut candidate_out: Vec<&DfgEdge> = valid_edges
+                .iter()
+                .filter(|e| &e.source == act && kept_activities.contains(&e.target))
+                .collect();
+
+            // Dominant Inbound Transition:
+            // Mandatory for intermediate activities and pure end nodes; optional for pure start nodes.
+            let mut candidate_in: Vec<&DfgEdge> = valid_edges
+                .iter()
+                .filter(|e| &e.target == act && kept_activities.contains(&e.source))
+                .collect();
+
+            let needs_out = (!is_pure_end || candidate_in.is_empty()) && !candidate_out.is_empty();
+            let needs_in = (!is_pure_start || candidate_out.is_empty()) && !candidate_in.is_empty();
+
+            if needs_out {
+                candidate_out.sort_by(edge_comparator);
+                let best_out = candidate_out[0];
+                if dominant_edge_ids.insert(best_out.id.clone()) {
+                    dominant_edges.push(best_out.clone());
+                }
+            }
+
+            if needs_in {
+                candidate_in.sort_by(edge_comparator);
+                let best_in = candidate_in[0];
+                if dominant_edge_ids.insert(best_in.id.clone()) {
+                    dominant_edges.push(best_in.clone());
+                }
+            }
+        }
+
+        // Base edges comprise happy path forward edges plus dominant backbone edges
+        let mut base_edges = e_hp_forward;
+        for d_edge in dominant_edges {
+            if !base_edges.iter().any(|e| e.id == d_edge.id) {
+                base_edges.push(d_edge);
+            }
+        }
+
+        let base_edge_ids: HashSet<String> = base_edges.iter().map(|e| e.id.clone()).collect();
+        let remaining_forward: Vec<DfgEdge> = e_forward_branches
+            .into_iter()
+            .filter(|e| !base_edge_ids.contains(&e.id))
+            .collect();
+        let remaining_rework: Vec<DfgEdge> = e_rework
+            .into_iter()
+            .filter(|e| !base_edge_ids.contains(&e.id))
+            .collect();
+
+        let clamped_path_pct = if path_pct.is_finite() {
+            path_pct.clamp(0.0, 1.0)
+        } else {
+            1.0
+        };
+
+        let mut kept_e = base_edges;
+        if clamped_path_pct <= 0.5 {
+            let alpha = clamped_path_pct / 0.5;
+            let k_forward = ((remaining_forward.len() as f64) * alpha).round() as usize;
+            let k_forward = k_forward.min(remaining_forward.len());
+            kept_e.extend(remaining_forward[..k_forward].iter().cloned());
+        } else {
+            kept_e.extend(remaining_forward);
+            let beta = (clamped_path_pct - 0.5) / 0.5;
+            let k_rework = ((remaining_rework.len() as f64) * beta).round() as usize;
+            let k_rework = k_rework.min(remaining_rework.len());
+            kept_e.extend(remaining_rework[..k_rework].iter().cloned());
+        }
+        kept_e
+    } else {
+        let n_edges = valid_edges.len();
+        let clamped_path_pct = if path_pct.is_finite() {
+            path_pct.clamp(0.0, 1.0)
+        } else {
+            1.0
+        };
+        let mut keep_edge_count = ((n_edges as f64) * clamped_path_pct).round() as usize;
+        if clamped_path_pct > 0.0 && keep_edge_count == 0 && n_edges > 0 {
+            keep_edge_count = 1;
+        }
+        let keep_edge_count = keep_edge_count.min(n_edges);
+        valid_edges[..keep_edge_count].to_vec()
+    };
+
+    // 8. Compute Edge Details
+    let max_median_duration = edges
+        .iter()
+        .map(|e| e.median_duration_seconds)
+        .fold(0.0_f64, f64::max);
+    let max_median_duration = if max_median_duration <= 0.0 { 1.0 } else { max_median_duration };
+
+    let mut edge_details = Vec::new();
+    for edge in &edges {
+        let key = (edge.source.clone(), edge.target.clone());
+        let timings = edge_case_timings.get(&key).cloned().unwrap_or_default();
+        let unique_cases: HashSet<&str> = timings.iter().map(|t| t.case_id.as_str()).collect();
+        let case_count = unique_cases.len();
+        let case_pct = if total_cases > 0 {
+            (case_count as f64 / total_cases as f64) * 100.0
+        } else {
+            0.0
+        };
+
+        let mut min_dur = timings.iter().map(|t| t.duration_seconds).fold(f64::INFINITY, f64::min);
+        let max_dur = timings.iter().map(|t| t.duration_seconds).fold(0.0_f64, f64::max);
+        if min_dur.is_infinite() {
+            min_dur = 0.0;
+        }
+
+        let ratio = edge.median_duration_seconds / max_median_duration;
+        let severity = if ratio < 0.33 {
+            "normal"
+        } else if ratio < 0.66 {
+            "moderate"
+        } else {
+            "bottleneck"
+        };
+
+        let mut attr_val_counts: HashMap<String, HashMap<String, usize>> = HashMap::new();
+        for t in &timings {
+            for (k, v) in &t.attributes {
+                *attr_val_counts
+                    .entry(k.clone())
+                    .or_default()
+                    .entry(v.clone())
+                    .or_insert(0) += 1;
+            }
+        }
+        let edge_attrs: Option<Vec<AttributeDistribution>> = if !attr_val_counts.is_empty() {
+            let mut list = Vec::new();
+            let mut keys: Vec<String> = attr_val_counts.keys().cloned().collect();
+            keys.sort();
+            for k in keys {
+                let v_map = &attr_val_counts[&k];
+                let mut dist: Vec<ValueCount> = v_map
+                    .iter()
+                    .map(|(val, &count)| {
+                        let pct = if timings.is_empty() {
+                            0.0
+                        } else {
+                            (count as f64 / timings.len() as f64) * 100.0
+                        };
+                        ValueCount {
+                            value: val.clone(),
+                            count,
+                            percentage: Some(pct),
+                        }
+                    })
+                    .collect();
+                dist.sort_by(|a, b| b.count.cmp(&a.count).then_with(|| a.value.cmp(&b.value)));
+                list.push(AttributeDistribution {
+                    name: k.clone(),
+                    key: Some(k),
+                    unique_count: dist.len(),
+                    distribution: dist,
+                });
+            }
+            Some(list)
+        } else {
+            None
+        };
+
+        edge_details.push(EdgeDetailMetrics {
+            id: edge.id.clone(),
+            source: edge.source.clone(),
+            target: edge.target.clone(),
+            total_calls: edge.frequency,
+            case_count,
+            case_pct,
+            median_duration_seconds: edge.median_duration_seconds,
+            mean_duration_seconds: edge.mean_duration_seconds,
+            min_duration_seconds: min_dur,
+            max_duration_seconds: max_dur,
+            human_median_duration: edge.human_median_duration.clone(),
+            human_mean_duration: edge.human_mean_duration.clone(),
+            human_min_duration: format_duration(min_dur),
+            human_max_duration: format_duration(max_dur),
+            severity: severity.to_string(),
+            cases: timings,
+            attributes: edge_attrs,
+        });
+    }
+
+    // 9. Compute Node Details
+    let edge_id_set: HashSet<(String, String)> = edges
+        .iter()
+        .map(|e| (e.source.clone(), e.target.clone()))
+        .collect();
+
+    let mut node_details = Vec::new();
+    for node in &nodes {
+        let mut in_deg = 0;
+        let mut out_deg = 0;
+        let mut preds = HashSet::new();
+        let mut succs = HashSet::new();
+
+        for edge in &edges {
+            if edge.target == node.id {
+                in_deg += 1;
+                preds.insert(edge.source.clone());
+            }
+            if edge.source == node.id {
+                out_deg += 1;
+                succs.insert(edge.target.clone());
+            }
+        }
+
+        let mut sorted_preds: Vec<String> = preds.into_iter().collect();
+        sorted_preds.sort();
+        let mut sorted_succs: Vec<String> = succs.into_iter().collect();
+        sorted_succs.sort();
+
+        let mut cids: Vec<String> = node_case_set
+            .get(&node.id)
+            .map(|s| s.iter().cloned().collect())
+            .unwrap_or_default();
+        cids.sort();
+
+        let case_count = cids.len();
+        let case_pct = if total_cases > 0 {
+            (case_count as f64 / total_cases as f64) * 100.0
+        } else {
+            0.0
+        };
+
+        let resources: Vec<ResourceCount> = node_resource_counts
+            .get(&node.id)
+            .map(|map| {
+                let mut list: Vec<ResourceCount> = map
+                    .iter()
+                    .map(|(k, v)| ResourceCount {
+                        name: k.clone(),
+                        count: *v,
+                    })
+                    .collect();
+                list.sort_by(|a, b| b.count.cmp(&a.count).then_with(|| a.name.cmp(&b.name)));
+                list
+            })
+            .unwrap_or_default();
+
+        let node_attrs: Option<Vec<AttributeDistribution>> = node_attr_counts.get(&node.id).and_then(|map| {
+            if map.is_empty() {
+                return None;
+            }
+            let mut list = Vec::new();
+            let mut keys: Vec<String> = map.keys().cloned().collect();
+            keys.sort();
+            let total_node_events = node.absolute_frequency;
+            for k in keys {
+                let v_map = &map[&k];
+                let mut dist: Vec<ValueCount> = v_map
+                    .iter()
+                    .map(|(val, &count)| {
+                        let pct = if total_node_events == 0 {
+                            0.0
+                        } else {
+                            (count as f64 / total_node_events as f64) * 100.0
+                        };
+                        ValueCount {
+                            value: val.clone(),
+                            count,
+                            percentage: Some(pct),
+                        }
+                    })
+                    .collect();
+                dist.sort_by(|a, b| b.count.cmp(&a.count).then_with(|| a.value.cmp(&b.value)));
+                list.push(AttributeDistribution {
+                    name: k.clone(),
+                    key: Some(k),
+                    unique_count: dist.len(),
+                    distribution: dist,
+                });
+            }
+            if list.is_empty() {
+                None
+            } else {
+                Some(list)
+            }
+        });
+
+        node_details.push(NodeDetailMetrics {
+            id: node.id.clone(),
+            label: node.label.clone(),
+            absolute_frequency: node.absolute_frequency,
+            case_count,
+            case_pct,
+            in_degree: in_deg,
+            out_degree: out_deg,
+            predecessors: sorted_preds,
+            successors: sorted_succs,
+            resources,
+            case_ids: cids,
+            attributes: node_attrs,
+        });
+    }
+
+    // 10. Compute Simulation Tokens
+    let mut simulation_tokens = Vec::new();
+    for case_id in &case_order {
+        if !active_case_ids.contains(case_id) {
+            continue;
+        }
+        let c_events = &case_events_map[case_id];
+        for i in 0..c_events.len().saturating_sub(1) {
+            let src = &c_events[i];
+            let tgt = &c_events[i + 1];
+            if edge_id_set.contains(&(src.activity.clone(), tgt.activity.clone())) {
+                let start_ts = src.timestamp.and_utc().timestamp();
+                let end_ts = tgt.timestamp.and_utc().timestamp();
+                let dur = (tgt.timestamp - src.timestamp).num_milliseconds() as f64 / 1000.0;
+                simulation_tokens.push(SimulationToken {
+                    case_id: case_id.clone(),
+                    source_node: src.activity.clone(),
+                    target_node: tgt.activity.clone(),
+                    start_timestamp: start_ts,
+                    end_timestamp: end_ts,
+                    duration_seconds: dur.max(0.0),
+                });
+            }
+        }
+    }
+
+    simulation_tokens.sort_by(|a, b| {
+        a.start_timestamp
+            .cmp(&b.start_timestamp)
+            .then_with(|| a.end_timestamp.cmp(&b.end_timestamp))
+            .then_with(|| a.case_id.cmp(&b.case_id))
+    });
 
     Ok(ProcessModelResult {
         summary,
         nodes,
         edges,
         variants,
+        edge_details: Some(edge_details),
+        node_details: Some(node_details),
+        simulation_tokens: Some(simulation_tokens),
+        filter_criteria: None,
     })
 }
 
@@ -1064,5 +1903,349 @@ C1,Approve,2026-09-01 09:30:00
         let csv_bad_time = "case_id,activity,timestamp\nC1,Task,invalid-time\n";
         assert!(parse_csv_to_events(csv_bad_time, "case_id", "activity", "timestamp").is_err());
     }
+
+    #[test]
+    fn test_slice_event_log_multi_dimension() {
+        let csv = "\
+case_id,activity,timestamp
+C1,Submit Application,2026-09-01 08:00:00
+C1,Verify Documents,2026-09-01 09:00:00
+C1,Approve Loan,2026-09-01 10:00:00
+C2,Submit Application,2026-09-01 08:30:00
+C2,Reject Loan,2026-09-01 09:30:00
+C3,Submit Application,2026-09-01 11:00:00
+C3,Verify Documents,2026-09-01 12:00:00
+C3,Approve Loan,2026-09-01 13:00:00
+";
+        let events = parse_csv_to_events(csv, "case_id", "activity", "timestamp").unwrap();
+
+        // 1. Mandatory activities: must contain Verify Documents
+        let mut criteria = FilterCriteria::default();
+        criteria.mandatory_activities = Some(vec!["Verify Documents".to_string()]);
+        let sliced = slice_event_log(&events, &criteria);
+        let cases: HashSet<String> = sliced.iter().map(|e| e.case_id.clone()).collect();
+        assert_eq!(cases.len(), 2);
+        assert!(cases.contains("C1"));
+        assert!(cases.contains("C3"));
+        assert!(!cases.contains("C2"));
+
+        // 2. Excluded activities: reject cases with Reject Loan
+        let mut criteria_ex = FilterCriteria::default();
+        criteria_ex.excluded_activities = Some(vec!["Reject Loan".to_string()]);
+        let sliced_ex = slice_event_log(&events, &criteria_ex);
+        let cases_ex: HashSet<String> = sliced_ex.iter().map(|e| e.case_id.clone()).collect();
+        assert_eq!(cases_ex.len(), 2);
+        assert!(!cases_ex.contains("C2"));
+
+        // 3. Process endpoints
+        let mut criteria_end = FilterCriteria::default();
+        criteria_end.start_activities = Some(vec!["Submit Application".to_string()]);
+        criteria_end.end_activities = Some(vec!["Reject Loan".to_string()]);
+        let sliced_end = slice_event_log(&events, &criteria_end);
+        let cases_end: HashSet<String> = sliced_end.iter().map(|e| e.case_id.clone()).collect();
+        assert_eq!(cases_end.len(), 1);
+        assert!(cases_end.contains("C2"));
+
+        // 4. Case IDs
+        let mut criteria_ids = FilterCriteria::default();
+        criteria_ids.case_ids = Some(vec!["C3".to_string()]);
+        let sliced_ids = slice_event_log(&events, &criteria_ids);
+        assert_eq!(sliced_ids.len(), 3);
+        assert!(sliced_ids.iter().all(|e| e.case_id == "C3"));
+
+        // 5. Duration filtering: C1 lead time = 7200s, C2 lead time = 3600s
+        let mut criteria_dur = FilterCriteria::default();
+        criteria_dur.min_duration_seconds = Some(5000.0);
+        let sliced_dur = slice_event_log(&events, &criteria_dur);
+        let cases_dur: HashSet<String> = sliced_dur.iter().map(|e| e.case_id.clone()).collect();
+        assert_eq!(cases_dur.len(), 2); // C1 and C3 (each 2h = 7200s)
+        assert!(!cases_dur.contains("C2")); // C2 is 1h = 3600s
+    }
+
+    #[test]
+    fn test_smart_sliders_happy_path_floor_and_path_progress() {
+        const SAMPLE_CSV: &str = include_str!("../sample_data/loan_application.csv");
+        let events = parse_csv_to_events(SAMPLE_CSV, "case_id", "activity", "timestamp").unwrap();
+
+        // With smart_sliders = true, activity_pct = 0.0 must preserve 100% of Variant #1 activities
+        let model_smart_zero = build_process_model_extended(&events, 0.0, 1.0, None, true).unwrap();
+        assert_eq!(model_smart_zero.variants[0].id, 1);
+        let hp_acts = &model_smart_zero.variants[0].activities;
+        assert_eq!(model_smart_zero.nodes.len(), hp_acts.len());
+        for act in hp_acts {
+            assert!(model_smart_zero.nodes.iter().any(|n| &n.id == act));
+        }
+
+        // At path_pct = 0.0, canonical forward edges of Variant #1 must be retained (8 transitions connecting 9 nodes)
+        let model_path_zero = build_process_model_extended(&events, 0.0, 0.0, None, true).unwrap();
+        assert_eq!(model_path_zero.edges.len(), hp_acts.len() - 1);
+        assert!(model_path_zero.edges.iter().all(|e| e.source != e.target));
+
+        // Monotonicity check
+        let model_p25 = build_process_model_extended(&events, 0.0, 0.25, None, true).unwrap();
+        let model_p50 = build_process_model_extended(&events, 0.0, 0.50, None, true).unwrap();
+        let model_p100 = build_process_model_extended(&events, 0.0, 1.00, None, true).unwrap();
+
+        assert!(model_path_zero.edges.len() <= model_p25.edges.len());
+        assert!(model_p25.edges.len() <= model_p50.edges.len());
+        assert!(model_p50.edges.len() <= model_p100.edges.len());
+
+        let set_zero: HashSet<String> = model_path_zero.edges.iter().map(|e| e.id.clone()).collect();
+        let set_25: HashSet<String> = model_p25.edges.iter().map(|e| e.id.clone()).collect();
+        let set_50: HashSet<String> = model_p50.edges.iter().map(|e| e.id.clone()).collect();
+        let set_100: HashSet<String> = model_p100.edges.iter().map(|e| e.id.clone()).collect();
+
+        assert!(set_zero.is_subset(&set_25));
+        assert!(set_25.is_subset(&set_50));
+        assert!(set_50.is_subset(&set_100));
+    }
+
+    #[test]
+    fn test_detail_metrics_and_simulation_tokens() {
+        const SAMPLE_CSV: &str = include_str!("../sample_data/loan_application.csv");
+        let events = parse_csv_to_events(SAMPLE_CSV, "case_id", "activity", "timestamp").unwrap();
+        let model = build_process_model_extended(&events, 1.0, 1.0, None, true).unwrap();
+
+        let edge_details = model.edge_details.as_ref().unwrap();
+        assert!(!edge_details.is_empty());
+
+        for ed in edge_details {
+            assert!(ed.median_duration_seconds >= 0.0);
+            assert!(ed.mean_duration_seconds >= 0.0);
+            assert!(ed.min_duration_seconds <= ed.max_duration_seconds);
+            assert!(["normal", "moderate", "bottleneck"].contains(&ed.severity.as_str()));
+            assert!(!ed.cases.is_empty());
+        }
+
+        let node_details = model.node_details.as_ref().unwrap();
+        assert!(!node_details.is_empty());
+        for nd in node_details {
+            assert_eq!(nd.case_count, nd.case_ids.len());
+            assert!(!nd.label.is_empty());
+        }
+
+        let tokens = model.simulation_tokens.as_ref().unwrap();
+        assert!(!tokens.is_empty());
+        // Verify strict chronological order
+        for i in 0..tokens.len() - 1 {
+            assert!(tokens[i].start_timestamp <= tokens[i + 1].start_timestamp);
+            assert!(tokens[i].duration_seconds >= 0.0);
+        }
+    }
+
+    #[test]
+    fn test_guaranteed_primary_connection_zero_isolated_nodes() {
+        const SAMPLE_CSV: &str = include_str!("../sample_data/loan_application.csv");
+        let events = parse_csv_to_events(SAMPLE_CSV, "case_id", "activity", "timestamp").unwrap();
+        // At activity_pct = 1.0 and path_pct = 0.0, every visible node must be connected by at least 1 edge
+        let model = build_process_model_extended(&events, 1.0, 0.0, None, true).unwrap();
+
+        assert_eq!(model.nodes.len(), 13, "All 13 unique activities should be visible");
+        assert!(!model.edges.is_empty(), "Must have retained guaranteed edges");
+
+        let mut connected_nodes: HashSet<String> = HashSet::new();
+        for edge in &model.edges {
+            connected_nodes.insert(edge.source.clone());
+            connected_nodes.insert(edge.target.clone());
+        }
+
+        for node in &model.nodes {
+            assert!(
+                connected_nodes.contains(&node.id),
+                "Activity node '{}' must have at least one incident edge (zero floating nodes invariant)",
+                node.id
+            );
+        }
+    }
+
+    #[test]
+    fn test_parse_csv_with_multi_resources_and_delimiter_splitting() {
+        let csv_data = "\
+case_id,activity,timestamp,role,handlers
+C1,Review,2026-09-01 10:00:00,Senior Officer,Alice; Bob
+C1,Approve,2026-09-01 11:00:00,Manager,Charlie/David
+C2,Review,2026-09-01 12:00:00,Junior Officer,\"Alice, Eve\"
+";
+        let cols = ["role", "handlers"];
+        let events = parse_csv_to_events_with_resources(
+            csv_data,
+            "case_id",
+            "activity",
+            "timestamp",
+            Some(&cols),
+        ).unwrap();
+
+        assert_eq!(events.len(), 3);
+        let model = build_process_model_extended(&events, 1.0, 1.0, None, true).unwrap();
+        let nds = model.node_details.unwrap();
+
+        let review_nd = nds.iter().find(|n| n.label == "Review").unwrap();
+        let res_map: HashMap<String, usize> = review_nd.resources.iter().map(|r| (r.name.clone(), r.count)).collect();
+
+        assert_eq!(res_map.get("Alice"), Some(&2));
+        assert_eq!(res_map.get("Bob"), Some(&1));
+        assert_eq!(res_map.get("Senior Officer"), Some(&1));
+        assert_eq!(res_map.get("Junior Officer"), Some(&1));
+        assert_eq!(res_map.get("Eve"), Some(&1));
+    }
+
+    #[test]
+    fn test_dynamic_attributes_capture_and_propagation() {
+        let csv_data = "\
+case_id,activity,timestamp,resource,loan_amount,risk_rating
+C1,Intake,2026-09-01 10:00:00,Alice,15000,Low
+C1,Review,2026-09-01 11:00:00,Bob,15000,Low
+C2,Intake,2026-09-01 12:00:00,Alice,50000,High
+C2,Review,2026-09-01 14:00:00,Charlie,50000,High
+";
+        let events = parse_csv_to_events_with_resources(
+            csv_data,
+            "case_id",
+            "activity",
+            "timestamp",
+            Some(&["resource"]),
+        ).unwrap();
+
+        assert_eq!(events.len(), 4);
+        assert_eq!(events[0].attributes.get("loan_amount").map(|s| s.as_str()), Some("15000"));
+        assert_eq!(events[0].attributes.get("risk_rating").map(|s| s.as_str()), Some("Low"));
+
+        let model = build_process_model_extended(&events, 1.0, 1.0, None, true).unwrap();
+
+        // Edge details have propagated attributes
+        let edge_details = model.edge_details.unwrap();
+        let intake_review_edge = edge_details.iter().find(|e| e.id == "Intake->Review").unwrap();
+        assert_eq!(intake_review_edge.cases.len(), 2);
+        assert_eq!(intake_review_edge.cases[0].attributes.get("loan_amount").map(|s| s.as_str()), Some("15000"));
+
+        let edge_attrs = intake_review_edge.attributes.as_ref().unwrap();
+        let loan_attr = edge_attrs.iter().find(|a| a.name == "loan_amount").unwrap();
+        assert_eq!(loan_attr.unique_count, 2);
+
+        // Node details have attribute distributions
+        let node_details = model.node_details.unwrap();
+        let intake_node = node_details.iter().find(|n| n.label == "Intake").unwrap();
+        let node_attrs = intake_node.attributes.as_ref().unwrap();
+        let risk_attr = node_attrs.iter().find(|a| a.name == "risk_rating").unwrap();
+        assert_eq!(risk_attr.unique_count, 2);
+    }
+
+    #[test]
+    fn test_dominant_backbone_retains_majority_rework_at_zero_path() {
+        // Activity B has rework cycle (B -> B) occurring 10 times, and forward transition (B -> C) occurring only 2 times.
+        // At 0% Path, B -> B is the dominant majority path and must be retained!
+        let csv_data = "\
+case_id,activity,timestamp
+C1,A,2026-09-01 08:00:00
+C1,B,2026-09-01 08:10:00
+C1,B,2026-09-01 08:20:00
+C1,B,2026-09-01 08:30:00
+C1,B,2026-09-01 08:40:00
+C1,B,2026-09-01 08:50:00
+C1,B,2026-09-01 09:00:00
+C1,B,2026-09-01 09:10:00
+C1,B,2026-09-01 09:20:00
+C1,B,2026-09-01 09:30:00
+C1,B,2026-09-01 09:40:00
+C1,C,2026-09-01 10:00:00
+C2,A,2026-09-01 11:00:00
+C2,B,2026-09-01 11:10:00
+C2,B,2026-09-01 11:20:00
+C2,C,2026-09-01 12:00:00
+";
+        let events = parse_csv_to_events(csv_data, "case_id", "activity", "timestamp").unwrap();
+        let model = build_process_model_extended(&events, 1.0, 0.0, None, true).unwrap();
+
+        // B -> B occurs 10 times, B -> C occurs 2 times.
+        // At path_pct = 0.0, B -> B MUST be retained as B's dominant outbound transition!
+        let has_self_loop = model.edges.iter().any(|e| e.source == "B" && e.target == "B");
+        assert!(has_self_loop, "Dominant rework self-loop B->B must be retained at 0% Path");
+
+        // Zero disconnected islands: every visible node has incident edges
+        for node in &model.nodes {
+            let has_incident = model.edges.iter().any(|e| e.source == node.id || e.target == node.id);
+            assert!(has_incident, "Node {} must have an incident edge", node.id);
+        }
+    }
+
+    #[test]
+    fn test_dominant_backbone_tie_breaking_lead_time_and_recursion() {
+        // Equal frequency candidate outbound edges from A:
+        // A -> B (freq 2, duration 100s)
+        // A -> C (freq 2, duration 10s)
+        // B has higher frequency inbound from X (freq 5), so B's dominant inbound is X -> B.
+        // Therefore, A's dominant outbound selection between A -> B and A -> C must break tie
+        // in favor of faster lead time (A -> C).
+        let csv_data = "\
+case_id,activity,timestamp
+C1,A,2026-09-01 08:00:00
+C1,B,2026-09-01 08:01:40
+C2,A,2026-09-01 09:00:00
+C2,B,2026-09-01 09:01:40
+C3,A,2026-09-01 10:00:00
+C3,C,2026-09-01 10:00:10
+C4,A,2026-09-01 11:00:00
+C4,C,2026-09-01 11:00:10
+C5,X,2026-09-01 12:00:00
+C5,B,2026-09-01 12:00:30
+C6,X,2026-09-01 12:10:00
+C6,B,2026-09-01 12:10:30
+C7,X,2026-09-01 12:20:00
+C7,B,2026-09-01 12:20:30
+C8,X,2026-09-01 12:30:00
+C8,B,2026-09-01 12:30:30
+C9,X,2026-09-01 12:40:00
+C9,B,2026-09-01 12:40:30
+";
+        let events = parse_csv_to_events(csv_data, "case_id", "activity", "timestamp").unwrap();
+        let model = build_process_model_extended(&events, 1.0, 0.0, None, true).unwrap();
+
+        let out_from_a: Vec<&DfgEdge> = model.edges.iter().filter(|e| e.source == "A").collect();
+        assert_eq!(out_from_a.len(), 1);
+        assert_eq!(out_from_a[0].target, "C", "A->C should be selected due to faster median lead time");
+    }
+
+    #[test]
+    fn test_dominant_backbone_single_event_trace_heterogeneous_no_island() {
+        // Heterogeneous log with single-event case C1: [X] and multi-event cases C2, C3: [A, B, C], C4: [A, X, C].
+        // Activity X is both a start node and an end node in the log.
+        // At activity_pct = 1.0 and path_pct = 0.0, node X must NOT be suppressed into a disconnected island.
+        // It must retain its dominant transitions (A -> X and X -> C), guaranteeing 0 disconnected islands.
+        let csv_data = "\
+case_id,activity,timestamp
+C1,X,2026-09-01 08:00:00
+C2,A,2026-09-01 09:00:00
+C2,B,2026-09-01 09:10:00
+C2,C,2026-09-01 09:20:00
+C3,A,2026-09-01 10:00:00
+C3,B,2026-09-01 10:10:00
+C3,C,2026-09-01 10:20:00
+C4,A,2026-09-01 11:00:00
+C4,X,2026-09-01 11:10:00
+C4,C,2026-09-01 11:20:00
+";
+        let events = parse_csv_to_events(csv_data, "case_id", "activity", "timestamp").unwrap();
+        let model = build_process_model_extended(&events, 1.0, 0.0, None, true).unwrap();
+
+        assert_eq!(model.nodes.len(), 4, "All 4 activities A, B, C, X must be visible");
+
+        // Every visible node must have at least 1 incident edge (zero disconnected islands)
+        for node in &model.nodes {
+            let incident_count = model.edges.iter().filter(|e| e.source == node.id || e.target == node.id).count();
+            assert!(
+                incident_count >= 1,
+                "Node {} has {} incident edges; expected >= 1 to prevent disconnected island",
+                node.id,
+                incident_count
+            );
+        }
+
+        // Specifically verify incident edges on node X
+        let incident_on_x: Vec<&DfgEdge> = model.edges.iter().filter(|e| e.source == "X" || e.target == "X").collect();
+        assert!(!incident_on_x.is_empty(), "Node X must retain incident edges");
+        assert!(incident_on_x.iter().any(|e| e.source == "X" && e.target == "C"), "X->C dominant outbound retained");
+        assert!(incident_on_x.iter().any(|e| e.source == "A" && e.target == "X"), "A->X dominant inbound retained");
+    }
 }
+
 

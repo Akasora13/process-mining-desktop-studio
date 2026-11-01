@@ -12,6 +12,15 @@ import './tier1/test_f8_variant_sidebar.js';
 import './tier1/test_f9_header_kpis.js';
 import './tier1/test_f10_upload_wizard.js';
 import './tier1/test_f11_app_integration.js';
+import './tier1/test_f12_slicing.js';
+import './tier1/test_f13_smart_sliders.js';
+import './tier1/test_f14_metrics_and_tokens.js';
+import './tier1/test_f15_raw_data_viewer.js';
+import './tier1/test_f16_project_persistence.js';
+import './tier1/test_f17_m3_canvas_refinements.js';
+import './tier1/test_f18_inspector_and_studio_hub.js';
+import './tier1/test_f19_token_simulation_engine.js';
+import './tier1/test_f20_two_ui_versions.js';
 
 // Tier 2 imports
 import './tier2/test_tier2_boundaries.js';

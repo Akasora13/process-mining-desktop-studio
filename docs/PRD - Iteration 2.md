@@ -2,8 +2,8 @@
 ## Process Mining Desktop Studio — Advanced Simulation, Multi-Dimensional Slicing, Data Viewer & Project State
 
 **Author**: Antigravity Pair Programmer & Product Architect  
-**Status**: Approved Specification  
-**Version**: 2.2.0 (Complete Edition: Simulation, Slicing, Inspector, Raw Data Viewer, Save/Load Project & Onboarding Hub)  
+**Status**: Approved Specification (Updated via /grill-me)  
+**Version**: 2.3.0 (Iteration 2 Refinements Edition: Resizable Sidebar, Dynamic Replay, Multi-Resource & Slicing)  
 **Target Date**: Iteration 2  
 **Repository**: [Akasora13/process-mining-desktop-studio](https://github.com/Akasora13/process-mining-desktop-studio)
 
@@ -328,3 +328,54 @@ pub struct SimulationToken {
 4. **Canvas & Floating Inspector**:
    - Verify bottom-right and bottom-left widgets are removed.
    - Verify clicking edge renders floating popover with Min, Max, Mean, and Median.
+
+---
+
+## 5. Iteration 2.3 Refinements & User Experience Enhancements
+
+**Status**: Agreed via `/grill-me` Review  
+**Version**: 2.3.0
+
+### 5.1 Dynamic Replay & Simulation Engine Speed Auto-Calibration
+* **Problem**: In real datasets spanning days/weeks (e.g. 6 days = 518,400s), linear calendar speed (`speed * dt`) at 200x takes 45 minutes to finish replay.
+* **Specification**: 
+  - **Dynamic Auto-Calibration (Base 1x)**: Base simulation advancement is calibrated automatically so that a 100% full replay through the chronological window $[T_{min}, T_{max}]$ takes approximately **45 seconds** at `1x` speed:
+    $$\text{base\_rate} = \frac{T_{max} - T_{min}}{45.0 \text{ sec}}$$
+    $$\text{advance} = \Delta t \cdot \text{base\_rate} \cdot \text{speed\_multiplier}$$
+  - **Speed Multipliers**: `[0.5x, 1x, 2x, 5x, 10x]` (plus interactive scrubber).
+  - Real dates and times remain displayed on the scrubber and timeline readout.
+
+### 5.2 Guaranteed Primary Connection at 0% Path Slider
+* **Problem**: At `activityPct = 100%` and `pathPct = 0%`, activities outside Variant #1 (Happy Path) appear as disconnected, floating nodes without incoming or outgoing edges.
+* **Specification**:
+  - The path filter guarantees **Zero Isolated Nodes**: Every visible node $v \in A_{active}$ must retain at least one primary transition edge (highest frequency incident edge) connecting it to the graph.
+  - As `pathPct` increases, additional forward branches ($0\% - 50\%$) and rework cycles ($50\% - 100\%$) are revealed progressively.
+
+### 5.3 Sleek Node Header Badges & Proportional Arrowheads
+* **Node Badges**:
+  - Restore explicit text badges: `"START"` in emerald (`bg-emerald-500/20 text-emerald-300 border-emerald-500/40`) and `"END"` in purple (`bg-purple-500/20 text-purple-300 border-purple-500/40`), rendered as sleek sub-badges floating on top of the compact node card (~170x48px).
+* **Arrowhead & Stroke Scaling**:
+  - Clamp transition edge `strokeWidth` between `1.5px` and `4.0px` (down from previous 8.0px - 10.5px maximum).
+  - Proportional marker arrowhead sizing (`8x8px` to `10x10px`) so high frequency transitions never render giant arrowheads.
+* **MiniMap Elimination**:
+  - Remove React Flow `<MiniMap>` completely to maximize usable canvas space and eliminate clutter.
+
+### 5.4 HeaderBar & Resizable Studio Sidebar Architecture
+* **Z-Index & Layout Hierarchy**:
+  - `HeaderBar` is docked permanently at the top (`z-40`, full-width). Action buttons (`Simulate`, `Switch Dataset`, `Raw Data`, `Save`, `Load`, `Reset`, `Import CSV`, `Studio Hub`) are never covered by the sidebar.
+  - `StudioHubSidebar` is positioned below HeaderBar (`top-[65px] bottom-0 z-30`).
+  - **Resizable Sidebar**: Equipped with a draggable border handle on its left edge allowing users to dynamically adjust sidebar width (range: `320px` to `720px`, default `420px`).
+
+### 5.5 One-Click Filter by Element (Node & Edge)
+* **Direct Slicing Action**:
+  - **Node**: A prominent `"Filter Cases"` button in both Floating Popover and Sidebar Inspector. Clicking it immediately applies `mandatoryActivities: [activityName]` (`CONTAINS`), slicing the active dataset to cases containing that activity.
+  - **Edge/Path**: A `"Filter Cases"` button in both Floating Popover and Sidebar Inspector. Clicking it immediately slices the active dataset by `caseIds` that traversed that transition.
+  - Generates reactive filter pills in `HeaderBar` with one-click `x` dismissal.
+
+### 5.6 Multi-Resource Column Ingestion & Inspector Representation
+* **CSV Wizard**:
+  - Multi-select capability for resource columns (e.g. `Resource`, `Role`, `Department`, `Handler`).
+  - Automatic delimiter splitting (comma, semicolon, slash) within resource cells.
+* **Data Model & Inspector**:
+  - Store combined resource contributions per activity/case.
+  - Aggregate and display full breakdown of contributors with frequency counts and percentages in the Inspector tab.

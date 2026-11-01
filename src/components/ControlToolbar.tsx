@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import {
   Route,
   Activity,
@@ -9,6 +9,10 @@ import {
   ZoomOut,
   Divide,
   Calculator,
+  ChevronDown,
+  Lock,
+  Unlock,
+  SlidersHorizontal,
 } from 'lucide-react';
 import type { MetricMode, DurationMetric } from '../types/processMining';
 
@@ -17,6 +21,7 @@ export interface ControlToolbarProps {
   pathPct: number;
   metricMode: MetricMode;
   durationMetric: DurationMetric;
+  isLocked?: boolean;
   onActivityPctChange: (val: number) => void;
   onPathPctChange: (val: number) => void;
   onMetricModeChange: (mode: MetricMode) => void;
@@ -24,6 +29,7 @@ export interface ControlToolbarProps {
   onFitView: () => void;
   onZoomIn: () => void;
   onZoomOut: () => void;
+  onToggleLock?: () => void;
 }
 
 export const ControlToolbar: React.FC<ControlToolbarProps> = ({
@@ -31,6 +37,7 @@ export const ControlToolbar: React.FC<ControlToolbarProps> = ({
   pathPct,
   metricMode,
   durationMetric,
+  isLocked = false,
   onActivityPctChange,
   onPathPctChange,
   onMetricModeChange,
@@ -38,10 +45,42 @@ export const ControlToolbar: React.FC<ControlToolbarProps> = ({
   onFitView,
   onZoomIn,
   onZoomOut,
+  onToggleLock,
 }) => {
-  // Normalize percentage for display and slider input (0 - 100)
-  const displayActPct = Math.round(activityPct <= 1.0 ? activityPct * 100 : activityPct);
-  const displayPathPct = Math.round(pathPct <= 1.0 ? pathPct * 100 : pathPct);
+  const [isDropdownOpen, setIsDropdownOpen] = useState<boolean>(false);
+  const dropdownRef = useRef<HTMLDivElement>(null);
+
+  // Close dropdown on outside click or Escape key
+  useEffect(() => {
+    if (!isDropdownOpen) return;
+
+    const handleClickOutside = (e: MouseEvent) => {
+      if (dropdownRef.current && !dropdownRef.current.contains(e.target as Node)) {
+        setIsDropdownOpen(false);
+      }
+    };
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setIsDropdownOpen(false);
+      }
+    };
+
+    document.addEventListener('mousedown', handleClickOutside);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [isDropdownOpen]);
+
+  // Sanitize non-finite inputs with fallback to 1.0 (AGENTS.md §2)
+  const safeActPct = Number.isFinite(activityPct) ? activityPct : 1.0;
+  const safePathPct = Number.isFinite(pathPct) ? pathPct : 1.0;
+  const displayActPct = Math.round(safeActPct <= 1.0 ? safeActPct * 100 : safeActPct);
+  const displayPathPct = Math.round(safePathPct <= 1.0 ? safePathPct * 100 : safePathPct);
+
+  const isTimeActive = metricMode === 'time' || metricMode === 'performance';
 
   return (
     <div
@@ -97,7 +136,7 @@ export const ControlToolbar: React.FC<ControlToolbarProps> = ({
 
       <div className="w-px h-5 bg-slate-800 hidden md:block" />
 
-      {/* Metric Mode Switcher (Frequency vs Performance) */}
+      {/* Metric Mode Switcher (Frequency vs Time) */}
       <div className="flex items-center bg-slate-800/90 rounded-lg p-0.5 border border-slate-700/60">
         <button
           type="button"
@@ -116,33 +155,33 @@ export const ControlToolbar: React.FC<ControlToolbarProps> = ({
 
         <button
           type="button"
-          onClick={() => onMetricModeChange('performance')}
+          onClick={() => onMetricModeChange('time')}
           className={`px-2.5 py-1 rounded-md text-[11px] font-medium flex items-center gap-1.5 transition-colors cursor-pointer ${
-            metricMode === 'performance'
+            isTimeActive
               ? 'bg-emerald-600 text-white shadow-sm'
               : 'text-slate-400 hover:text-slate-200 hover:bg-slate-700/50'
           }`}
-          title="Display transition durations and bottleneck color gradients"
-          aria-pressed={metricMode === 'performance'}
+          title="Display transition durations and bottleneck color gradients (Time)"
+          aria-pressed={isTimeActive}
         >
           <Clock className="w-3 h-3" />
-          <span>Performance</span>
+          <span>Time</span>
         </button>
       </div>
 
-      {/* Duration Metric Switcher (Median vs Mean) - active when in Performance Mode */}
-      {metricMode === 'performance' && (
+      {/* Secondary Duration Metric Switcher (Median vs Mean) - active when in Time Mode */}
+      {isTimeActive && (
         <div className="flex items-center bg-slate-800/90 rounded-lg p-0.5 border border-slate-700/60 transition-all">
           <button
             type="button"
             onClick={() => onDurationMetricChange('median')}
             className={`px-2 py-1 rounded-md text-[11px] font-medium flex items-center gap-1 transition-colors cursor-pointer ${
-              durationMetric === 'median'
+              durationMetric === 'median' || !durationMetric
                 ? 'bg-teal-600 text-white shadow-sm'
                 : 'text-slate-400 hover:text-slate-200 hover:bg-slate-700/50'
             }`}
-            title="Display median transition duration (resilient to outliers)"
-            aria-pressed={durationMetric === 'median'}
+            title="Display median transition duration (resilient to outlier pauses — recommended)"
+            aria-pressed={durationMetric === 'median' || !durationMetric}
           >
             <Divide className="w-3 h-3" />
             <span>Median</span>
@@ -167,37 +206,129 @@ export const ControlToolbar: React.FC<ControlToolbarProps> = ({
 
       <div className="w-px h-5 bg-slate-800 hidden sm:block" />
 
-      {/* Canvas Navigation Controls (Fit, Zoom In, Zoom Out) */}
-      <div className="flex items-center gap-1">
+      {/* Consolidated Viewport Dropdown */}
+      <div className="relative" ref={dropdownRef}>
         <button
           type="button"
-          onClick={onFitView}
-          className="p-1.5 rounded-lg text-slate-300 hover:text-white bg-slate-800/70 hover:bg-slate-700 border border-slate-700/60 transition-colors cursor-pointer"
-          title="Fit view to fit entire process graph"
-          aria-label="Fit View"
+          onClick={() => setIsDropdownOpen((prev) => !prev)}
+          className={`px-2.5 py-1.5 rounded-lg border transition-colors flex items-center gap-1.5 cursor-pointer text-xs font-medium ${
+            isDropdownOpen
+              ? 'bg-slate-700/80 border-slate-600 text-white shadow-sm'
+              : 'bg-slate-800/80 hover:bg-slate-700 border-slate-700/60 text-slate-300 hover:text-white'
+          }`}
+          title="Canvas Viewport & Interaction Controls"
+          aria-haspopup="true"
+          aria-expanded={isDropdownOpen}
+          aria-label="Viewport Controls"
         >
-          <Maximize2 className="w-3.5 h-3.5" />
+          {isLocked ? (
+            <Lock className="w-3.5 h-3.5 text-amber-400" />
+          ) : (
+            <SlidersHorizontal className="w-3.5 h-3.5 text-slate-400" />
+          )}
+          <span>Viewport</span>
+          <ChevronDown
+            className={`w-3 h-3 text-slate-400 transition-transform duration-200 ${
+              isDropdownOpen ? 'rotate-180 text-white' : ''
+            }`}
+          />
         </button>
 
-        <button
-          type="button"
-          onClick={onZoomIn}
-          className="p-1.5 rounded-lg text-slate-300 hover:text-white bg-slate-800/70 hover:bg-slate-700 border border-slate-700/60 transition-colors cursor-pointer"
-          title="Zoom In"
-          aria-label="Zoom In"
-        >
-          <ZoomIn className="w-3.5 h-3.5" />
-        </button>
+        {/* Dropdown Menu */}
+        {isDropdownOpen && (
+          <div
+            role="menu"
+            aria-orientation="vertical"
+            aria-label="Canvas Viewport Options"
+            className="absolute top-full left-0 mt-1.5 w-52 bg-slate-900 border border-slate-700/80 rounded-xl shadow-2xl p-1.5 z-50 text-xs backdrop-blur-md flex flex-col gap-0.5 animate-in fade-in-0 zoom-in-95 duration-100"
+          >
+            {/* Zoom In (+20%) */}
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                onZoomIn();
+                setIsDropdownOpen(false);
+              }}
+              className="w-full px-2.5 py-1.5 rounded-lg text-left flex items-center justify-between text-slate-300 hover:text-white hover:bg-slate-800/80 transition-colors cursor-pointer group"
+              aria-label="Zoom In"
+            >
+              <div className="flex items-center gap-2">
+                <ZoomIn className="w-3.5 h-3.5 text-slate-400 group-hover:text-emerald-400 transition-colors" />
+                <span>Zoom In</span>
+              </div>
+              <span className="text-[10px] text-slate-500 font-mono">+20%</span>
+            </button>
 
-        <button
-          type="button"
-          onClick={onZoomOut}
-          className="p-1.5 rounded-lg text-slate-300 hover:text-white bg-slate-800/70 hover:bg-slate-700 border border-slate-700/60 transition-colors cursor-pointer"
-          title="Zoom Out"
-          aria-label="Zoom Out"
-        >
-          <ZoomOut className="w-3.5 h-3.5" />
-        </button>
+            {/* Zoom Out (-20%) */}
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                onZoomOut();
+                setIsDropdownOpen(false);
+              }}
+              className="w-full px-2.5 py-1.5 rounded-lg text-left flex items-center justify-between text-slate-300 hover:text-white hover:bg-slate-800/80 transition-colors cursor-pointer group"
+              aria-label="Zoom Out"
+            >
+              <div className="flex items-center gap-2">
+                <ZoomOut className="w-3.5 h-3.5 text-slate-400 group-hover:text-emerald-400 transition-colors" />
+                <span>Zoom Out</span>
+              </div>
+              <span className="text-[10px] text-slate-500 font-mono">-20%</span>
+            </button>
+
+            {/* Fit to View */}
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                onFitView();
+                setIsDropdownOpen(false);
+              }}
+              className="w-full px-2.5 py-1.5 rounded-lg text-left flex items-center justify-between text-slate-300 hover:text-white hover:bg-slate-800/80 transition-colors cursor-pointer group"
+              aria-label="Fit View"
+            >
+              <div className="flex items-center gap-2">
+                <Maximize2 className="w-3.5 h-3.5 text-slate-400 group-hover:text-teal-400 transition-colors" />
+                <span>Fit to View</span>
+              </div>
+              <span className="text-[10px] text-slate-500 font-mono">Auto-fit</span>
+            </button>
+
+            <div className="h-px bg-slate-800 my-1" />
+
+            {/* Lock / Unlock Canvas Pan & Zoom */}
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                onToggleLock?.();
+                setIsDropdownOpen(false);
+              }}
+              className="w-full px-2.5 py-1.5 rounded-lg text-left flex items-center justify-between text-slate-300 hover:text-white hover:bg-slate-800/80 transition-colors cursor-pointer group"
+              aria-label={isLocked ? 'Unlock Canvas' : 'Lock Canvas'}
+            >
+              <div className="flex items-center gap-2">
+                {isLocked ? (
+                  <Lock className="w-3.5 h-3.5 text-amber-400" />
+                ) : (
+                  <Unlock className="w-3.5 h-3.5 text-slate-400 group-hover:text-slate-200" />
+                )}
+                <span>{isLocked ? 'Unlock Pan & Zoom' : 'Lock Pan & Zoom'}</span>
+              </div>
+              <span
+                className={`text-[10px] font-mono px-1 py-0.5 rounded ${
+                  isLocked
+                    ? 'bg-amber-500/10 text-amber-400 border border-amber-500/20'
+                    : 'text-slate-500'
+                }`}
+              >
+                {isLocked ? 'Locked' : 'Unlocked'}
+              </span>
+            </button>
+          </div>
+        )}
       </div>
     </div>
   );

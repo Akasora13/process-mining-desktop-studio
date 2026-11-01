@@ -4,6 +4,7 @@
  */
 
 import ELK from 'elkjs/lib/elk.bundled.js';
+import { MarkerType } from '@xyflow/react';
 import type { Node, Edge } from '@xyflow/react';
 import type {
   DfgNode,
@@ -34,16 +35,46 @@ export interface TransitionEdgeData extends Record<string, unknown> {
   durationMetric: DurationMetric;
   isHighlighted?: boolean;
   isDimmed?: boolean;
+  isSelected?: boolean;
+  onSelectEdge?: (edgeId: string, event: React.MouseEvent) => void;
 }
 
-export const NODE_WIDTH = 220;
-export const NODE_HEIGHT = 72;
+export const NODE_WIDTH = 170;
+export const NODE_HEIGHT = 48;
+
+/**
+ * Linearly interpolates or selects stroke/tip color for process transition edges.
+ */
+export function getEdgeStrokeColor(
+  isHighlighted: boolean,
+  isTimeMode: boolean,
+  frequency: number,
+  maxFrequency: number,
+  durationSeconds: number,
+  maxDurationSeconds: number
+): string {
+  if (isHighlighted) {
+    return '#22d3ee';
+  }
+  if (isTimeMode) {
+    const ratio = maxDurationSeconds > 0 ? durationSeconds / maxDurationSeconds : 0;
+    if (ratio < 0.33) return '#10b981';
+    if (ratio < 0.66) return '#f59e0b';
+    return '#ef4444';
+  }
+  const ratio = maxFrequency > 0 ? Math.max(0, Math.min(1, frequency / maxFrequency)) : 0;
+  const r = Math.round(100 + (56 - 100) * ratio);
+  const g = Math.round(116 + (189 - 116) * ratio);
+  const b = Math.round(139 + (248 - 139) * ratio);
+  return `rgb(${r}, ${g}, ${b})`;
+}
 
 const ELK_LAYOUT_OPTIONS: Record<string, string> = {
   'elk.algorithm': 'layered',
   'elk.direction': 'DOWN',
   'elk.layered.spacing.nodeNodeBetweenLayers': '100',
   'elk.spacing.nodeNode': '60',
+  'elk.spacing.componentComponent': '60',
   'elk.layered.nodePlacement.strategy': 'BRANDES_KOEPF',
   'elk.edgeRouting': 'SPLINES',
 };
@@ -65,11 +96,13 @@ export async function calculateElkLayout(
     metricMode?: MetricMode;
     durationMetric?: DurationMetric;
     selectedVariantActivities?: string[] | null;
+    arrowheadSize?: number;
   }
 ): Promise<{ nodes: Node<ActivityNodeData>[]; edges: Edge<TransitionEdgeData>[] }> {
   const metricMode: MetricMode = options?.metricMode ?? 'frequency';
   const durationMetric: DurationMetric = options?.durationMetric ?? 'median';
   const selectedVariantActivities = options?.selectedVariantActivities;
+  const arrowheadSize = options?.arrowheadSize ?? 8;
 
   if (nodes.length === 0) {
     return { nodes: [], edges: [] };
@@ -162,16 +195,38 @@ export async function calculateElkLayout(
     }
   }
 
+  const isTimeMode = metricMode === 'time' || metricMode === 'performance';
+
   // Map to React Flow edges
   const flowEdges: Edge<TransitionEdgeData>[] = validEdges.map((edge) => {
     const edgeKey = `${edge.source}->${edge.target}`;
     const inVariant = isVariantActive && variantEdgePairs.has(edgeKey);
+    const duration =
+      durationMetric === 'mean'
+        ? edge.mean_duration_seconds
+        : edge.median_duration_seconds;
+    const isHighlighted = isVariantActive ? inVariant : false;
+    const strokeColor = getEdgeStrokeColor(
+      isHighlighted,
+      isTimeMode,
+      edge.frequency,
+      maxFrequency,
+      duration,
+      maxDurationSeconds
+    );
 
     return {
       id: edge.id,
       source: edge.source,
       target: edge.target,
       type: 'customTransition',
+      zIndex: isHighlighted ? 20 : 0,
+      markerEnd: {
+        type: MarkerType.ArrowClosed,
+        color: strokeColor,
+        width: arrowheadSize,
+        height: arrowheadSize,
+      },
       data: {
         frequency: edge.frequency,
         maxFrequency,
@@ -182,7 +237,7 @@ export async function calculateElkLayout(
         humanMedianDuration: edge.human_median_duration,
         metricMode,
         durationMetric,
-        isHighlighted: isVariantActive ? inVariant : false,
+        isHighlighted,
         isDimmed: isVariantActive ? !inVariant : false,
       },
     };

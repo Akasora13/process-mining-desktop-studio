@@ -5,13 +5,19 @@
 
 import { invoke } from '@tauri-apps/api/core';
 import type {
+  AttributeDistribution,
+  CaseTransitionTiming,
   DfgEdge,
   DfgNode,
+  EdgeDetailMetrics,
   EventRecord,
+  FilterCriteria,
   FilterParams,
+  NodeDetailMetrics,
   ParseCsvParams,
   ProcessMiningSummary,
   ProcessModelResult,
+  SimulationToken,
   TraceVariant,
 } from '../types/processMining';
 
@@ -152,6 +158,156 @@ CASE-115,Approve Loan,2026-09-10 10:15:00,David (Branch Manager),35000
 CASE-115,Send Loan Offer,2026-09-10 10:30:00,System,35000
 CASE-115,Customer Accepted Offer,2026-09-11 11:00:00,Customer Portal,35000
 CASE-115,Disburse Funds,2026-09-11 11:30:00,Payment Gateway,35000`;
+
+/**
+ * Embedded sample dataset fallback matching `public/pizza_orders.csv`.
+ * Demonstrates hospitality and logistics domain with parallel baking and remake cycles.
+ */
+export const DEFAULT_PIZZA_SAMPLE_CSV = `order_id,task_name,event_time,staff_or_station,order_value
+PZ-201,Order Placed Online,2026-10-15 18:05:00,Mobile App,125000
+PZ-201,Confirm Order & Payment,2026-10-15 18:06:00,Payment Gateway,125000
+PZ-201,Prepare Dough & Toppings,2026-10-15 18:08:00,Chef Marco,125000
+PZ-201,Bake in Stone Oven,2026-10-15 18:15:00,Oven Master Mario,125000
+PZ-201,Quality Inspection,2026-10-15 18:27:00,Chef Marco,125000
+PZ-201,Box & Package Order,2026-10-15 18:28:00,Packaging Station,125000
+PZ-201,Assign Delivery Driver,2026-10-15 18:32:00,Dispatch System,125000
+PZ-201,Driver Out for Delivery,2026-10-15 18:35:00,Driver Kevin,125000
+PZ-201,Order Delivered,2026-10-15 18:55:00,Driver Kevin,125000
+PZ-202,Order Placed Online,2026-10-15 18:10:00,Website,180000
+PZ-202,Confirm Order & Payment,2026-10-15 18:11:00,Payment Gateway,180000
+PZ-202,Prepare Dough & Toppings,2026-10-15 18:14:00,Chef Luigi,180000
+PZ-202,Bake in Stone Oven,2026-10-15 18:22:00,Oven Master Mario,180000
+PZ-202,Quality Inspection,2026-10-15 18:35:00,Chef Luigi,180000
+PZ-202,Box & Package Order,2026-10-15 18:36:00,Packaging Station,180000
+PZ-202,Assign Delivery Driver,2026-10-15 19:15:00,Dispatch System,180000
+PZ-202,Driver Out for Delivery,2026-10-15 19:20:00,Driver Budi,180000
+PZ-202,Order Delivered,2026-10-15 19:42:00,Driver Budi,180000
+PZ-203,Dine-in Order Placed,2026-10-15 18:15:00,Waiter Sarah,95000
+PZ-203,Confirm Order & Payment,2026-10-15 18:16:00,POS Terminal,95000
+PZ-203,Prepare Dough & Toppings,2026-10-15 18:18:00,Chef Marco,95000
+PZ-203,Bake in Stone Oven,2026-10-15 18:25:00,Oven Master Mario,95000
+PZ-203,Quality Inspection,2026-10-15 18:37:00,Chef Marco,95000
+PZ-203,Serve at Table,2026-10-15 18:39:00,Waiter Sarah,95000
+PZ-204,Order Placed Online,2026-10-15 18:20:00,Mobile App,150000
+PZ-204,Confirm Order & Payment,2026-10-15 18:21:00,Payment Gateway,150000
+PZ-204,Prepare Dough & Toppings,2026-10-15 18:24:00,Chef Luigi,150000
+PZ-204,Bake in Stone Oven,2026-10-15 18:32:00,Oven Master Mario,150000
+PZ-204,Quality Inspection,2026-10-15 18:45:00,Chef Luigi,150000
+PZ-204,Inspection Failed - Remake,2026-10-15 18:46:00,Chef Luigi,150000
+PZ-204,Prepare Dough & Toppings,2026-10-15 18:48:00,Chef Luigi,150000
+PZ-204,Bake in Stone Oven,2026-10-15 18:55:00,Oven Master Mario,150000
+PZ-204,Quality Inspection,2026-10-15 19:07:00,Chef Luigi,150000
+PZ-204,Box & Package Order,2026-10-15 19:08:00,Packaging Station,150000
+PZ-204,Assign Delivery Driver,2026-10-15 19:12:00,Dispatch System,150000
+PZ-204,Driver Out for Delivery,2026-10-15 19:16:00,Driver Kevin,150000
+PZ-204,Order Delivered,2026-10-15 19:35:00,Driver Kevin,150000
+PZ-205,Takeaway Order Placed,2026-10-15 18:25:00,Cashier Lisa,85000
+PZ-205,Confirm Order & Payment,2026-10-15 18:26:00,Cashier Lisa,85000
+PZ-205,Prepare Dough & Toppings,2026-10-15 18:28:00,Chef Marco,85000
+PZ-205,Bake in Stone Oven,2026-10-15 18:35:00,Oven Master Mario,85000
+PZ-205,Quality Inspection,2026-10-15 18:47:00,Chef Marco,85000
+PZ-205,Box & Package Order,2026-10-15 18:48:00,Packaging Station,85000
+PZ-205,Customer Collected,2026-10-15 18:52:00,Counter Pick-up,85000
+PZ-206,Order Placed Online,2026-10-15 18:30:00,Website,210000
+PZ-206,Confirm Order & Payment,2026-10-15 18:31:00,Payment Gateway,210000
+PZ-206,Prepare Dough & Toppings,2026-10-15 18:35:00,Chef Luigi,210000
+PZ-206,Bake in Stone Oven,2026-10-15 18:45:00,Oven Master Mario,210000
+PZ-206,Quality Inspection,2026-10-15 18:58:00,Chef Luigi,210000
+PZ-206,Box & Package Order,2026-10-15 18:59:00,Packaging Station,210000
+PZ-206,Assign Delivery Driver,2026-10-15 19:35:00,Dispatch System,210000
+PZ-206,Driver Out for Delivery,2026-10-15 19:38:00,Driver Budi,210000
+PZ-206,Order Delivered,2026-10-15 19:59:00,Driver Budi,210000
+PZ-207,Order Placed Online,2026-10-15 18:40:00,Mobile App,320000
+PZ-207,Confirm Order & Payment,2026-10-15 18:41:00,Payment Gateway,320000
+PZ-207,Ingredient Out of Stock,2026-10-15 18:44:00,Inventory Check,320000
+PZ-207,Order Cancelled,2026-10-15 18:45:00,Call Center Rep,320000
+PZ-207,Refund Processed,2026-10-15 18:48:00,Finance System,320000
+PZ-208,Order Placed Online,2026-10-15 18:45:00,Website,110000
+PZ-208,Confirm Order & Payment,2026-10-15 18:46:00,Payment Gateway,110000
+PZ-208,Prepare Dough & Toppings,2026-10-15 18:48:00,Chef Marco,110000
+PZ-208,Bake in Stone Oven,2026-10-15 18:55:00,Oven Master Mario,110000
+PZ-208,Quality Inspection,2026-10-15 19:07:00,Chef Marco,110000
+PZ-208,Box & Package Order,2026-10-15 19:08:00,Packaging Station,110000
+PZ-208,Assign Delivery Driver,2026-10-15 19:10:00,Dispatch System,110000
+PZ-208,Driver Out for Delivery,2026-10-15 19:14:00,Driver Alex,110000
+PZ-208,Order Delivered,2026-10-15 19:32:00,Driver Alex,110000
+PZ-209,Dine-in Order Placed,2026-10-15 18:50:00,Waiter Sarah,145000
+PZ-209,Confirm Order & Payment,2026-10-15 18:51:00,POS Terminal,145000
+PZ-209,Prepare Dough & Toppings,2026-10-15 18:54:00,Chef Luigi,145000
+PZ-209,Bake in Stone Oven,2026-10-15 19:02:00,Oven Master Mario,145000
+PZ-209,Quality Inspection,2026-10-15 19:15:00,Chef Luigi,145000
+PZ-209,Serve at Table,2026-10-15 19:17:00,Waiter Sarah,145000
+PZ-210,Takeaway Order Placed,2026-10-15 18:55:00,Cashier Lisa,165000
+PZ-210,Confirm Order & Payment,2026-10-15 18:56:00,Cashier Lisa,165000
+PZ-210,Prepare Dough & Toppings,2026-10-15 18:59:00,Chef Marco,165000
+PZ-210,Bake in Stone Oven,2026-10-15 19:08:00,Oven Master Mario,165000
+PZ-210,Quality Inspection,2026-10-15 19:20:00,Chef Marco,165000
+PZ-210,Box & Package Order,2026-10-15 19:21:00,Packaging Station,165000
+PZ-210,Customer Collected,2026-10-15 19:26:00,Counter Pick-up,165000
+PZ-211,Order Placed Online,2026-10-15 19:00:00,Mobile App,135000
+PZ-211,Confirm Order & Payment,2026-10-15 19:01:00,Payment Gateway,135000
+PZ-211,Prepare Dough & Toppings,2026-10-15 19:04:00,Chef Luigi,135000
+PZ-211,Bake in Stone Oven,2026-10-15 19:12:00,Oven Master Mario,135000
+PZ-211,Quality Inspection,2026-10-15 19:25:00,Chef Luigi,135000
+PZ-211,Box & Package Order,2026-10-15 19:26:00,Packaging Station,135000
+PZ-211,Assign Delivery Driver,2026-10-15 20:05:00,Dispatch System,135000
+PZ-211,Driver Out for Delivery,2026-10-15 20:08:00,Driver Alex,135000
+PZ-211,Order Delivered,2026-10-15 20:30:00,Driver Alex,135000
+PZ-212,Order Placed Online,2026-10-15 19:05:00,Website,140000
+PZ-212,Confirm Order & Payment,2026-10-15 19:06:00,Payment Gateway,140000
+PZ-212,Prepare Dough & Toppings,2026-10-15 19:09:00,Chef Marco,140000
+PZ-212,Bake in Stone Oven,2026-10-15 19:18:00,Oven Master Mario,140000
+PZ-212,Quality Inspection,2026-10-15 19:30:00,Chef Marco,140000
+PZ-212,Box & Package Order,2026-10-15 19:31:00,Packaging Station,140000
+PZ-212,Assign Delivery Driver,2026-10-15 19:34:00,Dispatch System,140000
+PZ-212,Driver Out for Delivery,2026-10-15 19:38:00,Driver Kevin,140000
+PZ-212,Order Delivered,2026-10-15 19:58:00,Driver Kevin,140000`;
+
+export interface SampleDatasetConfig {
+  id: 'loan' | 'pizza';
+  name: string;
+  filename: string;
+  content: string;
+  caseCol: string;
+  activityCol: string;
+  timeCol: string;
+  resourceCol?: string;
+  additionalCols?: string[];
+  description: string;
+  caseCount: number;
+  eventCount: number;
+}
+
+export const SAMPLE_DATASETS: Record<'loan' | 'pizza', SampleDatasetConfig> = {
+  loan: {
+    id: 'loan',
+    name: 'Loan Application Process',
+    filename: 'loan_application.csv',
+    content: DEFAULT_SAMPLE_CSV,
+    caseCol: 'case_id',
+    activityCol: 'activity',
+    timeCol: 'timestamp',
+    resourceCol: 'resource',
+    additionalCols: ['loan_amount'],
+    description: 'Banking process with rework loops and risk assessment bottlenecks.',
+    caseCount: 15,
+    eventCount: 135,
+  },
+  pizza: {
+    id: 'pizza',
+    name: 'Pizza Orders Fulfillment',
+    filename: 'pizza_orders.csv',
+    content: DEFAULT_PIZZA_SAMPLE_CSV,
+    caseCol: 'order_id',
+    activityCol: 'task_name',
+    timeCol: 'event_time',
+    resourceCol: 'staff_or_station',
+    additionalCols: ['order_value'],
+    description: 'Hospitality & logistics with parallel baking, delivery, and remake cycles.',
+    caseCount: 12,
+    eventCount: 98,
+  },
+};
 
 /**
  * Checks if the application is running inside a Tauri runtime environment.
@@ -465,7 +621,9 @@ export function parseCsvToEvents(
   csvContent: string,
   caseCol: string,
   activityCol: string,
-  timeCol: string
+  timeCol: string,
+  resourceCol?: string | string[],
+  additionalCols?: string[]
 ): EventRecord[] {
   const delimiter = detectDelimiter(csvContent, caseCol, activityCol);
   const rows = parseCsvRows(csvContent, delimiter);
@@ -499,9 +657,42 @@ export function parseCsvToEvents(
     throw new Error(`Timestamp column '${timeCol}' not found in CSV headers: [${headers.join(', ')}]`);
   }
 
-  let resourceIdx = findColIndex('resource');
-  if (resourceIdx === -1) resourceIdx = findColIndex('org:resource');
-  if (resourceIdx === -1) resourceIdx = findColIndex('user');
+  const rawResourceCols = Array.isArray(resourceCol)
+    ? resourceCol
+    : resourceCol
+    ? resourceCol.split(/[,;]/).map(s => cleanStr(s)).filter(Boolean)
+    : [];
+
+  const resourceIndices: number[] = [];
+  for (const rc of rawResourceCols) {
+    const idx = findColIndex(rc);
+    if (idx !== -1 && !resourceIndices.includes(idx)) {
+      resourceIndices.push(idx);
+    }
+  }
+
+  if (resourceIndices.length === 0) {
+    for (const cand of ['resource', 'org:resource', 'user', 'role', 'staff_or_station']) {
+      const idx = findColIndex(cand);
+      if (idx !== -1 && !resourceIndices.includes(idx)) {
+        resourceIndices.push(idx);
+        break;
+      }
+    }
+  }
+
+  // Discover all custom attribute column indices
+  const attributeIndices: { name: string; idx: number }[] = [];
+  for (let i = 0; i < headers.length; i++) {
+    if (i !== caseIdx && i !== actIdx && i !== timeIdx && !resourceIndices.includes(i)) {
+      const colName = cleanStr(headers[i]);
+      if (colName) {
+        if (!additionalCols || additionalCols.length === 0 || additionalCols.some(c => c.toLowerCase() === colName.toLowerCase())) {
+          attributeIndices.push({ name: colName, idx: i });
+        }
+      }
+    }
+  }
 
   const records: EventRecord[] = [];
   const dataRows = rows.slice(1);
@@ -536,13 +727,42 @@ export function parseCsvToEvents(
       throw new Error(`Row ${rowNum}: ${msg}`);
     }
 
-    const resource = resourceIdx !== -1 && row[resourceIdx] ? cleanStr(row[resourceIdx]) : undefined;
+    const collectedResources: string[] = [];
+    for (const rIdx of resourceIndices) {
+      if (row[rIdx] !== undefined) {
+        const val = cleanStr(row[rIdx]);
+        if (val) {
+          const parts = val.split(/[,;/]/).map(p => cleanStr(p)).filter(Boolean);
+          for (const p of parts) {
+            if (!collectedResources.includes(p)) {
+              collectedResources.push(p);
+            }
+          }
+        }
+      }
+    }
+    const resource = collectedResources.length > 0 ? collectedResources.join(', ') : undefined;
+
+    let attributes: Record<string, string | number> | undefined = undefined;
+    if (attributeIndices.length > 0) {
+      attributes = {};
+      for (const attr of attributeIndices) {
+        if (row[attr.idx] !== undefined) {
+          const valStr = cleanStr(row[attr.idx]);
+          if (valStr !== '') {
+            const num = Number(valStr);
+            attributes[attr.name] = !isNaN(num) && valStr.trim() !== '' ? num : valStr;
+          }
+        }
+      }
+    }
 
     records.push({
       case_id: caseId,
       activity,
       timestamp,
       resource: resource || undefined,
+      attributes,
     });
   }
 
@@ -559,16 +779,102 @@ function compareStringArrays(a: string[], b: string[]): number {
 }
 
 /**
+ * Slices the event log according to multi-dimensional filter criteria.
+ * Cases that do not satisfy all criteria are dropped completely as entire traces.
+ */
+export function sliceEventLog(
+  events: EventRecord[],
+  filter?: FilterCriteria
+): EventRecord[] {
+  if (!filter) return events;
+
+  // 1. Group events by case_id, preserving encounter order
+  const caseMap = new Map<string, EventRecord[]>();
+  for (const ev of events) {
+    let arr = caseMap.get(ev.case_id);
+    if (!arr) {
+      arr = [];
+      caseMap.set(ev.case_id, arr);
+    }
+    arr.push(ev);
+  }
+
+  // 2. Evaluate criteria per case
+  const retainedCaseIds = new Set<string>();
+
+  for (const [caseId, cEvents] of caseMap.entries()) {
+    if (cEvents.length === 0) continue;
+
+    // Check caseIds filter
+    if (filter.caseIds && filter.caseIds.length > 0) {
+      if (!filter.caseIds.includes(caseId)) continue;
+    }
+
+    // Sort case events chronologically
+    cEvents.sort((a, b) => a.timestamp.getTime() - b.timestamp.getTime());
+    const activities = cEvents.map(e => e.activity);
+    const actSet = new Set(activities);
+
+    // Mandatory activities (CONTAINS)
+    if (filter.mandatoryActivities && filter.mandatoryActivities.length > 0) {
+      const containsAll = filter.mandatoryActivities.every(act => actSet.has(act));
+      if (!containsAll) continue;
+    }
+
+    // Excluded activities (EXCLUDES)
+    if (filter.excludedActivities && filter.excludedActivities.length > 0) {
+      const containsAny = filter.excludedActivities.some(act => actSet.has(act));
+      if (containsAny) continue;
+    }
+
+    // Process endpoints
+    if (filter.startActivities && filter.startActivities.length > 0) {
+      if (!filter.startActivities.includes(activities[0])) continue;
+    }
+    if (filter.endActivities && filter.endActivities.length > 0) {
+      if (!filter.endActivities.includes(activities[activities.length - 1])) continue;
+    }
+
+    // Date range filter
+    const startSec = Math.floor(cEvents[0].timestamp.getTime() / 1000);
+    const endSec = Math.floor(cEvents[cEvents.length - 1].timestamp.getTime() / 1000);
+    if (filter.dateRange && filter.dateRange.length === 2) {
+      const [rMin, rMax] = filter.dateRange;
+      if (endSec < rMin || startSec > rMax) continue;
+    }
+
+    // Duration filter
+    const durationSec = Math.max(0, (cEvents[cEvents.length - 1].timestamp.getTime() - cEvents[0].timestamp.getTime()) / 1000);
+    if (filter.minDurationSeconds !== undefined && durationSec < filter.minDurationSeconds) {
+      continue;
+    }
+    if (filter.maxDurationSeconds !== undefined && durationSec > filter.maxDurationSeconds) {
+      continue;
+    }
+
+    retainedCaseIds.add(caseId);
+  }
+
+  return events.filter(e => retainedCaseIds.has(e.case_id));
+}
+
+/**
  * Builds the complete process model (nodes, edges, variants, summary).
- * Implements filtering by activityPct, pathPct, and selectedVariant.
- * Mirrors Rust `build_process_model` in `src-tauri/src/process_mining.rs`.
+ * Implements filtering by activityPct, pathPct, selectedVariant, smartSliders, and filterCriteria.
+ * Mirrors Rust `build_process_model_extended` in `src-tauri/src/process_mining.rs`.
  */
 export function buildProcessModel(
   events: EventRecord[],
-  activityPct: number,
-  pathPct: number,
-  selectedVariant: number | null
+  activityPct = 1.0,
+  pathPct = 1.0,
+  selectedVariant: number | null = null,
+  smartSliders = false,
+  filterCriteria?: FilterCriteria
 ): ProcessModelResult {
+  if (filterCriteria) {
+    events = sliceEventLog(events, filterCriteria);
+  }
+
   if (events.length === 0) {
     return {
       summary: {
@@ -582,6 +888,14 @@ export function buildProcessModel(
       nodes: [],
       edges: [],
       variants: [],
+      edgeDetails: [],
+      nodeDetails: [],
+      simulationTokens: [],
+      filterCriteria,
+      edge_details: [],
+      node_details: [],
+      simulation_tokens: [],
+      filter_criteria: filterCriteria,
     };
   }
 
@@ -603,7 +917,6 @@ export function buildProcessModel(
   }
 
   // 3. Extract variants and calculate case durations across ALL cases
-  // Key: JSON representation of activities array
   const variantGroups = new Map<string, { trace: string[]; caseIds: string[]; durations: number[] }>();
   const allCaseDurations: number[] = [];
   const uniqueActivitiesSet = new Set<string>();
@@ -705,7 +1018,10 @@ export function buildProcessModel(
   const nodeCaseSet = new Map<string, Set<string>>();
   const startActivities = new Set<string>();
   const endActivities = new Set<string>();
+  const nodeResourceCounts = new Map<string, Map<string, number>>();
+  const nodeAttrCounts = new Map<string, Map<string, Map<string, number>>>();
   const edgeDurations = new Map<string, { source: string; target: string; durations: number[] }>();
+  const edgeCaseTimings = new Map<string, CaseTransitionTiming[]>();
 
   for (const caseId of caseOrder) {
     if (!activeCaseIds.has(caseId)) {
@@ -727,6 +1043,35 @@ export function buildProcessModel(
         nodeCaseSet.set(ev.activity, new Set());
       }
       nodeCaseSet.get(ev.activity)!.add(caseId);
+
+      if (ev.attributes) {
+        let aMap = nodeAttrCounts.get(ev.activity);
+        if (!aMap) {
+          aMap = new Map();
+          nodeAttrCounts.set(ev.activity, aMap);
+        }
+        for (const [k, v] of Object.entries(ev.attributes)) {
+          let vMap = aMap.get(k);
+          if (!vMap) {
+            vMap = new Map();
+            aMap.set(k, vMap);
+          }
+          const vStr = String(v);
+          vMap.set(vStr, (vMap.get(vStr) || 0) + 1);
+        }
+      }
+
+      if (ev.resource) {
+        let rMap = nodeResourceCounts.get(ev.activity);
+        if (!rMap) {
+          rMap = new Map();
+          nodeResourceCounts.set(ev.activity, rMap);
+        }
+        const parts = ev.resource.split(/[,;/]/).map(p => p.trim()).filter(Boolean);
+        for (const p of parts) {
+          rMap.set(p, (rMap.get(p) || 0) + 1);
+        }
+      }
     }
 
     for (let i = 0; i < cEvents.length - 1; i++) {
@@ -741,6 +1086,26 @@ export function buildProcessModel(
         edgeDurations.set(edgeKey, edgeItem);
       }
       edgeItem.durations.push(delta);
+
+      let timings = edgeCaseTimings.get(edgeKey);
+      if (!timings) {
+        timings = [];
+        edgeCaseTimings.set(edgeKey, timings);
+      }
+
+      const combinedAttrs: Record<string, string | number> = {
+        ...(src.attributes || {}),
+        ...(tgt.attributes || {}),
+      };
+
+      timings.push({
+        caseId,
+        startTime: src.timestamp.toISOString(),
+        endTime: tgt.timestamp.toISOString(),
+        durationSeconds: delta,
+        resource: tgt.resource || src.resource,
+        attributes: Object.keys(combinedAttrs).length > 0 ? combinedAttrs : undefined,
+      });
     }
   }
 
@@ -754,19 +1119,30 @@ export function buildProcessModel(
 
   const nAct = candidateActivities.length;
   const clampedActPct = Number.isFinite(activityPct) ? Math.min(1.0, Math.max(0.0, activityPct)) : 1.0;
-  let keepActCount = nAct === 0 ? 0 : Math.ceil(nAct * clampedActPct);
-  keepActCount = Math.min(nAct, Math.max(nAct > 0 ? 1 : 0, keepActCount));
 
-  const keptActivities = new Set(candidateActivities.slice(0, keepActCount));
+  let keptActivities: Set<string>;
+  if (smartSliders && variants.length > 0) {
+    const happyPath = variants[0].activities;
+    const hpSet = new Set(happyPath);
+    const secondary = candidateActivities.filter(a => !hpSet.has(a));
+    const keepSecCount = Math.min(secondary.length, Math.ceil(secondary.length * clampedActPct));
+    keptActivities = new Set([...happyPath, ...secondary.slice(0, keepSecCount)]);
+  } else {
+    let keepActCount = nAct === 0 ? 0 : Math.ceil(nAct * clampedActPct);
+    keepActCount = Math.min(nAct, Math.max(nAct > 0 ? 1 : 0, keepActCount));
+    keptActivities = new Set(candidateActivities.slice(0, keepActCount));
+  }
 
-  const nodes: DfgNode[] = candidateActivities.slice(0, keepActCount).map(act => ({
-    id: act,
-    label: act,
-    absolute_frequency: nodeAbsFreq.get(act) || 0,
-    case_frequency: nodeCaseSet.get(act)?.size || 0,
-    is_start: startActivities.has(act),
-    is_end: endActivities.has(act),
-  }));
+  const nodes: DfgNode[] = candidateActivities
+    .filter(act => keptActivities.has(act))
+    .map(act => ({
+      id: act,
+      label: act,
+      absolute_frequency: nodeAbsFreq.get(act) || 0,
+      case_frequency: nodeCaseSet.get(act)?.size || 0,
+      is_start: startActivities.has(act),
+      is_end: endActivities.has(act),
+    }));
 
   // 7. Filter edges based on `pathPct` and `keptActivities`
   const validEdges: DfgEdge[] = [];
@@ -795,22 +1171,369 @@ export function buildProcessModel(
     return a.id.localeCompare(b.id);
   });
 
-  const nEdges = validEdges.length;
-  const clampedPathPct = Number.isFinite(pathPct) ? Math.min(1.0, Math.max(0.0, pathPct)) : 1.0;
-  let keepEdgeCount = Math.round(nEdges * clampedPathPct);
-  if (clampedPathPct > 0.0 && keepEdgeCount === 0 && nEdges > 0) {
-    keepEdgeCount = 1;
-  }
-  keepEdgeCount = Math.min(nEdges, keepEdgeCount);
+  let edges: DfgEdge[];
+  if (smartSliders) {
+    const hpForwardSet = new Set<string>();
+    const posMap = new Map<string, number>();
+    if (variants.length > 0) {
+      const hp = variants[0].activities;
+      for (let i = 0; i < hp.length; i++) {
+        if (!posMap.has(hp[i])) posMap.set(hp[i], i);
+        if (i + 1 < hp.length && hp[i] !== hp[i + 1]) {
+          hpForwardSet.add(`${hp[i]}->${hp[i + 1]}`);
+        }
+      }
+    }
 
-  const edges = validEdges.slice(0, keepEdgeCount);
+    for (let p = 0; p < 5; p++) {
+      for (const edge of validEdges) {
+        const srcPos = posMap.get(edge.source);
+        if (srcPos !== undefined && !posMap.has(edge.target)) {
+          posMap.set(edge.target, srcPos + 0.5);
+        }
+        const tgtPos = posMap.get(edge.target);
+        if (tgtPos !== undefined && !posMap.has(edge.source)) {
+          posMap.set(edge.source, Math.max(0, tgtPos - 0.5));
+        }
+      }
+    }
+
+    const eHpForward: DfgEdge[] = [];
+    const eForwardBranches: DfgEdge[] = [];
+    const eRework: DfgEdge[] = [];
+
+    for (const edge of validEdges) {
+      if (hpForwardSet.has(edge.id)) {
+        eHpForward.push(edge);
+      } else {
+        const srcPos = posMap.get(edge.source) ?? 999;
+        const tgtPos = posMap.get(edge.target) ?? 999;
+        if (edge.source === edge.target || srcPos >= tgtPos) {
+          eRework.push(edge);
+        } else {
+          eForwardBranches.push(edge);
+        }
+      }
+    }
+
+    eForwardBranches.sort((a, b) => b.frequency - a.frequency || a.id.localeCompare(b.id));
+    eRework.sort((a, b) => b.frequency - a.frequency || a.id.localeCompare(b.id));
+
+    // 7a. Dominant Backbone Algorithm:
+    // Ensure every visible activity retains its dominant inbound and outbound transitions so that
+    // zero disconnected islands form at 0% Path.
+    const dominantEdgeIds = new Set<string>();
+    const dominantEdges: DfgEdge[] = [];
+
+    const edgeComparator = (a: DfgEdge, b: DfgEdge): number => {
+      // 1. Primary: Frequency descending (highest volume first)
+      if (b.frequency !== a.frequency) {
+        return b.frequency - a.frequency;
+      }
+      // 2. Tie-break: Least recursive path (forward transition > backward rework > self-loop)
+      const aIsLoop = a.source === a.target;
+      const bIsLoop = b.source === b.target;
+      const aSrcPos = posMap.get(a.source) ?? 999;
+      const aTgtPos = posMap.get(a.target) ?? 999;
+      const bSrcPos = posMap.get(b.source) ?? 999;
+      const bTgtPos = posMap.get(b.target) ?? 999;
+      const aIsFwd = !aIsLoop && aSrcPos < aTgtPos;
+      const bIsFwd = !bIsLoop && bSrcPos < bTgtPos;
+
+      const aRecScore = aIsFwd ? 0 : (!aIsLoop ? 1 : 2);
+      const bRecScore = bIsFwd ? 0 : (!bIsLoop ? 1 : 2);
+      if (aRecScore !== bRecScore) {
+        return aRecScore - bRecScore;
+      }
+
+      // 3. Tie-break: Faster lead time (lower median duration, then lower mean duration)
+      if (a.median_duration_seconds !== b.median_duration_seconds) {
+        return a.median_duration_seconds - b.median_duration_seconds;
+      }
+      if (a.mean_duration_seconds !== b.mean_duration_seconds) {
+        return a.mean_duration_seconds - b.mean_duration_seconds;
+      }
+
+      // 4. Deterministic edge ID ascending
+      return a.id.localeCompare(b.id);
+    };
+
+    for (const act of candidateActivities) {
+      if (!keptActivities.has(act)) continue;
+
+      const isStartNode = startActivities.has(act);
+      const isEndNode = endActivities.has(act);
+      const isPureStart = isStartNode && !isEndNode;
+      const isPureEnd = isEndNode && !isStartNode;
+
+      // Dominant Outbound Transition:
+      // Mandatory for intermediate activities and pure start nodes; optional for pure end nodes.
+      const candidateOut = validEdges.filter(
+        (e) => e.source === act && keptActivities.has(e.target)
+      );
+
+      // Dominant Inbound Transition:
+      // Mandatory for intermediate activities and pure end nodes; optional for pure start nodes.
+      const candidateIn = validEdges.filter(
+        (e) => e.target === act && keptActivities.has(e.source)
+      );
+
+      const needsOut = (!isPureEnd || candidateIn.length === 0) && candidateOut.length > 0;
+      const needsIn = (!isPureStart || candidateOut.length === 0) && candidateIn.length > 0;
+
+      if (needsOut) {
+        candidateOut.sort(edgeComparator);
+        const bestOut = candidateOut[0];
+        if (!dominantEdgeIds.has(bestOut.id)) {
+          dominantEdgeIds.add(bestOut.id);
+          dominantEdges.push(bestOut);
+        }
+      }
+
+      if (needsIn) {
+        candidateIn.sort(edgeComparator);
+        const bestIn = candidateIn[0];
+        if (!dominantEdgeIds.has(bestIn.id)) {
+          dominantEdgeIds.add(bestIn.id);
+          dominantEdges.push(bestIn);
+        }
+      }
+    }
+
+    // Base edges comprise happy path forward edges plus dominant backbone edges
+    const baseEdges = [...eHpForward];
+    for (const dEdge of dominantEdges) {
+      if (!baseEdges.some((e) => e.id === dEdge.id)) {
+        baseEdges.push(dEdge);
+      }
+    }
+
+    const baseEdgeIds = new Set(baseEdges.map((e) => e.id));
+    const remainingForward = eForwardBranches.filter((e) => !baseEdgeIds.has(e.id));
+    const remainingRework = eRework.filter((e) => !baseEdgeIds.has(e.id));
+
+    const clampedPath = Number.isFinite(pathPct) ? Math.min(1.0, Math.max(0.0, pathPct)) : 1.0;
+    const keptE = [...baseEdges];
+    if (clampedPath <= 0.5) {
+      const alpha = clampedPath / 0.5;
+      const kForward = Math.min(remainingForward.length, Math.round(remainingForward.length * alpha));
+      keptE.push(...remainingForward.slice(0, kForward));
+    } else {
+      keptE.push(...remainingForward);
+      const beta = (clampedPath - 0.5) / 0.5;
+      const kRework = Math.min(remainingRework.length, Math.round(remainingRework.length * beta));
+      keptE.push(...remainingRework.slice(0, kRework));
+    }
+    edges = keptE;
+  } else {
+    const clampedPathPct = Number.isFinite(pathPct) ? Math.min(1.0, Math.max(0.0, pathPct)) : 1.0;
+    let keepEdgeCount = Math.round(validEdges.length * clampedPathPct);
+    if (clampedPathPct > 0.0 && keepEdgeCount === 0 && validEdges.length > 0) {
+      keepEdgeCount = 1;
+    }
+    keepEdgeCount = Math.min(validEdges.length, keepEdgeCount);
+    edges = validEdges.slice(0, keepEdgeCount);
+  }
+
+  // 8. Compute Edge Details
+  const maxMedianDur = Math.max(1.0, ...edges.map(e => e.median_duration_seconds));
+  const edgeDetails: EdgeDetailMetrics[] = edges.map(edge => {
+    const timings = edgeCaseTimings.get(edge.id) || [];
+    const uniqueCases = new Set(timings.map(t => t.caseId)).size;
+    const casePct = totalCases > 0 ? (uniqueCases / totalCases) * 100 : 0;
+    const durations = timings.map(t => t.durationSeconds);
+    const minDur = durations.length > 0 ? Math.min(...durations) : 0;
+    const maxDur = durations.length > 0 ? Math.max(...durations) : 0;
+
+    const ratio = edge.median_duration_seconds / maxMedianDur;
+    const severity: 'normal' | 'moderate' | 'bottleneck' =
+      ratio < 0.33 ? 'normal' : ratio < 0.66 ? 'moderate' : 'bottleneck';
+
+    const attrValCounts = new Map<string, Map<string, number>>();
+    for (const t of timings) {
+      if (t.attributes) {
+        for (const [k, v] of Object.entries(t.attributes)) {
+          let vMap = attrValCounts.get(k);
+          if (!vMap) {
+            vMap = new Map();
+            attrValCounts.set(k, vMap);
+          }
+          const vStr = String(v);
+          vMap.set(vStr, (vMap.get(vStr) || 0) + 1);
+        }
+      }
+    }
+
+    let edgeAttrs: AttributeDistribution[] | undefined = undefined;
+    if (attrValCounts.size > 0) {
+      edgeAttrs = [];
+      const keys = Array.from(attrValCounts.keys()).sort();
+      for (const k of keys) {
+        const vMap = attrValCounts.get(k)!;
+        const dist = Array.from(vMap.entries()).map(([val, count]) => ({
+          value: val,
+          count,
+          percentage: timings.length > 0 ? (count / timings.length) * 100 : 0,
+        })).sort((a, b) => b.count - a.count || a.value.localeCompare(b.value));
+        edgeAttrs.push({
+          name: k,
+          key: k,
+          uniqueCount: dist.length,
+          distribution: dist,
+        });
+      }
+    }
+
+    return {
+      id: edge.id,
+      source: edge.source,
+      target: edge.target,
+      totalCalls: edge.frequency,
+      caseCount: uniqueCases,
+      casePct,
+      medianDurationSeconds: edge.median_duration_seconds,
+      meanDurationSeconds: edge.mean_duration_seconds,
+      minDurationSeconds: minDur,
+      maxDurationSeconds: maxDur,
+      humanMedianDuration: edge.human_median_duration,
+      humanMeanDuration: edge.human_mean_duration,
+      humanMinDuration: formatDuration(minDur),
+      humanMaxDuration: formatDuration(maxDur),
+      severity,
+      cases: timings,
+      attributes: edgeAttrs,
+    };
+  });
+
+  // 9. Compute Node Details
+  const edgeIdSet = new Set(edges.map(e => e.id));
+  const nodeDetails: NodeDetailMetrics[] = nodes.map(node => {
+    let inDegree = 0;
+    let outDegree = 0;
+    const preds = new Set<string>();
+    const succs = new Set<string>();
+
+    for (const edge of edges) {
+      if (edge.target === node.id) {
+        inDegree++;
+        preds.add(edge.source);
+      }
+      if (edge.source === node.id) {
+        outDegree++;
+        succs.add(edge.target);
+      }
+    }
+
+    const sortedPreds = Array.from(preds).sort((a, b) => a.localeCompare(b));
+    const sortedSuccs = Array.from(succs).sort((a, b) => a.localeCompare(b));
+    const caseIds = Array.from(nodeCaseSet.get(node.id) || []).sort((a, b) => a.localeCompare(b));
+    const caseCount = caseIds.length;
+    const casePct = totalCases > 0 ? (caseCount / totalCases) * 100 : 0;
+
+    const resMap = nodeResourceCounts.get(node.id);
+    const resources = resMap
+      ? Array.from(resMap.entries())
+          .map(([name, count]) => ({ name, count }))
+          .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name))
+      : [];
+
+    let nodeAttrs: AttributeDistribution[] | undefined = undefined;
+    const aMap = nodeAttrCounts.get(node.id);
+    if (aMap && aMap.size > 0) {
+      nodeAttrs = [];
+      const keys = Array.from(aMap.keys()).sort();
+      const totalNodeEvents = node.absolute_frequency;
+      for (const k of keys) {
+        const vMap = aMap.get(k)!;
+        const dist = Array.from(vMap.entries()).map(([val, count]) => ({
+          value: val,
+          count,
+          percentage: totalNodeEvents > 0 ? (count / totalNodeEvents) * 100 : 0,
+        })).sort((a, b) => b.count - a.count || a.value.localeCompare(b.value));
+        nodeAttrs.push({
+          name: k,
+          key: k,
+          uniqueCount: dist.length,
+          distribution: dist,
+        });
+      }
+    }
+
+    return {
+      id: node.id,
+      label: node.label,
+      absoluteFrequency: node.absolute_frequency,
+      caseCount,
+      casePct,
+      inDegree,
+      outDegree,
+      predecessors: sortedPreds,
+      successors: sortedSuccs,
+      resources,
+      caseIds,
+      attributes: nodeAttrs,
+    };
+  });
+
+  // 10. Compute Simulation Tokens
+  const simulationTokens: SimulationToken[] = [];
+  for (const caseId of caseOrder) {
+    if (!activeCaseIds.has(caseId)) continue;
+    const cEvents = caseEventsMap.get(caseId)!;
+    for (let i = 0; i < cEvents.length - 1; i++) {
+      const src = cEvents[i];
+      const tgt = cEvents[i + 1];
+      const edgeKey = `${src.activity}->${tgt.activity}`;
+      if (edgeIdSet.has(edgeKey)) {
+        const startTimestamp = Math.floor(src.timestamp.getTime() / 1000);
+        const endTimestamp = Math.floor(tgt.timestamp.getTime() / 1000);
+        const durationSeconds = Math.max(0, (tgt.timestamp.getTime() - src.timestamp.getTime()) / 1000);
+        simulationTokens.push({
+          caseId,
+          sourceNode: src.activity,
+          targetNode: tgt.activity,
+          startTimestamp,
+          endTimestamp,
+          durationSeconds,
+        });
+      }
+    }
+  }
+
+  simulationTokens.sort((a, b) => {
+    const startDiff = a.startTimestamp - b.startTimestamp;
+    if (startDiff !== 0) return startDiff;
+    const endDiff = a.endTimestamp - b.endTimestamp;
+    if (endDiff !== 0) return endDiff;
+    return a.caseId.localeCompare(b.caseId);
+  });
 
   return {
     summary,
     nodes,
     edges,
     variants,
+    edgeDetails,
+    nodeDetails,
+    simulationTokens,
+    filterCriteria,
+    edge_details: edgeDetails,
+    node_details: nodeDetails,
+    simulation_tokens: simulationTokens,
+    filter_criteria: filterCriteria,
   };
+}
+
+function normalizeModelResult(res: ProcessModelResult): ProcessModelResult {
+  if (res.edgeDetails && !res.edge_details) res.edge_details = res.edgeDetails;
+  if (res.edge_details && !res.edgeDetails) res.edgeDetails = res.edge_details;
+  if (res.nodeDetails && !res.node_details) res.node_details = res.nodeDetails;
+  if (res.node_details && !res.nodeDetails) res.nodeDetails = res.node_details;
+  if (res.simulationTokens && !res.simulation_tokens) res.simulation_tokens = res.simulationTokens;
+  if (res.simulation_tokens && !res.simulationTokens) res.simulationTokens = res.simulation_tokens;
+  if (res.filterCriteria && !res.filter_criteria) res.filter_criteria = res.filterCriteria;
+  if (res.filter_criteria && !res.filterCriteria) res.filterCriteria = res.filter_criteria;
+  return res;
 }
 
 /**
@@ -823,15 +1546,19 @@ export async function loadSampleDataset(params?: Partial<FilterParams>): Promise
     activityPct: params?.activityPct ?? 1.0,
     pathPct: params?.pathPct ?? 1.0,
     selectedVariant: params?.selectedVariant ?? null,
+    filterCriteria: params?.filterCriteria,
+    smartSliders: params?.smartSliders ?? false,
   };
 
   if (isTauriEnvironment()) {
     try {
-      return await invoke<ProcessModelResult>('load_sample_dataset', {
+      const res = await invoke<ProcessModelResult>('load_sample_dataset', {
         activityPct: filterParams.activityPct,
         pathPct: filterParams.pathPct,
         selectedVariant: filterParams.selectedVariant,
+        filterCriteria: filterParams.filterCriteria,
       });
+      return normalizeModelResult(res);
     } catch (err) {
       console.warn('Tauri invoke load_sample_dataset failed, falling back to browser engine:', err);
     }
@@ -854,6 +1581,8 @@ export async function loadSampleDataset(params?: Partial<FilterParams>): Promise
     caseCol: 'case_id',
     activityCol: 'activity',
     timeCol: 'timestamp',
+    resourceCol: 'resource',
+    additionalCols: ['loan_amount'],
     ...filterParams,
   });
 }
@@ -866,20 +1595,41 @@ export async function loadSampleDataset(params?: Partial<FilterParams>): Promise
 export async function parseAndComputeDfg(params: ParseCsvParams): Promise<ProcessModelResult> {
   if (isTauriEnvironment()) {
     try {
-      return await invoke<ProcessModelResult>('parse_and_compute_dfg', {
+      const res = await invoke<ProcessModelResult>('parse_and_compute_dfg', {
         csvContent: params.csvContent,
         caseCol: params.caseCol,
         activityCol: params.activityCol,
         timeCol: params.timeCol,
+        resourceCol: params.resourceCol,
         activityPct: params.activityPct,
         pathPct: params.pathPct,
         selectedVariant: params.selectedVariant,
+        filterCriteria: params.filterCriteria,
       });
+      return normalizeModelResult(res);
     } catch (err) {
       console.warn('Tauri invoke parse_and_compute_dfg failed, falling back to browser engine:', err);
     }
   }
 
-  const events = parseCsvToEvents(params.csvContent, params.caseCol, params.activityCol, params.timeCol);
-  return buildProcessModel(events, params.activityPct, params.pathPct, params.selectedVariant);
+  let events = parseCsvToEvents(
+    params.csvContent,
+    params.caseCol,
+    params.activityCol,
+    params.timeCol,
+    params.resourceCol,
+    params.additionalCols
+  );
+  if (params.filterCriteria) {
+    events = sliceEventLog(events, params.filterCriteria);
+  }
+  const res = buildProcessModel(
+    events,
+    params.activityPct,
+    params.pathPct,
+    params.selectedVariant,
+    params.smartSliders ?? false,
+    params.filterCriteria
+  );
+  return normalizeModelResult(res);
 }

@@ -15,7 +15,12 @@ import { parseCsvRows } from '../services/tauriApi';
 export interface UploadModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onSubmit: (params: ParseCsvParams) => Promise<void>;
+  onSubmit: (params: ParseCsvParams & { additionalColumns?: string[] }) => Promise<void>;
+  initialFile?: {
+    name: string;
+    size: number;
+    content: string;
+  } | null;
 }
 
 // Delimiter options
@@ -73,6 +78,32 @@ const RESOURCE_CANDIDATES = [
   'role',
 ];
 
+const ATTRIBUTE_CANDIDATES = [
+  'loan_amount',
+  'amount',
+  'cost',
+  'price',
+  'value',
+  'order_value',
+  'department',
+  'dept',
+  'team',
+  'branch',
+  'station',
+  'channel',
+  'type',
+  'priority',
+  'status',
+  'category',
+  'risk_score',
+  'score',
+  'rate',
+  'revenue',
+  'customer',
+  'region',
+  'country',
+];
+
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
@@ -120,6 +151,7 @@ export const UploadModal: React.FC<UploadModalProps> = ({
   isOpen,
   onClose,
   onSubmit,
+  initialFile,
 }) => {
   const [isDragging, setIsDragging] = useState(false);
   const [fileName, setFileName] = useState<string>('');
@@ -131,7 +163,8 @@ export const UploadModal: React.FC<UploadModalProps> = ({
   const [caseCol, setCaseCol] = useState<string>('');
   const [activityCol, setActivityCol] = useState<string>('');
   const [timeCol, setTimeCol] = useState<string>('');
-  const [resourceCol, setResourceCol] = useState<string>('');
+  const [resourceCols, setResourceCols] = useState<string[]>([]);
+  const [additionalCols, setAdditionalCols] = useState<string[]>([]);
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -158,7 +191,8 @@ export const UploadModal: React.FC<UploadModalProps> = ({
     setCaseCol('');
     setActivityCol('');
     setTimeCol('');
-    setResourceCol('');
+    setResourceCols([]);
+    setAdditionalCols([]);
     setErrorMessage(null);
     setIsSubmitting(false);
   }, []);
@@ -184,12 +218,46 @@ export const UploadModal: React.FC<UploadModalProps> = ({
         const matchedCase = autoMatchColumn(headers, CASE_CANDIDATES);
         const matchedAct = autoMatchColumn(headers, ACTIVITY_CANDIDATES);
         const matchedTime = autoMatchColumn(headers, TIMESTAMP_CANDIDATES);
-        const matchedRes = autoMatchColumn(headers, RESOURCE_CANDIDATES);
 
-        setCaseCol(matchedCase || headers[0] || '');
-        setActivityCol(matchedAct || (headers.length > 1 ? headers[1] : ''));
-        setTimeCol(matchedTime || (headers.length > 2 ? headers[2] : ''));
-        setResourceCol(matchedRes);
+        const matchedResList: string[] = [];
+        for (const cand of RESOURCE_CANDIDATES) {
+          const matched = autoMatchColumn(headers, [cand]);
+          if (
+            matched &&
+            !matchedResList.includes(matched) &&
+            matched !== matchedCase &&
+            matched !== matchedAct &&
+            matched !== matchedTime
+          ) {
+            matchedResList.push(matched);
+          }
+        }
+
+        const resolvedCase = matchedCase || headers[0] || '';
+        const resolvedAct = matchedAct || (headers.length > 1 ? headers[1] : '');
+        const resolvedTime = matchedTime || (headers.length > 2 ? headers[2] : '');
+
+        // Discover non-core column candidates from CSV headers
+        const coreAssigned = [resolvedCase, resolvedAct, resolvedTime];
+        const nonCoreCandidates = headers.filter(
+          (h) => !coreAssigned.includes(h) && !matchedResList.includes(h)
+        );
+
+        // Detect attribute candidates based on business terms or preserve non-core columns
+        const autoMatchedAttrs = nonCoreCandidates.filter((h) => {
+          const norm = h.toLowerCase().replace(/[-_\s]/g, '');
+          return ATTRIBUTE_CANDIDATES.some((cand) =>
+            norm.includes(cand.replace(/[-_\s]/g, ''))
+          );
+        });
+
+        const initialSelected = autoMatchedAttrs.length > 0 ? autoMatchedAttrs : nonCoreCandidates;
+
+        setCaseCol(resolvedCase);
+        setActivityCol(resolvedAct);
+        setTimeCol(resolvedTime);
+        setResourceCols(matchedResList);
+        setAdditionalCols(initialSelected);
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
         setErrorMessage(`CSV Parsing error: ${msg}`);
@@ -197,6 +265,15 @@ export const UploadModal: React.FC<UploadModalProps> = ({
     },
     []
   );
+
+  // Pre-load file if provided via initialFile (e.g. dropped onto OnboardingHub)
+  const [prevInitialFile, setPrevInitialFile] = useState(initialFile);
+  if (isOpen && initialFile && initialFile !== prevInitialFile) {
+    setPrevInitialFile(initialFile);
+    handleProcessFileContent(initialFile.content, initialFile.name, initialFile.size);
+  } else if (!isOpen && prevInitialFile) {
+    setPrevInitialFile(null);
+  }
 
   const handleFileInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -269,6 +346,30 @@ export const UploadModal: React.FC<UploadModalProps> = ({
     Boolean(caseCol && timeCol && caseCol === timeCol) ||
     Boolean(activityCol && timeCol && activityCol === timeCol);
 
+  // Sanitize additional columns against current headers and core assignments
+  const sanitizedAdditionalCols = useMemo(() => {
+    return additionalCols.filter(
+      (c) =>
+        headers.includes(c) &&
+        c !== caseCol &&
+        c !== activityCol &&
+        c !== timeCol &&
+        !resourceCols.includes(c)
+    );
+  }, [additionalCols, headers, caseCol, activityCol, timeCol, resourceCols]);
+
+  // Available unmapped candidates for the attribute dropdown
+  const availableAttributeCandidates = useMemo(() => {
+    return headers.filter(
+      (h) =>
+        h !== caseCol &&
+        h !== activityCol &&
+        h !== timeCol &&
+        !resourceCols.includes(h) &&
+        !sanitizedAdditionalCols.includes(h)
+    );
+  }, [headers, caseCol, activityCol, timeCol, resourceCols, sanitizedAdditionalCols]);
+
   const isValid = hasFile && hasMandatoryCols && !hasDuplicates;
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -284,6 +385,9 @@ export const UploadModal: React.FC<UploadModalProps> = ({
         caseCol,
         activityCol,
         timeCol,
+        resourceCol: resourceCols.length > 0 ? resourceCols : undefined,
+        additionalCols: sanitizedAdditionalCols.length > 0 ? sanitizedAdditionalCols : undefined,
+        ...(sanitizedAdditionalCols.length > 0 ? { additionalColumns: sanitizedAdditionalCols } : {}),
         activityPct: 1.0,
         pathPct: 1.0,
         selectedVariant: null,
@@ -306,7 +410,7 @@ export const UploadModal: React.FC<UploadModalProps> = ({
   const caseIdx = headers.indexOf(caseCol);
   const actIdx = headers.indexOf(activityCol);
   const timeIdx = headers.indexOf(timeCol);
-  const resIdx = resourceCol ? headers.indexOf(resourceCol) : -1;
+  const resIndices = resourceCols.map((rc) => headers.indexOf(rc)).filter((idx) => idx !== -1);
 
   return (
     <div
@@ -518,25 +622,144 @@ export const UploadModal: React.FC<UploadModalProps> = ({
                   </select>
                 </div>
 
-                {/* Resource Column (Optional) */}
+                {/* Resource Columns (Optional, Multi-Select) */}
                 <div className="bg-slate-800/40 border border-slate-700/60 rounded-xl p-3">
                   <label className="block text-xs font-medium text-slate-200 mb-1.5 flex items-center justify-between">
-                    <span>Resource</span>
-                    <span className="text-[10px] text-slate-400">Optional (User/System)</span>
+                    <span>Resource Columns</span>
+                    <span className="text-[10px] text-slate-400">Optional (User, Role, Station)</span>
                   </label>
                   <select
-                    value={resourceCol}
-                    onChange={(e) => setResourceCol(e.target.value)}
+                    value=""
+                    onChange={(e) => {
+                      if (e.target.value && !resourceCols.includes(e.target.value)) {
+                        setResourceCols([...resourceCols, e.target.value]);
+                      }
+                    }}
                     className="w-full bg-slate-900 border border-slate-700 text-slate-200 text-xs rounded-lg px-3 py-1.5 focus:outline-none focus:border-emerald-500"
                   >
-                    <option value="">-- None / Skip --</option>
-                    {headers.map((h) => (
+                    <option value="">+ Add Resource Column...</option>
+                    {headers
+                      .filter((h) => h !== caseCol && h !== activityCol && h !== timeCol && !resourceCols.includes(h))
+                      .map((h) => (
+                        <option key={h} value={h}>
+                          {h}
+                        </option>
+                      ))}
+                  </select>
+                  {resourceCols.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5 mt-2">
+                      {resourceCols.map((col) => (
+                        <span
+                          key={col}
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] bg-cyan-950/80 text-cyan-300 border border-cyan-500/40"
+                        >
+                          <span>{col}</span>
+                          <button
+                            type="button"
+                            onClick={() => setResourceCols(resourceCols.filter((c) => c !== col))}
+                            className="text-cyan-400 hover:text-cyan-100 cursor-pointer ml-0.5"
+                            title={`Remove ${col}`}
+                          >
+                            <X className="w-3 h-3" />
+                          </button>
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* Additional Attributes (Multi-Select) */}
+              <div className="bg-slate-800/40 border border-slate-700/60 rounded-xl p-3.5 space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <label className="block text-xs font-medium text-slate-200 flex items-center gap-1.5">
+                    <span>Additional Attributes</span>
+                    <span className="text-[10px] text-slate-400 font-normal">
+                      Multi-select custom business dimensions (e.g. Loan Amount, Department, Role)
+                    </span>
+                  </label>
+                  {availableAttributeCandidates.length > 0 && (
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const combined = Array.from(new Set([...additionalCols, ...availableAttributeCandidates]));
+                          setAdditionalCols(combined);
+                        }}
+                        className="text-[10px] text-cyan-400 hover:text-cyan-300 font-medium cursor-pointer"
+                      >
+                        + Select All ({availableAttributeCandidates.length})
+                      </button>
+                      {sanitizedAdditionalCols.length > 0 && (
+                        <>
+                          <span className="text-slate-600 text-[10px]">&bull;</span>
+                          <button
+                            type="button"
+                            onClick={() => setAdditionalCols([])}
+                            className="text-[10px] text-rose-400 hover:text-rose-300 font-medium cursor-pointer"
+                          >
+                            Clear All
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <select
+                    value=""
+                    onChange={(e) => {
+                      if (e.target.value && !additionalCols.includes(e.target.value)) {
+                        setAdditionalCols([...additionalCols, e.target.value]);
+                      }
+                    }}
+                    disabled={availableAttributeCandidates.length === 0}
+                    className="flex-1 bg-slate-900 border border-slate-700 text-slate-200 text-xs rounded-lg px-3 py-1.5 focus:outline-none focus:border-cyan-500 disabled:opacity-50"
+                  >
+                    <option value="">
+                      {availableAttributeCandidates.length > 0
+                        ? '+ Add Attribute Column...'
+                        : 'No additional candidate columns available'}
+                    </option>
+                    {availableAttributeCandidates.map((h) => (
                       <option key={h} value={h}>
                         {h}
                       </option>
                     ))}
                   </select>
+                  {sanitizedAdditionalCols.length > 0 && (
+                    <span className="text-xs text-cyan-400 font-mono font-medium px-2 py-1 bg-cyan-950/60 rounded-lg border border-cyan-800/40 shrink-0">
+                      {sanitizedAdditionalCols.length} selected
+                    </span>
+                  )}
                 </div>
+
+                {sanitizedAdditionalCols.length > 0 ? (
+                  <div className="flex flex-wrap gap-1.5 pt-1">
+                    {sanitizedAdditionalCols.map((col) => (
+                      <span
+                        key={col}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs bg-cyan-950/80 text-cyan-300 border border-cyan-500/40 shadow-xs"
+                      >
+                        <span className="font-mono text-[11px]">{col}</span>
+                        <button
+                          type="button"
+                          onClick={() => setAdditionalCols(additionalCols.filter((c) => c !== col))}
+                          className="text-cyan-400 hover:text-cyan-100 cursor-pointer ml-1"
+                          title={`Remove ${col}`}
+                          aria-label={`Remove attribute ${col}`}
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                      </span>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-[11px] text-slate-500 italic">
+                    No custom attributes selected. Any unmapped non-core columns will be excluded unless added here.
+                  </p>
+                )}
               </div>
 
               {/* Validation helper warnings */}
@@ -568,13 +791,18 @@ export const UploadModal: React.FC<UploadModalProps> = ({
                         <th className="px-3 py-2 font-medium">Case ID</th>
                         <th className="px-3 py-2 font-medium">Activity</th>
                         <th className="px-3 py-2 font-medium">Timestamp</th>
-                        <th className="px-3 py-2 font-medium">Resource</th>
+                        <th className="px-3 py-2 font-medium">Resource(s)</th>
+                        {sanitizedAdditionalCols.map((col) => (
+                          <th key={col} className="px-3 py-2 font-medium text-cyan-400 whitespace-nowrap">
+                            {col}
+                          </th>
+                        ))}
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-800/60">
                       {previewRows.length === 0 ? (
                         <tr>
-                          <td colSpan={4} className="px-3 py-4 text-center text-slate-500">
+                          <td colSpan={4 + sanitizedAdditionalCols.length} className="px-3 py-4 text-center text-slate-500">
                             No preview rows available
                           </td>
                         </tr>
@@ -591,8 +819,21 @@ export const UploadModal: React.FC<UploadModalProps> = ({
                               {timeIdx !== -1 && row[timeIdx] ? row[timeIdx] : '—'}
                             </td>
                             <td className="px-3 py-1.5 text-slate-400 whitespace-nowrap">
-                              {resIdx !== -1 && row[resIdx] ? row[resIdx] : '—'}
+                              {resIndices.length > 0
+                                ? resIndices
+                                    .map((idx) => row[idx])
+                                    .filter(Boolean)
+                                    .join(', ') || '—'
+                                : '—'}
                             </td>
+                            {sanitizedAdditionalCols.map((col) => {
+                              const idx = headers.indexOf(col);
+                              return (
+                                <td key={col} className="px-3 py-1.5 text-slate-300 whitespace-nowrap">
+                                  {idx !== -1 && row[idx] !== undefined && row[idx] !== '' ? row[idx] : '—'}
+                                </td>
+                              );
+                            })}
                           </tr>
                         ))
                       )}
