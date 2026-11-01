@@ -20,7 +20,7 @@ import './tier1/test_f16_project_persistence.js';
 import './tier1/test_f17_m3_canvas_refinements.js';
 import './tier1/test_f18_inspector_and_studio_hub.js';
 import './tier1/test_f19_token_simulation_engine.js';
-import './tier1/test_f20_two_ui_versions.js';
+import './tier1/test_f20_simulation_canvas_lock.js';
 import './tier1/test_f21_dominant_backbone.js';
 import './tier1/test_f22_simulation_svg_centering.js';
 import './tier1/test_f23_dynamic_attributes_and_distributions.js';

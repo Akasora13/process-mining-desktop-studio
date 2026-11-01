@@ -130,7 +130,7 @@ export function getActiveTokensAtTime(
  */
 export function formatSimulationTimestamp(unixSeconds: number): string {
   if (!Number.isFinite(unixSeconds) || unixSeconds <= 0) {
-    return '—';
+    return '-';
   }
   const date = new Date(unixSeconds * 1000);
   const pad = (n: number) => n.toString().padStart(2, '0');

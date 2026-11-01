@@ -19,24 +19,7 @@ import type {
   PmsProjectFile,
   EventRecord,
   FilterCriteria,
-  UiVersion,
 } from './types/processMining';
-
-const UI_VERSION_STORAGE_KEY = 'pms_ui_version';
-
-function getStoredUiVersion(): UiVersion {
-  try {
-    if (typeof window !== 'undefined' && window.localStorage) {
-      const stored = window.localStorage.getItem(UI_VERSION_STORAGE_KEY);
-      if (stored === 'baseline' || stored === 'celonis') {
-        return stored;
-      }
-    }
-  } catch {
-    // Fallback if localStorage access is denied or unavailable
-  }
-  return 'celonis';
-}
 import {
   parseAndComputeDfg,
   parseCsvToEvents,
@@ -135,20 +118,6 @@ function ProcessMiningStudio() {
   const [metricMode, setMetricMode] = useState<MetricMode>('time');
   const [durationMetric, setDurationMetric] = useState<DurationMetric>('median');
 
-  // Milestone 4 Dual-UI Version Mode ('celonis' | 'baseline')
-  const [uiVersion, setUiVersion] = useState<UiVersion>(getStoredUiVersion);
-
-  const handleUiVersionChange = useCallback((newVersion: UiVersion) => {
-    setUiVersion(newVersion);
-    try {
-      if (typeof window !== 'undefined' && window.localStorage) {
-        window.localStorage.setItem(UI_VERSION_STORAGE_KEY, newVersion);
-      }
-    } catch {
-      // Storage error ignored
-    }
-  }, []);
-
   // UI Navigation, Drawers, Modals and Canvas lock state
   const [isHubOpen, setIsHubOpen] = useState<boolean>(true); // Fullscreen onboarding on startup
   const [isSidebarOpen, setIsSidebarOpen] = useState<boolean>(true);
@@ -173,6 +142,9 @@ function ProcessMiningStudio() {
   const [isLooping, setIsLooping] = useState<boolean>(false);
   const [simulationSpeed, setSimulationSpeed] = useState<0.5 | 1 | 2 | 5 | 10>(1);
   const [simulationTime, setSimulationTime] = useState<number>(0);
+
+  // Effective canvas lock: locked if manually locked OR when simulation is open
+  const isEffectiveCanvasLocked = isCanvasLocked || isSimulationOpen;
 
   // React Flow graph states
   const [nodes, setNodes, onNodesChange] = useNodesState<Node<ActivityNodeData>>([]);
@@ -618,10 +590,6 @@ function ProcessMiningStudio() {
         projectFile: project,
       });
 
-      if (project.uiState.uiVersion) {
-        handleUiVersionChange(project.uiState.uiVersion);
-      }
-
       setModel(loadedModel);
       setIsHubOpen(false);
       isInitialMount.current = false;
@@ -630,7 +598,7 @@ function ProcessMiningStudio() {
     } finally {
       setLoading(false);
     }
-  }, [handleUiVersionChange]);
+  }, []);
 
   // Save Project Handler
   const handleSaveProject = useCallback(
@@ -654,7 +622,6 @@ function ProcessMiningStudio() {
           metricMode,
           durationMetric,
           selectedVariantId,
-          uiVersion,
         },
       });
 
@@ -670,7 +637,6 @@ function ProcessMiningStudio() {
       metricMode,
       durationMetric,
       selectedVariantId,
-      uiVersion,
     ]
   );
 
@@ -844,14 +810,7 @@ function ProcessMiningStudio() {
   }, [selectedElement, model]);
 
   return (
-    <div
-      data-ui-version={uiVersion}
-      className={`flex flex-col h-screen w-screen overflow-hidden text-slate-100 select-none transition-colors duration-150 ${
-        uiVersion === 'celonis'
-          ? 'bg-[#0B132B] font-sans'
-          : 'bg-slate-950 font-sans'
-      }`}
-    >
+    <div className="flex flex-col h-screen w-screen overflow-hidden text-slate-100 select-none bg-slate-950 font-sans transition-colors duration-150">
       {/* Onboarding Hub (Fullscreen by default on startup or when switching datasets) */}
       {isHubOpen && (
         <OnboardingHub
@@ -869,8 +828,6 @@ function ProcessMiningStudio() {
 
       {/* Top Navigation & KPI Summary Header */}
       <HeaderBar
-        uiVersion={uiVersion}
-        onUiVersionChange={handleUiVersionChange}
         summary={model?.summary ?? null}
         projectName={projectName}
         onImportClick={() => setIsUploadOpen(true)}
@@ -928,7 +885,8 @@ function ProcessMiningStudio() {
               pathPct={pathPct}
               metricMode={metricMode}
               durationMetric={durationMetric}
-              isLocked={isCanvasLocked}
+              isLocked={isEffectiveCanvasLocked}
+              isSimulationLocked={isSimulationOpen}
               onActivityPctChange={handleActivityPctChange}
               onPathPctChange={handlePathPctChange}
               onMetricModeChange={setMetricMode}
@@ -945,23 +903,11 @@ function ProcessMiningStudio() {
             <div
               role="status"
               aria-live="polite"
-              className={`absolute inset-0 backdrop-blur-xs z-30 flex items-center justify-center select-none ${
-                uiVersion === 'celonis' ? 'bg-[#070D1E]/70' : 'bg-slate-950/60'
-              }`}
+              className="absolute inset-0 backdrop-blur-xs z-30 flex items-center justify-center select-none bg-slate-950/60"
             >
-              <div
-                className={`flex items-center gap-2.5 px-4 py-2.5 rounded-xl border shadow-2xl ${
-                  uiVersion === 'celonis'
-                    ? 'bg-[#0B132B]/95 border-blue-500/40 text-slate-100'
-                    : 'bg-slate-900/90 border-slate-700/80 text-slate-200'
-                }`}
-              >
-                <Loader2
-                  className={`w-5 h-5 animate-spin ${
-                    uiVersion === 'celonis' ? 'text-blue-500' : 'text-emerald-400'
-                  }`}
-                />
-                <span className={`text-xs font-medium ${uiVersion === 'celonis' ? 'font-mono' : ''}`}>
+              <div className="flex items-center gap-2.5 px-4 py-2.5 rounded-xl border shadow-2xl bg-slate-900/90 border-slate-700/80 text-slate-200">
+                <Loader2 className="w-5 h-5 animate-spin text-emerald-400" />
+                <span className="text-xs font-medium">
                   Calculating Process Graph Layout...
                 </span>
               </div>
@@ -994,13 +940,7 @@ function ProcessMiningStudio() {
           {/* Empty State Banner */}
           {model && model.nodes.length === 0 && !loading && (
             <div className="absolute inset-0 flex flex-col items-center justify-center text-center p-6 text-slate-400 pointer-events-none select-none z-10">
-              <div
-                className={`p-4 rounded-2xl border shadow-xl max-w-sm ${
-                  uiVersion === 'celonis'
-                    ? 'bg-[#0B132B]/95 border-blue-900/60'
-                    : 'bg-slate-900/90 border-slate-800'
-                }`}
-              >
+              <div className="p-4 rounded-2xl border shadow-xl max-w-sm bg-slate-900/90 border-slate-800">
                 <p className="text-sm font-medium text-slate-200">No Visible Activities</p>
                 <p className="text-xs text-slate-400 mt-1">
                   No activities match the current filter thresholds. Increase activity threshold or reset sample dataset.
@@ -1037,18 +977,18 @@ function ProcessMiningStudio() {
             fitViewOptions={{ padding: 0.2 }}
             minZoom={0.1}
             maxZoom={2.5}
-            panOnDrag={!isCanvasLocked}
-            zoomOnScroll={!isCanvasLocked}
-            zoomOnPinch={!isCanvasLocked}
+            panOnDrag={!isEffectiveCanvasLocked}
+            zoomOnScroll={!isEffectiveCanvasLocked}
+            zoomOnPinch={!isEffectiveCanvasLocked}
             panOnScroll={false}
-            nodesDraggable={!isCanvasLocked}
+            nodesDraggable={!isEffectiveCanvasLocked}
             elementsSelectable={true}
           >
             <Background
               variant={BackgroundVariant.Dots}
               gap={16}
               size={1}
-              color={uiVersion === 'celonis' ? '#1E293B' : '#334155'}
+              color="#334155"
             />
             {/* Note: React Flow attribution is strictly preserved per AGENTS.md invariant */}
             {/* Token Simulation Animation Overlay */}

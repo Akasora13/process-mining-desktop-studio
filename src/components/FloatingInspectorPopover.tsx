@@ -139,7 +139,7 @@ export const FloatingInspectorPopover: React.FC<FloatingInspectorPopoverProps> =
             <div>
               <div className="text-[10px] text-slate-400 uppercase tracking-wider">Case Coverage</div>
               <div className="font-semibold text-slate-100 font-mono text-xs mt-0.5">
-                {edgeDetails ? `${edgeDetails.caseCount} (${edgeDetails.casePct.toFixed(1)}%)` : '—'}
+                {edgeDetails ? `${edgeDetails.caseCount} (${edgeDetails.casePct.toFixed(1)}%)` : '-'}
               </div>
             </div>
           </div>

@@ -290,7 +290,7 @@ export const OnboardingHub: React.FC<OnboardingHubProps> = ({
               <div className="bg-slate-950/40 border border-slate-800 rounded-xl p-3 text-[11px] text-slate-400 space-y-1.5">
                 <div className="font-semibold text-slate-300">Self-Contained Architecture:</div>
                 <div className="text-[10px] text-slate-400 leading-normal">
-                  No missing files — includes embedded ground truth dataset, metrics configuration, and schema validation.
+                  No missing files - includes embedded ground truth dataset, metrics configuration, and schema validation.
                 </div>
               </div>
             </div>

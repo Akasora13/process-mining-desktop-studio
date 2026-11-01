@@ -506,12 +506,12 @@ export const RawDataViewerModal: React.FC<RawDataViewerModalProps> = ({
                           {ev.resource}
                         </span>
                       ) : (
-                        <span className="text-slate-600">—</span>
+                        <span className="text-slate-600">-</span>
                       )}
                     </td>
                     {customAttributeKeys.map((key) => (
                       <td key={key} className="px-4 py-2 text-slate-300 text-[11px] font-mono">
-                        {ev.attributes?.[key] !== undefined ? String(ev.attributes[key]) : '—'}
+                        {ev.attributes?.[key] !== undefined ? String(ev.attributes[key]) : '-'}
                       </td>
                     ))}
                   </tr>

@@ -33,7 +33,7 @@ export interface SerializeProjectParams {
     metricMode?: MetricMode;
     durationMetric?: DurationMetric;
     selectedVariantId?: number | null;
-    uiVersion?: 'baseline' | 'celonis';
+    uiVersion?: string;
   };
 }
 
@@ -132,7 +132,11 @@ export function validatePmsProject(data: unknown): PmsProjectFile {
     selectedVariantId:
       typeof uiState.selectedVariantId === 'number' ? uiState.selectedVariantId : null,
     uiVersion:
-      uiState.uiVersion === 'celonis' ? ('celonis' as const) : uiState.uiVersion === 'baseline' ? ('baseline' as const) : undefined,
+      uiState.uiVersion === 'celonis'
+        ? 'celonis'
+        : uiState.uiVersion === 'baseline'
+        ? 'baseline'
+        : undefined,
   };
 
   const project: PmsProjectFile = {

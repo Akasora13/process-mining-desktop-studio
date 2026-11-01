@@ -139,20 +139,24 @@ test(SUITE, 'T1.17.6 - Canvas Lock State, Viewport Controls & Attribution Invari
     'App.tsx must define isCanvasLocked state'
   );
   assert(
-    appContent.includes('panOnDrag={!isCanvasLocked}'),
-    'App.tsx must bind panOnDrag to !isCanvasLocked'
+    appContent.includes('panOnDrag={!isCanvasLocked}') ||
+      appContent.includes('panOnDrag={!isEffectiveCanvasLocked}'),
+    'App.tsx must bind panOnDrag to canvas lock state'
   );
   assert(
-    appContent.includes('zoomOnScroll={!isCanvasLocked}'),
-    'App.tsx must bind zoomOnScroll to !isCanvasLocked'
+    appContent.includes('zoomOnScroll={!isCanvasLocked}') ||
+      appContent.includes('zoomOnScroll={!isEffectiveCanvasLocked}'),
+    'App.tsx must bind zoomOnScroll to canvas lock state'
   );
   assert(
-    appContent.includes('zoomOnPinch={!isCanvasLocked}'),
-    'App.tsx must bind zoomOnPinch to !isCanvasLocked'
+    appContent.includes('zoomOnPinch={!isCanvasLocked}') ||
+      appContent.includes('zoomOnPinch={!isEffectiveCanvasLocked}'),
+    'App.tsx must bind zoomOnPinch to canvas lock state'
   );
   assert(
-    appContent.includes('nodesDraggable={!isCanvasLocked}'),
-    'App.tsx must bind nodesDraggable to !isCanvasLocked'
+    appContent.includes('nodesDraggable={!isCanvasLocked}') ||
+      appContent.includes('nodesDraggable={!isEffectiveCanvasLocked}'),
+    'App.tsx must bind nodesDraggable to canvas lock state'
   );
   assert(
     appContent.includes('onEdgeClick={handleEdgeClick}'),

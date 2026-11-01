@@ -189,7 +189,7 @@ export interface PmsProjectFile {
     metricMode: 'frequency' | 'time' | 'performance';
     durationMetric: 'median' | 'mean';
     selectedVariantId: number | null;
-    uiVersion?: 'baseline' | 'celonis';
+    uiVersion?: string;
   };
 }
 
@@ -220,7 +220,6 @@ export interface ProcessModelResult {
 
 export type MetricMode = 'frequency' | 'performance' | 'time';
 export type DurationMetric = 'median' | 'mean';
-export type UiVersion = 'celonis' | 'baseline';
 
 export interface EventRecord {
   case_id: string;

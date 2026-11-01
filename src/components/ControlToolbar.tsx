@@ -22,6 +22,7 @@ export interface ControlToolbarProps {
   metricMode: MetricMode;
   durationMetric: DurationMetric;
   isLocked?: boolean;
+  isSimulationLocked?: boolean;
   onActivityPctChange: (val: number) => void;
   onPathPctChange: (val: number) => void;
   onMetricModeChange: (mode: MetricMode) => void;
@@ -38,6 +39,7 @@ export const ControlToolbar: React.FC<ControlToolbarProps> = ({
   metricMode,
   durationMetric,
   isLocked = false,
+  isSimulationLocked = false,
   onActivityPctChange,
   onPathPctChange,
   onMetricModeChange,
@@ -216,7 +218,7 @@ export const ControlToolbar: React.FC<ControlToolbarProps> = ({
               ? 'bg-slate-700/80 border-slate-600 text-white shadow-sm'
               : 'bg-slate-800/80 hover:bg-slate-700 border-slate-700/60 text-slate-300 hover:text-white'
           }`}
-          title="Canvas Viewport & Interaction Controls"
+          title={isSimulationLocked ? 'Canvas is locked while simulation is active' : 'Canvas Viewport & Interaction Controls'}
           aria-haspopup="true"
           aria-expanded={isDropdownOpen}
           aria-label="Viewport Controls"
@@ -302,12 +304,20 @@ export const ControlToolbar: React.FC<ControlToolbarProps> = ({
             <button
               type="button"
               role="menuitem"
+              disabled={isSimulationLocked}
               onClick={() => {
-                onToggleLock?.();
-                setIsDropdownOpen(false);
+                if (!isSimulationLocked) {
+                  onToggleLock?.();
+                  setIsDropdownOpen(false);
+                }
               }}
-              className="w-full px-2.5 py-1.5 rounded-lg text-left flex items-center justify-between text-slate-300 hover:text-white hover:bg-slate-800/80 transition-colors cursor-pointer group"
+              className={`w-full px-2.5 py-1.5 rounded-lg text-left flex items-center justify-between transition-colors ${
+                isSimulationLocked
+                  ? 'opacity-60 cursor-not-allowed text-slate-400'
+                  : 'text-slate-300 hover:text-white hover:bg-slate-800/80 cursor-pointer group'
+              }`}
               aria-label={isLocked ? 'Unlock Canvas' : 'Lock Canvas'}
+              title={isSimulationLocked ? 'Canvas is locked while simulation is active' : undefined}
             >
               <div className="flex items-center gap-2">
                 {isLocked ? (
@@ -319,12 +329,14 @@ export const ControlToolbar: React.FC<ControlToolbarProps> = ({
               </div>
               <span
                 className={`text-[10px] font-mono px-1 py-0.5 rounded ${
-                  isLocked
+                  isSimulationLocked
+                    ? 'bg-amber-500/15 text-amber-400 border border-amber-500/30'
+                    : isLocked
                     ? 'bg-amber-500/10 text-amber-400 border border-amber-500/20'
                     : 'text-slate-500'
                 }`}
               >
-                {isLocked ? 'Locked' : 'Unlocked'}
+                {isSimulationLocked ? 'Sim Lock' : isLocked ? 'Locked' : 'Unlocked'}
               </span>
             </button>
           </div>
