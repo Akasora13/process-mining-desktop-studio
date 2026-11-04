@@ -21,6 +21,7 @@ export interface UploadModalProps {
     size: number;
     content: string;
   } | null;
+  theme?: 'dark' | 'light';
 }
 
 // Delimiter options
@@ -152,7 +153,9 @@ export const UploadModal: React.FC<UploadModalProps> = ({
   onClose,
   onSubmit,
   initialFile,
+  theme = 'light',
 }) => {
+  const isDark = theme === 'dark';
   const [isDragging, setIsDragging] = useState(false);
   const [fileName, setFileName] = useState<string>('');
   const [fileSize, setFileSize] = useState<number>(0);
@@ -420,17 +423,25 @@ export const UploadModal: React.FC<UploadModalProps> = ({
       className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm select-none"
     >
       <div
-        className="bg-slate-900 border border-slate-700/80 rounded-2xl shadow-2xl max-w-2xl w-full max-h-[92vh] flex flex-col overflow-hidden text-slate-100"
+        className={`rounded-2xl shadow-2xl max-w-2xl w-full max-h-[92vh] flex flex-col overflow-hidden border ${
+          isDark
+            ? 'bg-slate-900 border-slate-700/80 text-slate-100'
+            : 'bg-white border-slate-200 text-slate-800'
+        }`}
         onClick={(e) => e.stopPropagation()}
       >
         {/* Modal Header */}
-        <div className="h-16 px-6 border-b border-slate-800 flex items-center justify-between shrink-0 bg-slate-900/90">
+        <div
+          className={`h-16 px-6 border-b flex items-center justify-between shrink-0 ${
+            isDark ? 'bg-slate-900/90 border-slate-800' : 'bg-slate-50 border-slate-200'
+          }`}
+        >
           <div className="flex items-center gap-2.5">
-            <div className="p-2 rounded-lg bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+            <div className="p-2 rounded-lg bg-blue-500/10 text-blue-400 border border-blue-500/20">
               <UploadCloud className="w-5 h-5" />
             </div>
             <div>
-              <h2 id="upload-modal-title" className="text-sm font-semibold text-slate-100">
+              <h2 id="upload-modal-title" className={`text-sm font-semibold ${isDark ? 'text-slate-100' : 'text-slate-900'}`}>
                 Import Event Log CSV
               </h2>
               <p className="text-xs text-slate-400">
@@ -443,7 +454,11 @@ export const UploadModal: React.FC<UploadModalProps> = ({
             type="button"
             onClick={onClose}
             disabled={isSubmitting}
-            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-200 hover:bg-slate-800 transition-colors cursor-pointer disabled:opacity-50"
+            className={`p-1.5 rounded-lg transition-colors cursor-pointer disabled:opacity-50 ${
+              isDark
+                ? 'text-slate-400 hover:text-slate-200 hover:bg-slate-800'
+                : 'text-slate-500 hover:text-slate-800 hover:bg-slate-100'
+            }`}
             aria-label="Close dialog"
           >
             <X className="w-4 h-4" />
@@ -476,10 +491,14 @@ export const UploadModal: React.FC<UploadModalProps> = ({
               onClick={() => fileInputRef.current?.click()}
               className={`border-2 border-dashed rounded-xl p-6 text-center transition-all cursor-pointer ${
                 isDragging
-                  ? 'border-emerald-500 bg-emerald-500/10'
+                  ? 'border-blue-500 bg-blue-500/10'
                   : hasFile
-                  ? 'border-slate-700 bg-slate-800/30 hover:border-slate-600'
-                  : 'border-slate-700 hover:border-slate-600 bg-slate-800/20'
+                  ? isDark
+                    ? 'border-slate-700 bg-slate-800/30 hover:border-slate-600'
+                    : 'border-slate-300 bg-slate-50 hover:border-slate-400'
+                  : isDark
+                  ? 'border-slate-700 hover:border-slate-600 bg-slate-800/20'
+                  : 'border-slate-300 hover:border-slate-400 bg-slate-50'
               }`}
             >
               <input
@@ -492,13 +511,13 @@ export const UploadModal: React.FC<UploadModalProps> = ({
 
               {hasFile ? (
                 <div className="flex items-center justify-center gap-3">
-                  <div className="p-2.5 rounded-lg bg-emerald-500/20 text-emerald-400">
+                  <div className="p-2.5 rounded-lg bg-blue-500/20 text-blue-400">
                     <FileSpreadsheet className="w-6 h-6" />
                   </div>
                   <div className="text-left">
-                    <div className="text-sm font-semibold text-slate-100 flex items-center gap-2">
+                    <div className={`text-sm font-semibold flex items-center gap-2 ${isDark ? 'text-slate-100' : 'text-slate-900'}`}>
                       {fileName}
-                      <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+                      <CheckCircle2 className="w-4 h-4 text-blue-400" />
                     </div>
                     <div className="text-xs text-slate-400">
                       {formatBytes(fileSize)} &bull; {totalRowCount.toLocaleString()} event rows detected
@@ -510,15 +529,19 @@ export const UploadModal: React.FC<UploadModalProps> = ({
                       e.stopPropagation();
                       fileInputRef.current?.click();
                     }}
-                    className="ml-auto px-3 py-1 text-xs rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 transition-colors"
+                    className={`ml-auto px-3 py-1 text-xs rounded-lg border transition-colors ${
+                      isDark
+                        ? 'bg-slate-800 hover:bg-slate-700 text-slate-300 border-slate-700'
+                        : 'bg-white hover:bg-slate-100 text-slate-700 border-slate-300 shadow-xs'
+                    }`}
                   >
                     Change File
                   </button>
                 </div>
               ) : (
                 <div className="flex flex-col items-center justify-center py-2">
-                  <UploadCloud className="w-10 h-10 text-slate-500 mb-2" />
-                  <p className="text-sm font-medium text-slate-200">
+                  <UploadCloud className="w-10 h-10 text-slate-400 mb-2" />
+                  <p className={`text-sm font-medium ${isDark ? 'text-slate-200' : 'text-slate-700'}`}>
                     Click to browse or drag &amp; drop event log file
                   </p>
                   <p className="text-xs text-slate-500 mt-1">
@@ -531,7 +554,7 @@ export const UploadModal: React.FC<UploadModalProps> = ({
 
           {/* Delimiter & Column Mapping Wizard */}
           {hasFile && (
-            <div className="space-y-4 pt-2 border-t border-slate-800">
+            <div className={`space-y-4 pt-2 border-t ${isDark ? 'border-slate-800' : 'border-slate-200'}`}>
               <div className="flex items-center justify-between">
                 <span className="text-xs font-semibold uppercase tracking-wider text-slate-400">
                   Delimiter &amp; Schema Mapping
@@ -543,7 +566,9 @@ export const UploadModal: React.FC<UploadModalProps> = ({
                   <select
                     value={delimiter}
                     onChange={(e) => setDelimiter(e.target.value)}
-                    className="bg-slate-800 border border-slate-700 text-slate-200 text-xs rounded-lg px-2.5 py-1 focus:outline-none focus:border-emerald-500"
+                    className={`border text-xs rounded-lg px-2.5 py-1 focus:outline-none focus:border-blue-500 ${
+                      isDark ? 'bg-slate-800 border-slate-700 text-slate-200' : 'bg-white border-slate-300 text-slate-800'
+                    }`}
                   >
                     {DELIMITERS.map((d) => (
                       <option key={d.value} value={d.value}>
@@ -557,8 +582,8 @@ export const UploadModal: React.FC<UploadModalProps> = ({
               {/* Column Mapping Grid */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                 {/* Case ID Column */}
-                <div className="bg-slate-800/40 border border-slate-700/60 rounded-xl p-3">
-                  <label className="block text-xs font-medium text-slate-200 mb-1.5 flex items-center justify-between">
+                <div className={`border rounded-xl p-3 ${isDark ? 'bg-slate-800/40 border-slate-700/60' : 'bg-slate-50 border-slate-200'}`}>
+                  <label className={`block text-xs font-medium mb-1.5 flex items-center justify-between ${isDark ? 'text-slate-200' : 'text-slate-800'}`}>
                     <span>
                       Case ID <span className="text-rose-400">*</span>
                     </span>
@@ -567,7 +592,9 @@ export const UploadModal: React.FC<UploadModalProps> = ({
                   <select
                     value={caseCol}
                     onChange={(e) => setCaseCol(e.target.value)}
-                    className="w-full bg-slate-900 border border-slate-700 text-slate-200 text-xs rounded-lg px-3 py-1.5 focus:outline-none focus:border-emerald-500"
+                    className={`w-full border text-xs rounded-lg px-3 py-1.5 focus:outline-none focus:border-blue-500 ${
+                      isDark ? 'bg-slate-900 border-slate-700 text-slate-200' : 'bg-white border-slate-300 text-slate-800'
+                    }`}
                   >
                     <option value="">-- Select Case Column --</option>
                     {headers.map((h) => (
@@ -579,8 +606,8 @@ export const UploadModal: React.FC<UploadModalProps> = ({
                 </div>
 
                 {/* Activity Column */}
-                <div className="bg-slate-800/40 border border-slate-700/60 rounded-xl p-3">
-                  <label className="block text-xs font-medium text-slate-200 mb-1.5 flex items-center justify-between">
+                <div className={`border rounded-xl p-3 ${isDark ? 'bg-slate-800/40 border-slate-700/60' : 'bg-slate-50 border-slate-200'}`}>
+                  <label className={`block text-xs font-medium mb-1.5 flex items-center justify-between ${isDark ? 'text-slate-200' : 'text-slate-800'}`}>
                     <span>
                       Activity <span className="text-rose-400">*</span>
                     </span>
@@ -589,7 +616,9 @@ export const UploadModal: React.FC<UploadModalProps> = ({
                   <select
                     value={activityCol}
                     onChange={(e) => setActivityCol(e.target.value)}
-                    className="w-full bg-slate-900 border border-slate-700 text-slate-200 text-xs rounded-lg px-3 py-1.5 focus:outline-none focus:border-emerald-500"
+                    className={`w-full border text-xs rounded-lg px-3 py-1.5 focus:outline-none focus:border-blue-500 ${
+                      isDark ? 'bg-slate-900 border-slate-700 text-slate-200' : 'bg-white border-slate-300 text-slate-800'
+                    }`}
                   >
                     <option value="">-- Select Activity Column --</option>
                     {headers.map((h) => (
@@ -601,8 +630,8 @@ export const UploadModal: React.FC<UploadModalProps> = ({
                 </div>
 
                 {/* Timestamp Column */}
-                <div className="bg-slate-800/40 border border-slate-700/60 rounded-xl p-3">
-                  <label className="block text-xs font-medium text-slate-200 mb-1.5 flex items-center justify-between">
+                <div className={`border rounded-xl p-3 ${isDark ? 'bg-slate-800/40 border-slate-700/60' : 'bg-slate-50 border-slate-200'}`}>
+                  <label className={`block text-xs font-medium mb-1.5 flex items-center justify-between ${isDark ? 'text-slate-200' : 'text-slate-800'}`}>
                     <span>
                       Timestamp <span className="text-rose-400">*</span>
                     </span>
@@ -611,7 +640,9 @@ export const UploadModal: React.FC<UploadModalProps> = ({
                   <select
                     value={timeCol}
                     onChange={(e) => setTimeCol(e.target.value)}
-                    className="w-full bg-slate-900 border border-slate-700 text-slate-200 text-xs rounded-lg px-3 py-1.5 focus:outline-none focus:border-emerald-500"
+                    className={`w-full border text-xs rounded-lg px-3 py-1.5 focus:outline-none focus:border-blue-500 ${
+                      isDark ? 'bg-slate-900 border-slate-700 text-slate-200' : 'bg-white border-slate-300 text-slate-800'
+                    }`}
                   >
                     <option value="">-- Select Timestamp Column --</option>
                     {headers.map((h) => (
@@ -623,8 +654,8 @@ export const UploadModal: React.FC<UploadModalProps> = ({
                 </div>
 
                 {/* Resource Columns (Optional, Multi-Select) */}
-                <div className="bg-slate-800/40 border border-slate-700/60 rounded-xl p-3">
-                  <label className="block text-xs font-medium text-slate-200 mb-1.5 flex items-center justify-between">
+                <div className={`border rounded-xl p-3 ${isDark ? 'bg-slate-800/40 border-slate-700/60' : 'bg-slate-50 border-slate-200'}`}>
+                  <label className={`block text-xs font-medium mb-1.5 flex items-center justify-between ${isDark ? 'text-slate-200' : 'text-slate-800'}`}>
                     <span>Resource Columns</span>
                     <span className="text-[10px] text-slate-400">Optional (User, Role, Station)</span>
                   </label>
@@ -635,7 +666,9 @@ export const UploadModal: React.FC<UploadModalProps> = ({
                         setResourceCols([...resourceCols, e.target.value]);
                       }
                     }}
-                    className="w-full bg-slate-900 border border-slate-700 text-slate-200 text-xs rounded-lg px-3 py-1.5 focus:outline-none focus:border-emerald-500"
+                    className={`w-full border text-xs rounded-lg px-3 py-1.5 focus:outline-none focus:border-blue-500 ${
+                      isDark ? 'bg-slate-900 border-slate-700 text-slate-200' : 'bg-white border-slate-300 text-slate-800'
+                    }`}
                   >
                     <option value="">+ Add Resource Column...</option>
                     {headers
@@ -651,13 +684,13 @@ export const UploadModal: React.FC<UploadModalProps> = ({
                       {resourceCols.map((col) => (
                         <span
                           key={col}
-                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] bg-cyan-950/80 text-cyan-300 border border-cyan-500/40"
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] bg-blue-950/80 text-blue-300 border border-blue-500/40"
                         >
                           <span>{col}</span>
                           <button
                             type="button"
                             onClick={() => setResourceCols(resourceCols.filter((c) => c !== col))}
-                            className="text-cyan-400 hover:text-cyan-100 cursor-pointer ml-0.5"
+                            className="text-blue-400 hover:text-blue-100 cursor-pointer ml-0.5"
                             title={`Remove ${col}`}
                           >
                             <X className="w-3 h-3" />
@@ -670,9 +703,9 @@ export const UploadModal: React.FC<UploadModalProps> = ({
               </div>
 
               {/* Additional Attributes (Multi-Select) */}
-              <div className="bg-slate-800/40 border border-slate-700/60 rounded-xl p-3.5 space-y-2.5">
+              <div className={`border rounded-xl p-3.5 space-y-2.5 ${isDark ? 'bg-slate-800/40 border-slate-700/60' : 'bg-slate-50 border-slate-200'}`}>
                 <div className="flex items-center justify-between">
-                  <label className="block text-xs font-medium text-slate-200 flex items-center gap-1.5">
+                  <label className={`block text-xs font-medium flex items-center gap-1.5 ${isDark ? 'text-slate-200' : 'text-slate-800'}`}>
                     <span>Additional Attributes</span>
                     <span className="text-[10px] text-slate-400 font-normal">
                       Multi-select custom business dimensions (e.g. Loan Amount, Department, Role)
@@ -686,13 +719,13 @@ export const UploadModal: React.FC<UploadModalProps> = ({
                           const combined = Array.from(new Set([...additionalCols, ...availableAttributeCandidates]));
                           setAdditionalCols(combined);
                         }}
-                        className="text-[10px] text-cyan-400 hover:text-cyan-300 font-medium cursor-pointer"
+                        className="text-[10px] text-sky-400 hover:text-sky-300 font-medium cursor-pointer"
                       >
                         + Select All ({availableAttributeCandidates.length})
                       </button>
                       {sanitizedAdditionalCols.length > 0 && (
                         <>
-                          <span className="text-slate-600 text-[10px]">&bull;</span>
+                          <span className="text-slate-500 text-[10px]">&bull;</span>
                           <button
                             type="button"
                             onClick={() => setAdditionalCols([])}
@@ -715,7 +748,9 @@ export const UploadModal: React.FC<UploadModalProps> = ({
                       }
                     }}
                     disabled={availableAttributeCandidates.length === 0}
-                    className="flex-1 bg-slate-900 border border-slate-700 text-slate-200 text-xs rounded-lg px-3 py-1.5 focus:outline-none focus:border-cyan-500 disabled:opacity-50"
+                    className={`flex-1 border text-xs rounded-lg px-3 py-1.5 focus:outline-none focus:border-sky-500 disabled:opacity-50 ${
+                      isDark ? 'bg-slate-900 border-slate-700 text-slate-200' : 'bg-white border-slate-300 text-slate-800'
+                    }`}
                   >
                     <option value="">
                       {availableAttributeCandidates.length > 0
@@ -729,7 +764,13 @@ export const UploadModal: React.FC<UploadModalProps> = ({
                     ))}
                   </select>
                   {sanitizedAdditionalCols.length > 0 && (
-                    <span className="text-xs text-cyan-400 font-mono font-medium px-2 py-1 bg-cyan-950/60 rounded-lg border border-cyan-800/40 shrink-0">
+                    <span
+                      className={`text-xs font-mono font-medium px-2 py-1 rounded-lg border shrink-0 ${
+                        isDark
+                          ? 'text-sky-400 bg-sky-950/60 border-sky-800/40'
+                          : 'text-sky-800 bg-sky-100 border-sky-300'
+                      }`}
+                    >
                       {sanitizedAdditionalCols.length} selected
                     </span>
                   )}
@@ -740,13 +781,17 @@ export const UploadModal: React.FC<UploadModalProps> = ({
                     {sanitizedAdditionalCols.map((col) => (
                       <span
                         key={col}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs bg-cyan-950/80 text-cyan-300 border border-cyan-500/40 shadow-xs"
+                        className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs border shadow-xs ${
+                          isDark
+                            ? 'bg-sky-950/80 text-sky-300 border-sky-500/40'
+                            : 'bg-sky-100 text-sky-800 border-sky-300'
+                        }`}
                       >
                         <span className="font-mono text-[11px]">{col}</span>
                         <button
                           type="button"
                           onClick={() => setAdditionalCols(additionalCols.filter((c) => c !== col))}
-                          className="text-cyan-400 hover:text-cyan-100 cursor-pointer ml-1"
+                          className="text-sky-400 hover:text-sky-200 cursor-pointer ml-1"
                           title={`Remove ${col}`}
                           aria-label={`Remove attribute ${col}`}
                         >
@@ -779,27 +824,35 @@ export const UploadModal: React.FC<UploadModalProps> = ({
 
               {/* Data Preview Table */}
               <div className="pt-2">
-                <div className="flex items-center gap-1.5 mb-2 text-xs font-semibold text-slate-300">
+                <div className={`flex items-center gap-1.5 mb-2 text-xs font-semibold ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>
                   <Table className="w-3.5 h-3.5 text-slate-400" />
                   <span>Schema Data Preview (Top Rows)</span>
                 </div>
 
-                <div className="border border-slate-700/80 rounded-xl overflow-x-auto bg-slate-950/60 max-h-48">
-                  <table className="w-full text-left text-xs text-slate-300 divide-y divide-slate-800">
-                    <thead className="bg-slate-800/80 text-[11px] uppercase tracking-wider text-slate-400">
+                <div
+                  className={`border rounded-xl overflow-x-auto max-h-48 ${
+                    isDark ? 'border-slate-700/80 bg-slate-950/60' : 'border-slate-200 bg-white'
+                  }`}
+                >
+                  <table className={`w-full text-left text-xs divide-y ${isDark ? 'text-slate-300 divide-slate-800' : 'text-slate-700 divide-slate-200'}`}>
+                    <thead
+                      className={`text-[11px] uppercase tracking-wider ${
+                        isDark ? 'bg-slate-800/80 text-slate-400' : 'bg-slate-100 text-slate-600'
+                      }`}
+                    >
                       <tr>
                         <th className="px-3 py-2 font-medium">Case ID</th>
                         <th className="px-3 py-2 font-medium">Activity</th>
                         <th className="px-3 py-2 font-medium">Timestamp</th>
                         <th className="px-3 py-2 font-medium">Resource(s)</th>
                         {sanitizedAdditionalCols.map((col) => (
-                          <th key={col} className="px-3 py-2 font-medium text-cyan-400 whitespace-nowrap">
+                          <th key={col} className="px-3 py-2 font-medium text-sky-400 whitespace-nowrap">
                             {col}
                           </th>
                         ))}
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-slate-800/60">
+                    <tbody className={`divide-y ${isDark ? 'divide-slate-800/60' : 'divide-slate-100'}`}>
                       {previewRows.length === 0 ? (
                         <tr>
                           <td colSpan={4 + sanitizedAdditionalCols.length} className="px-3 py-4 text-center text-slate-500">
@@ -808,14 +861,19 @@ export const UploadModal: React.FC<UploadModalProps> = ({
                         </tr>
                       ) : (
                         previewRows.map((row, rIdx) => (
-                          <tr key={rIdx} className="hover:bg-slate-800/30 font-mono text-[11px]">
-                            <td className="px-3 py-1.5 text-emerald-400 whitespace-nowrap">
+                          <tr
+                            key={rIdx}
+                            className={`font-mono text-[11px] ${
+                              isDark ? 'hover:bg-slate-800/30' : 'hover:bg-slate-50'
+                            }`}
+                          >
+                            <td className="px-3 py-1.5 text-sky-400 whitespace-nowrap">
                               {caseIdx !== -1 && row[caseIdx] ? row[caseIdx] : '-'}
                             </td>
-                            <td className="px-3 py-1.5 text-slate-200 whitespace-nowrap">
+                            <td className={`px-3 py-1.5 whitespace-nowrap ${isDark ? 'text-slate-200' : 'text-slate-800'}`}>
                               {actIdx !== -1 && row[actIdx] ? row[actIdx] : '-'}
                             </td>
-                            <td className="px-3 py-1.5 text-cyan-400 whitespace-nowrap">
+                            <td className="px-3 py-1.5 text-blue-400 whitespace-nowrap">
                               {timeIdx !== -1 && row[timeIdx] ? row[timeIdx] : '-'}
                             </td>
                             <td className="px-3 py-1.5 text-slate-400 whitespace-nowrap">
@@ -829,7 +887,7 @@ export const UploadModal: React.FC<UploadModalProps> = ({
                             {sanitizedAdditionalCols.map((col) => {
                               const idx = headers.indexOf(col);
                               return (
-                                <td key={col} className="px-3 py-1.5 text-slate-300 whitespace-nowrap">
+                                <td key={col} className={`px-3 py-1.5 whitespace-nowrap ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>
                                   {idx !== -1 && row[idx] !== undefined && row[idx] !== '' ? row[idx] : '-'}
                                 </td>
                               );
@@ -845,12 +903,16 @@ export const UploadModal: React.FC<UploadModalProps> = ({
           )}
 
           {/* Modal Footer */}
-          <div className="pt-4 border-t border-slate-800 flex items-center justify-end gap-3">
+          <div className={`pt-4 border-t flex items-center justify-end gap-3 ${isDark ? 'border-slate-800' : 'border-slate-200'}`}>
             <button
               type="button"
               onClick={onClose}
               disabled={isSubmitting}
-              className="px-4 py-2 rounded-lg text-xs font-medium text-slate-300 hover:text-white bg-slate-800 hover:bg-slate-700 transition-colors cursor-pointer disabled:opacity-50"
+              className={`px-4 py-2 rounded-lg text-xs font-medium transition-colors cursor-pointer disabled:opacity-50 ${
+                isDark
+                  ? 'text-slate-300 hover:text-white bg-slate-800 hover:bg-slate-700'
+                  : 'text-slate-700 hover:text-slate-900 bg-slate-100 hover:bg-slate-200'
+              }`}
             >
               Cancel
             </button>
@@ -858,7 +920,7 @@ export const UploadModal: React.FC<UploadModalProps> = ({
             <button
               type="submit"
               disabled={!isValid || isSubmitting}
-              className="px-5 py-2 rounded-lg text-xs font-medium text-white bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 disabled:cursor-not-allowed transition-colors flex items-center gap-2 shadow-sm shadow-emerald-950/40 cursor-pointer"
+              className="px-5 py-2 rounded-lg text-xs font-medium text-white bg-blue-600 hover:bg-blue-500 disabled:opacity-50 disabled:cursor-not-allowed transition-colors flex items-center gap-2 shadow-sm shadow-blue-950/40 cursor-pointer"
             >
               {isSubmitting ? (
                 <>

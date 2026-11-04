@@ -3,7 +3,6 @@ import {
   ReactFlow,
   ReactFlowProvider,
   Background,
-  BackgroundVariant,
   useNodesState,
   useEdgesState,
   useReactFlow,
@@ -95,6 +94,44 @@ export type ActiveDataset =
  */
 function ProcessMiningStudio() {
   const { fitView, zoomIn, zoomOut } = useReactFlow();
+
+  // Adaptive Dual Theme State ('dark' | 'light') with localStorage persistence
+  const [theme, setTheme] = useState<'dark' | 'light'>(() => {
+    try {
+      const saved = localStorage.getItem('pms-theme');
+      if (saved === 'dark' || saved === 'light') return saved;
+    } catch {
+      // fallback to default
+    }
+    return 'light';
+  });
+
+  const handleToggleTheme = useCallback(() => {
+    setTheme((prev) => {
+      const next = prev === 'dark' ? 'light' : 'dark';
+      try {
+        localStorage.setItem('pms-theme', next);
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  }, []);
+
+  useEffect(() => {
+    try {
+      if (theme === 'dark') {
+        document.documentElement.classList.add('dark');
+        document.documentElement.classList.remove('light');
+      } else {
+        document.documentElement.classList.add('light');
+        document.documentElement.classList.remove('dark');
+      }
+      localStorage.setItem('pms-theme', theme);
+    } catch {
+      // ignore
+    }
+  }, [theme]);
 
   // Core application model & data states
   const [model, setModel] = useState<ProcessModelResult | null>(null);
@@ -810,7 +847,9 @@ function ProcessMiningStudio() {
   }, [selectedElement, model]);
 
   return (
-    <div className="flex flex-col h-screen w-screen overflow-hidden text-slate-100 select-none bg-slate-950 font-sans transition-colors duration-150">
+    <div className={`flex flex-col h-screen w-screen overflow-hidden select-none font-sans transition-colors duration-150 ${
+      theme === 'dark' ? 'bg-[#0b1329] text-slate-100 dark' : 'bg-[#f8fafc] text-slate-800 light'
+    }`}>
       {/* Onboarding Hub (Fullscreen by default on startup or when switching datasets) */}
       {isHubOpen && (
         <OnboardingHub
@@ -823,6 +862,7 @@ function ProcessMiningStudio() {
           isLoading={loading}
           errorMessage={error}
           onDismissError={() => setError(null)}
+          theme={theme}
         />
       )}
 
@@ -845,6 +885,8 @@ function ProcessMiningStudio() {
         onClearAllFilters={handleClearAllFilters}
         isSimulationOpen={isSimulationOpen}
         onToggleSimulation={() => setIsSimulationOpen((prev) => !prev)}
+        theme={theme}
+        onToggleTheme={handleToggleTheme}
       />
 
       {/* Collapsible Simulation Timeline Controller (Docked below HeaderBar) */}
@@ -877,7 +919,7 @@ function ProcessMiningStudio() {
       {/* Main Viewport Container */}
       <div className="flex-1 relative flex overflow-hidden">
         {/* React Flow Canvas Container */}
-        <div className="flex-1 relative h-full w-full">
+        <div className={`flex-1 relative h-full w-full ${theme === 'dark' ? 'bg-[#0b1329]' : 'bg-[#f8fafc]'}`}>
           {/* Floating Control Toolbar */}
           <div className="absolute top-4 left-4 z-10 pointer-events-none">
             <ControlToolbar
@@ -887,6 +929,7 @@ function ProcessMiningStudio() {
               durationMetric={durationMetric}
               isLocked={isEffectiveCanvasLocked}
               isSimulationLocked={isSimulationOpen}
+              theme={theme}
               onActivityPctChange={handleActivityPctChange}
               onPathPctChange={handlePathPctChange}
               onMetricModeChange={setMetricMode}
@@ -906,7 +949,7 @@ function ProcessMiningStudio() {
               className="absolute inset-0 backdrop-blur-xs z-30 flex items-center justify-center select-none bg-slate-950/60"
             >
               <div className="flex items-center gap-2.5 px-4 py-2.5 rounded-xl border shadow-2xl bg-slate-900/90 border-slate-700/80 text-slate-200">
-                <Loader2 className="w-5 h-5 animate-spin text-emerald-400" />
+                <Loader2 className="w-5 h-5 animate-spin text-sky-400" />
                 <span className="text-xs font-medium">
                   Calculating Process Graph Layout...
                 </span>
@@ -940,9 +983,25 @@ function ProcessMiningStudio() {
           {/* Empty State Banner */}
           {model && model.nodes.length === 0 && !loading && (
             <div className="absolute inset-0 flex flex-col items-center justify-center text-center p-6 text-slate-400 pointer-events-none select-none z-10">
-              <div className="p-4 rounded-2xl border shadow-xl max-w-sm bg-slate-900/90 border-slate-800">
-                <p className="text-sm font-medium text-slate-200">No Visible Activities</p>
-                <p className="text-xs text-slate-400 mt-1">
+              <div
+                className={`p-4 rounded-2xl border shadow-xl max-w-sm ${
+                  theme === 'dark'
+                    ? 'bg-slate-900/90 border-slate-800 text-slate-200'
+                    : 'bg-white/95 border-slate-200 text-slate-800 shadow-slate-200/50'
+                }`}
+              >
+                <p
+                  className={`text-sm font-medium ${
+                    theme === 'dark' ? 'text-slate-100' : 'text-slate-900'
+                  }`}
+                >
+                  No Visible Activities
+                </p>
+                <p
+                  className={`text-xs mt-1 ${
+                    theme === 'dark' ? 'text-slate-400' : 'text-slate-500'
+                  }`}
+                >
                   No activities match the current filter thresholds. Increase activity threshold or reset sample dataset.
                 </p>
               </div>
@@ -951,6 +1010,7 @@ function ProcessMiningStudio() {
 
           {/* Floating Element Inspector Popover */}
           <FloatingInspectorPopover
+            theme={theme}
             position={popoverPosition}
             selectedType={selectedElement?.type ?? null}
             nodeData={selectedNodeData}
@@ -977,18 +1037,16 @@ function ProcessMiningStudio() {
             fitViewOptions={{ padding: 0.2 }}
             minZoom={0.1}
             maxZoom={2.5}
-            panOnDrag={!isEffectiveCanvasLocked}
-            zoomOnScroll={!isEffectiveCanvasLocked}
-            zoomOnPinch={!isEffectiveCanvasLocked}
+            panOnDrag={!isCanvasLocked}
+            zoomOnScroll={!isCanvasLocked}
+            zoomOnPinch={!isCanvasLocked}
             panOnScroll={false}
-            nodesDraggable={!isEffectiveCanvasLocked}
+            nodesDraggable={!isCanvasLocked}
             elementsSelectable={true}
           >
             <Background
-              variant={BackgroundVariant.Dots}
-              gap={16}
-              size={1}
-              color="#334155"
+              color="transparent"
+              className={theme === 'dark' ? '!bg-[#0b1329]' : '!bg-[#f8fafc]'}
             />
             {/* Note: React Flow attribution is strictly preserved per AGENTS.md invariant */}
             {/* Token Simulation Animation Overlay */}
@@ -1019,6 +1077,7 @@ function ProcessMiningStudio() {
           onApplyFilterCriteria={handleApplyFilterCriteria}
           allActivities={allActivities}
           onFilterCases={handleFilterByElement}
+          theme={theme}
         />
       </div>
 
@@ -1031,6 +1090,7 @@ function ProcessMiningStudio() {
         }}
         onSubmit={handleUploadSubmit}
         initialFile={initialUploadFile}
+        theme={theme}
       />
 
       {/* Save Project Modal */}

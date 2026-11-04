@@ -26,6 +26,7 @@ export interface OnboardingHubProps {
   isLoading?: boolean;
   errorMessage?: string | null;
   onDismissError?: () => void;
+  theme?: 'dark' | 'light';
 }
 
 export const OnboardingHub: React.FC<OnboardingHubProps> = ({
@@ -38,12 +39,15 @@ export const OnboardingHub: React.FC<OnboardingHubProps> = ({
   isLoading = false,
   errorMessage = null,
   onDismissError,
+  theme = 'light',
 }) => {
   const [isDragging, setIsDragging] = useState<boolean>(false);
   const [localError, setLocalError] = useState<string | null>(null);
 
   const csvInputRef = useRef<HTMLInputElement>(null);
   const pmsInputRef = useRef<HTMLInputElement>(null);
+
+  const isDark = theme === 'dark';
 
   // Drag-and-drop handlers for Card 1
   const handleDragOver = (e: React.DragEvent) => {
@@ -130,15 +134,27 @@ export const OnboardingHub: React.FC<OnboardingHubProps> = ({
   const activeError = errorMessage || localError;
 
   return (
-    <div className="fixed inset-0 z-40 bg-slate-950 overflow-y-auto select-none flex flex-col justify-between">
+    <div
+      className={`fixed inset-0 z-40 overflow-y-auto select-none flex flex-col justify-between transition-colors ${
+        isDark ? 'bg-slate-950 text-slate-100' : 'bg-slate-50 text-slate-800'
+      }`}
+    >
       {/* Active Workspace Top Banner (rendered when workspace is loaded in background) */}
       {hasActiveDataset && (
-        <div className="bg-emerald-950/80 border-b border-emerald-800/80 px-6 py-2.5 flex items-center justify-between text-xs text-emerald-200 shrink-0 backdrop-blur-xs">
+        <div
+          className={`px-6 py-2.5 flex items-center justify-between text-xs shrink-0 backdrop-blur-xs border-b ${
+            isDark
+              ? 'bg-slate-900/95 border-blue-900/60 text-slate-300'
+              : 'bg-blue-50/95 border-blue-200 text-blue-950'
+          }`}
+        >
           <div className="flex items-center gap-2">
-            <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+            <span className="w-2 h-2 rounded-full bg-sky-400 animate-pulse" />
             <span>
               Active Workspace:{' '}
-              <strong className="text-white font-semibold">{activeDatasetName}</strong>
+              <strong className={isDark ? 'text-white font-semibold' : 'text-blue-900 font-semibold'}>
+                {activeDatasetName}
+              </strong>
             </span>
           </div>
           <div className="flex items-center gap-3">
@@ -146,7 +162,7 @@ export const OnboardingHub: React.FC<OnboardingHubProps> = ({
               <button
                 type="button"
                 onClick={onResumeActiveDataset}
-                className="px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-xs flex items-center gap-1.5 transition-colors cursor-pointer shadow-sm"
+                className="px-3 py-1 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-semibold text-xs flex items-center gap-1.5 transition-colors cursor-pointer shadow-sm"
               >
                 <span>Resume Session</span>
                 <ArrowRight className="w-3.5 h-3.5" />
@@ -156,7 +172,11 @@ export const OnboardingHub: React.FC<OnboardingHubProps> = ({
               <button
                 type="button"
                 onClick={onResumeActiveDataset}
-                className="p-1 rounded-md text-emerald-300 hover:text-white hover:bg-emerald-800/50 transition-colors cursor-pointer"
+                className={`p-1 rounded-md transition-colors cursor-pointer ${
+                  isDark
+                    ? 'text-slate-400 hover:text-white hover:bg-slate-800/50'
+                    : 'text-slate-500 hover:text-slate-800 hover:bg-blue-100'
+                }`}
                 aria-label="Dismiss banner"
               >
                 <X className="w-4 h-4" />
@@ -191,18 +211,18 @@ export const OnboardingHub: React.FC<OnboardingHubProps> = ({
 
         {/* Brand & Header Section */}
         <div className="text-center max-w-2xl mx-auto mb-10 space-y-3">
-          <div className="inline-flex items-center justify-center w-14 h-14 rounded-2xl bg-gradient-to-tr from-emerald-600 to-teal-400 shadow-xl shadow-emerald-950/60 mb-2">
-            <Activity className="w-8 h-8 text-slate-950 font-bold" />
+          <div className="inline-flex items-center justify-center w-14 h-14 rounded-2xl bg-gradient-to-tr from-blue-700 to-sky-500 shadow-xl shadow-blue-950/60 mb-2">
+            <Activity className="w-8 h-8 text-white font-bold" />
           </div>
           <div className="flex items-center justify-center gap-2">
-            <h1 className="text-2xl md:text-3xl font-extrabold tracking-tight text-white">
+            <h1 className={`text-2xl md:text-3xl font-extrabold tracking-tight ${isDark ? 'text-white' : 'text-slate-900'}`}>
               Process Mining Desktop Studio
             </h1>
-            <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+            <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-sky-500/10 text-sky-400 border border-sky-500/20">
               v2.2.0 Studio
             </span>
           </div>
-          <p className="text-xs md:text-sm text-slate-400 leading-relaxed">
+          <p className={`text-xs md:text-sm leading-relaxed ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>
             Desktop-native process discovery, bottleneck diagnostics, token simulation replay &amp; multi-dimensional case slicing.
           </p>
         </div>
@@ -214,39 +234,50 @@ export const OnboardingHub: React.FC<OnboardingHubProps> = ({
             onDragOver={handleDragOver}
             onDragLeave={handleDragLeave}
             onDrop={handleDrop}
-            className={`bg-slate-900/90 border rounded-2xl p-6 flex flex-col justify-between transition-all duration-200 ${
+            className={`rounded-2xl p-6 flex flex-col justify-between transition-all duration-200 border ${
               isDragging
-                ? 'border-emerald-500 ring-2 ring-emerald-500/30 bg-slate-900 shadow-2xl shadow-emerald-950/40 scale-[1.01]'
-                : 'border-slate-800 hover:border-slate-700 shadow-xl'
+                ? 'border-blue-500 ring-2 ring-blue-500/30 shadow-2xl shadow-blue-950/40 scale-[1.01] ' +
+                  (isDark ? 'bg-slate-900' : 'bg-blue-50/50')
+                : isDark
+                ? 'bg-slate-900/90 border-slate-800 hover:border-slate-700 shadow-xl'
+                : 'bg-white border-slate-200 hover:border-slate-300 shadow-lg'
             }`}
           >
             <div className="space-y-4">
               <div className="flex items-center justify-between">
-                <div className="p-3 rounded-xl bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+                <div className="p-3 rounded-xl bg-blue-500/10 text-blue-400 border border-blue-500/20">
                   <UploadCloud className="w-6 h-6" />
                 </div>
-                <span className="text-[10px] font-medium px-2 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700">
+                <span
+                  className={`text-[10px] font-medium px-2 py-0.5 rounded border ${
+                    isDark ? 'bg-slate-800 text-slate-300 border-slate-700' : 'bg-slate-100 text-slate-700 border-slate-200'
+                  }`}
+                >
                   CSV • TSV • PSV • TXT
                 </span>
               </div>
               <div className="space-y-1.5">
-                <h3 className="text-base font-bold text-white">Upload Event Log</h3>
-                <p className="text-xs text-slate-400 leading-relaxed">
+                <h3 className={`text-base font-bold ${isDark ? 'text-white' : 'text-slate-900'}`}>Upload Event Log</h3>
+                <p className={`text-xs leading-relaxed ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>
                   Import raw process logs. Automatically detect delimiters and map Case ID, Activity, Timestamp, and Resource.
                 </p>
               </div>
 
               {/* Drag and Drop Zone Indicator */}
-              <div className="border border-dashed border-slate-700/80 rounded-xl p-4 text-center bg-slate-950/40 space-y-1">
-                <FileText className="w-5 h-5 text-slate-500 mx-auto" />
-                <div className="text-[11px] font-medium text-slate-300">
+              <div
+                className={`border border-dashed rounded-xl p-4 text-center space-y-1 ${
+                  isDark ? 'border-slate-700/80 bg-slate-950/40' : 'border-slate-300 bg-slate-50'
+                }`}
+              >
+                <FileText className="w-5 h-5 text-slate-400 mx-auto" />
+                <div className={`text-[11px] font-medium ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>
                   Drag and drop file here
                 </div>
                 <div className="text-[10px] text-slate-500">Supports up to 50 MB</div>
               </div>
             </div>
 
-            <div className="mt-6 pt-4 border-t border-slate-800/80">
+            <div className={`mt-6 pt-4 border-t ${isDark ? 'border-slate-800/80' : 'border-slate-200'}`}>
               <input
                 ref={csvInputRef}
                 type="file"
@@ -261,7 +292,7 @@ export const OnboardingHub: React.FC<OnboardingHubProps> = ({
                   else onUploadEventLog();
                 }}
                 disabled={isLoading}
-                className="w-full py-2.5 px-4 rounded-xl text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-500 transition-colors flex items-center justify-center gap-2 shadow-sm shadow-emerald-950/40 cursor-pointer disabled:opacity-50"
+                className="w-full py-2.5 px-4 rounded-xl text-xs font-semibold text-white bg-blue-600 hover:bg-blue-500 transition-colors flex items-center justify-center gap-2 shadow-sm shadow-blue-950/40 cursor-pointer disabled:opacity-50"
               >
                 <span>Select Log File</span>
                 <ArrowRight className="w-3.5 h-3.5" />
@@ -270,32 +301,46 @@ export const OnboardingHub: React.FC<OnboardingHubProps> = ({
           </div>
 
           {/* Card 2: Open Saved Project (.pms) */}
-          <div className="bg-slate-900/90 border border-slate-800 hover:border-slate-700 rounded-2xl p-6 flex flex-col justify-between shadow-xl transition-all duration-200">
+          <div
+            className={`rounded-2xl p-6 flex flex-col justify-between transition-all duration-200 border ${
+              isDark
+                ? 'bg-slate-900/90 border-slate-800 hover:border-slate-700 shadow-xl'
+                : 'bg-white border-slate-200 hover:border-slate-300 shadow-lg'
+            }`}
+          >
             <div className="space-y-4">
               <div className="flex items-center justify-between">
                 <div className="p-3 rounded-xl bg-blue-500/10 text-blue-400 border border-blue-500/20">
                   <FolderOpen className="w-6 h-6" />
                 </div>
-                <span className="text-[10px] font-medium px-2 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700">
+                <span
+                  className={`text-[10px] font-medium px-2 py-0.5 rounded border ${
+                    isDark ? 'bg-slate-800 text-slate-300 border-slate-700' : 'bg-slate-100 text-slate-700 border-slate-200'
+                  }`}
+                >
                   .pms Project File
                 </span>
               </div>
               <div className="space-y-1.5">
-                <h3 className="text-base font-bold text-white">Open Saved Project</h3>
-                <p className="text-xs text-slate-400 leading-relaxed">
-                  Resume an analytical session from a <code className="text-blue-300 font-mono">.pms</code> project file. Restores raw event logs, column mappings, active slice filters, and slider thresholds.
+                <h3 className={`text-base font-bold ${isDark ? 'text-white' : 'text-slate-900'}`}>Open Saved Project</h3>
+                <p className={`text-xs leading-relaxed ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>
+                  Resume an analytical session from a <code className="text-blue-500 font-mono">.pms</code> project file. Restores raw event logs, column mappings, active slice filters, and slider thresholds.
                 </p>
               </div>
 
-              <div className="bg-slate-950/40 border border-slate-800 rounded-xl p-3 text-[11px] text-slate-400 space-y-1.5">
-                <div className="font-semibold text-slate-300">Self-Contained Architecture:</div>
-                <div className="text-[10px] text-slate-400 leading-normal">
+              <div
+                className={`border rounded-xl p-3 text-[11px] space-y-1.5 ${
+                  isDark ? 'bg-slate-950/40 border-slate-800 text-slate-400' : 'bg-slate-50 border-slate-200 text-slate-600'
+                }`}
+              >
+                <div className={`font-semibold ${isDark ? 'text-slate-300' : 'text-slate-800'}`}>Self-Contained Architecture:</div>
+                <div className="text-[10px] text-slate-500 leading-normal">
                   No missing files - includes embedded ground truth dataset, metrics configuration, and schema validation.
                 </div>
               </div>
             </div>
 
-            <div className="mt-6 pt-4 border-t border-slate-800/80">
+            <div className={`mt-6 pt-4 border-t ${isDark ? 'border-slate-800/80' : 'border-slate-200'}`}>
               <input
                 ref={pmsInputRef}
                 type="file"
@@ -316,19 +361,29 @@ export const OnboardingHub: React.FC<OnboardingHubProps> = ({
           </div>
 
           {/* Card 3: Explore Sample Data */}
-          <div className="bg-slate-900/90 border border-slate-800 hover:border-slate-700 rounded-2xl p-6 flex flex-col justify-between shadow-xl transition-all duration-200">
+          <div
+            className={`rounded-2xl p-6 flex flex-col justify-between transition-all duration-200 border ${
+              isDark
+                ? 'bg-slate-900/90 border-slate-800 hover:border-slate-700 shadow-xl'
+                : 'bg-white border-slate-200 hover:border-slate-300 shadow-lg'
+            }`}
+          >
             <div className="space-y-4">
               <div className="flex items-center justify-between">
-                <div className="p-3 rounded-xl bg-purple-500/10 text-purple-400 border border-purple-500/20">
+                <div className="p-3 rounded-xl bg-indigo-500/10 text-indigo-400 border border-indigo-500/20">
                   <Sparkles className="w-6 h-6" />
                 </div>
-                <span className="text-[10px] font-medium px-2 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700">
+                <span
+                  className={`text-[10px] font-medium px-2 py-0.5 rounded border ${
+                    isDark ? 'bg-slate-800 text-slate-300 border-slate-700' : 'bg-slate-100 text-slate-700 border-slate-200'
+                  }`}
+                >
                   Interactive Demos
                 </span>
               </div>
               <div className="space-y-1.5">
-                <h3 className="text-base font-bold text-white">Explore Sample Data</h3>
-                <p className="text-xs text-slate-400 leading-relaxed">
+                <h3 className={`text-base font-bold ${isDark ? 'text-white' : 'text-slate-900'}`}>Explore Sample Data</h3>
+                <p className={`text-xs leading-relaxed ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>
                   Launch curated business logs with pre-configured bottlenecks, rework loops, and variant diversity.
                 </p>
               </div>
@@ -336,13 +391,19 @@ export const OnboardingHub: React.FC<OnboardingHubProps> = ({
               {/* 1-Click Launch Tiles */}
               <div className="space-y-2.5">
                 {/* Loan Sample */}
-                <div className="bg-slate-950/50 border border-slate-800 hover:border-purple-500/40 rounded-xl p-3 flex items-center justify-between transition-colors">
+                <div
+                  className={`border rounded-xl p-3 flex items-center justify-between transition-colors ${
+                    isDark
+                      ? 'bg-slate-950/50 border-slate-800 hover:border-blue-500/40'
+                      : 'bg-slate-50 border-slate-200 hover:border-blue-300'
+                  }`}
+                >
                   <div className="flex items-center gap-2.5 min-w-0">
-                    <div className="p-2 rounded-lg bg-emerald-500/10 text-emerald-400 shrink-0">
+                    <div className="p-2 rounded-lg bg-sky-500/10 text-sky-400 shrink-0">
                       <Landmark className="w-4 h-4" />
                     </div>
                     <div className="min-w-0">
-                      <div className="text-xs font-semibold text-slate-200 truncate">
+                      <div className={`text-xs font-semibold truncate ${isDark ? 'text-slate-200' : 'text-slate-800'}`}>
                         {SAMPLE_DATASETS.loan.name}
                       </div>
                       <div className="text-[10px] text-slate-500">
@@ -354,20 +415,30 @@ export const OnboardingHub: React.FC<OnboardingHubProps> = ({
                     type="button"
                     onClick={() => onSelectSampleDataset('loan')}
                     disabled={isLoading}
-                    className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-purple-600 text-slate-200 hover:text-white text-[11px] font-semibold transition-colors shrink-0 cursor-pointer disabled:opacity-50"
+                    className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold transition-colors shrink-0 cursor-pointer disabled:opacity-50 ${
+                      isDark
+                        ? 'bg-slate-800 hover:bg-blue-600 text-slate-200 hover:text-white'
+                        : 'bg-slate-200 hover:bg-blue-600 text-slate-700 hover:text-white'
+                    }`}
                   >
                     Launch
                   </button>
                 </div>
 
                 {/* Pizza Sample */}
-                <div className="bg-slate-950/50 border border-slate-800 hover:border-purple-500/40 rounded-xl p-3 flex items-center justify-between transition-colors">
+                <div
+                  className={`border rounded-xl p-3 flex items-center justify-between transition-colors ${
+                    isDark
+                      ? 'bg-slate-950/50 border-slate-800 hover:border-blue-500/40'
+                      : 'bg-slate-50 border-slate-200 hover:border-blue-300'
+                  }`}
+                >
                   <div className="flex items-center gap-2.5 min-w-0">
                     <div className="p-2 rounded-lg bg-amber-500/10 text-amber-400 shrink-0">
                       <UtensilsCrossed className="w-4 h-4" />
                     </div>
                     <div className="min-w-0">
-                      <div className="text-xs font-semibold text-slate-200 truncate">
+                      <div className={`text-xs font-semibold truncate ${isDark ? 'text-slate-200' : 'text-slate-800'}`}>
                         {SAMPLE_DATASETS.pizza.name}
                       </div>
                       <div className="text-[10px] text-slate-500">
@@ -379,7 +450,11 @@ export const OnboardingHub: React.FC<OnboardingHubProps> = ({
                     type="button"
                     onClick={() => onSelectSampleDataset('pizza')}
                     disabled={isLoading}
-                    className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-purple-600 text-slate-200 hover:text-white text-[11px] font-semibold transition-colors shrink-0 cursor-pointer disabled:opacity-50"
+                    className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold transition-colors shrink-0 cursor-pointer disabled:opacity-50 ${
+                      isDark
+                        ? 'bg-slate-800 hover:bg-blue-600 text-slate-200 hover:text-white'
+                        : 'bg-slate-200 hover:bg-blue-600 text-slate-700 hover:text-white'
+                    }`}
                   >
                     Launch
                   </button>
@@ -387,7 +462,7 @@ export const OnboardingHub: React.FC<OnboardingHubProps> = ({
               </div>
             </div>
 
-            <div className="mt-4 pt-3 border-t border-slate-800/80 text-[10px] text-slate-500 text-center">
+            <div className={`mt-4 pt-3 border-t text-[10px] text-slate-500 text-center ${isDark ? 'border-slate-800/80' : 'border-slate-200'}`}>
               1-click instant demo models &bull; zero setup required
             </div>
           </div>
@@ -398,7 +473,7 @@ export const OnboardingHub: React.FC<OnboardingHubProps> = ({
       {isLoading && (
         <div className="fixed inset-0 bg-slate-950/80 backdrop-blur-xs z-50 flex items-center justify-center">
           <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6 flex flex-col items-center gap-3 shadow-2xl">
-            <Loader2 className="w-8 h-8 text-emerald-400 animate-spin" />
+            <Loader2 className="w-8 h-8 text-sky-400 animate-spin" />
             <div className="text-xs font-semibold text-slate-200">Processing Event Log...</div>
             <div className="text-[11px] text-slate-500">Computing Directly-Follows Graph &amp; Variants</div>
           </div>
@@ -406,7 +481,7 @@ export const OnboardingHub: React.FC<OnboardingHubProps> = ({
       )}
 
       {/* Footer Branding */}
-      <footer className="py-4 border-t border-slate-900 text-center text-[11px] text-slate-600 shrink-0">
+      <footer className={`py-4 border-t text-center text-[11px] shrink-0 ${isDark ? 'border-slate-900 text-slate-600' : 'border-slate-200 text-slate-500'}`}>
         Process Mining Desktop Studio &bull; Powered by Tauri v2 &bull; Rust &bull; React Flow &bull; ELK.js
       </footer>
     </div>

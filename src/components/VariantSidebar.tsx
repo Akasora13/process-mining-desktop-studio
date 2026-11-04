@@ -87,10 +87,10 @@ export const VariantSidebar: React.FC<VariantSidebarProps> = ({
             <button
               type="button"
               onClick={() => onSelectVariant(null)}
-              className="px-2 py-1 rounded text-xs font-medium bg-slate-800 hover:bg-slate-700 text-amber-400 border border-amber-500/30 flex items-center gap-1 transition-colors cursor-pointer"
+              className="px-2 py-1 rounded text-xs font-medium bg-amber-50 dark:bg-slate-800 hover:bg-amber-100 dark:hover:bg-slate-700 text-amber-800 dark:text-amber-400 border border-amber-200 dark:border-amber-500/30 flex items-center gap-1 transition-colors cursor-pointer shadow-xs"
               title="Clear active variant canvas highlight"
             >
-              <FilterX className="w-3 h-3" />
+              <FilterX className="w-3 h-3 text-amber-600 dark:text-amber-400" />
               <span>Clear Filter</span>
             </button>
           )}

@@ -58,7 +58,14 @@ Built with **Tauri v2**, **Rust**, **React 19**, **TypeScript**, and **ELK.js**.
 * **Flexible Timestamp Formats**: ISO 8601, RFC 3339, 12h AM/PM, Unix epoch seconds, and dot dates.
 * **Format Resilience**: UTF-8 BOM stripping, leading blank lines skipping, and RFC-4180 multiline quoted field handling.
 
-### 10. Zero External Runtime Dependencies
+### 10. Adaptive Dual Theme & Eye-Friendly UI
+* **Clean Enterprise Light Mode (Default)**: Crisp high-contrast typography, soft slate-200 borders, and calm enterprise blue accents designed for effortless daytime reading.
+* **Deep Navy Dark Mode**: Soothing deep navy (`#0b1329`) canvas and slate surfaces engineered to eliminate eye fatigue during extended analytical sessions.
+* **Instant HeaderBar Theme Toggle**: Seamless Sun/Moon toggle with user preference persistence in `localStorage` under `pms-theme`.
+* **Pure Flat Solid Canvas**: 100% clean canvas without distracting dot grid textures.
+* **High-Contrast Canvas Cursors**: Crisp black-bordered grab, grabbing, and pointer SVG cursors for razor-sharp navigation visibility on bright canvases.
+
+### 11. Zero External Runtime Dependencies
 * 100% self-contained native Rust engine (Tauri v2). No Python runtime, JVM, or database server required.
 * Dual-engine architecture: Native Rust for high-speed computation, plus an in-browser TypeScript engine for rapid web preview.
 

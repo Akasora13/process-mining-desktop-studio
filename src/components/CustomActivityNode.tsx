@@ -1,7 +1,7 @@
 /**
  * Custom Activity Node component for Process Mining Directly-Follows Graph (DFG).
- * Renders compact activity card (~170x48px) with status pips, activity name,
- * compact frequency badge, and cyan glow for selection / active variants.
+ * Renders compact activity card (strictly 170x48px) with status pips, activity name,
+ * compact frequency badge, matte royal-blue selection ring, and adaptive dual theme.
  */
 
 import { memo } from 'react';
@@ -39,12 +39,12 @@ export function CustomActivityNode({
           ? 'Process End Activity'
           : 'Intermediate Activity';
 
-  // Dynamic styling according to highlight and dim state
+  // Dynamic styling according to highlight, dim state, and dual theme
   const containerClasses = [
     'relative flex items-center justify-between w-[170px] h-[48px] px-2.5 py-1.5 rounded-lg select-none transition-all duration-200 box-border',
     isHighlighted
-      ? 'bg-slate-900 ring-2 ring-cyan-400 border border-cyan-400 shadow-[0_0_16px_rgba(34,211,238,0.45)] text-slate-50'
-      : 'bg-slate-900 border border-slate-700/80 shadow-md text-slate-100 hover:border-slate-500/80',
+      ? 'bg-blue-50/80 dark:bg-slate-900 ring-2 ring-blue-500 border border-blue-400 text-blue-950 dark:text-white shadow-md shadow-blue-500/15 dark:shadow-blue-950/40'
+      : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700/80 shadow-xs dark:shadow-md text-slate-900 dark:text-slate-100 hover:border-blue-400 dark:hover:border-sky-500/40',
     isDimmed ? 'opacity-25 transition-opacity' : 'opacity-100',
   ]
     .filter(Boolean)
@@ -60,8 +60,8 @@ export function CustomActivityNode({
       <Handle
         type="target"
         position={targetPosition}
-        className={`w-2.5 h-2.5 !border-2 !border-slate-900 rounded-full transition-transform hover:scale-125 ${
-          isHighlighted ? '!bg-cyan-400' : '!bg-slate-400'
+        className={`w-2.5 h-2.5 !border-2 !border-white dark:!border-slate-900 rounded-full transition-transform hover:scale-125 ${
+          isHighlighted ? '!bg-blue-500 dark:!bg-blue-400' : '!bg-slate-300 dark:!bg-slate-500'
         }`}
       />
 
@@ -71,7 +71,7 @@ export function CustomActivityNode({
           {data.isStart && (
             <span
               data-testid="badge-start"
-              className="px-1.5 py-0.2 rounded text-[9px] font-bold uppercase tracking-wider bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 shadow-xs backdrop-blur-xs"
+              className="px-1.5 py-0.2 rounded text-[9px] font-bold uppercase tracking-wider bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-500/40 shadow-xs backdrop-blur-xs"
             >
               START
             </span>
@@ -79,7 +79,7 @@ export function CustomActivityNode({
           {data.isEnd && (
             <span
               data-testid="badge-end"
-              className="px-1.5 py-0.2 rounded text-[9px] font-bold uppercase tracking-wider bg-purple-500/20 text-purple-300 border border-purple-500/40 shadow-xs backdrop-blur-xs"
+              className="px-1.5 py-0.2 rounded text-[9px] font-bold uppercase tracking-wider bg-purple-50 dark:bg-purple-950/40 text-purple-700 dark:text-purple-300 border border-purple-300 dark:border-purple-500/40 shadow-xs backdrop-blur-xs"
             >
               END
             </span>
@@ -93,19 +93,19 @@ export function CustomActivityNode({
         <div className="flex items-center gap-1 shrink-0" title={statusTitle}>
           {data.isStart && (
             <span
-              className="w-2 h-2 rounded-full bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.7)] ring-1 ring-emerald-500/40"
+              className="w-2 h-2 rounded-full bg-emerald-500 dark:bg-emerald-400 ring-1 ring-emerald-500/30"
               title="Process Start Activity"
             />
           )}
           {data.isEnd && (
             <span
-              className="w-2 h-2 rounded-full bg-purple-400 shadow-[0_0_6px_rgba(192,132,252,0.7)] ring-1 ring-purple-500/40"
+              className="w-2 h-2 rounded-full bg-purple-500 dark:bg-purple-400 ring-1 ring-purple-500/30"
               title="Process End Activity"
             />
           )}
           {!data.isStart && !data.isEnd && (
             <span
-              className="w-1.5 h-1.5 rounded-full bg-slate-600/70"
+              className="w-1.5 h-1.5 rounded-full bg-slate-400/80 dark:bg-slate-600/70"
               title="Intermediate Activity"
             />
           )}
@@ -114,7 +114,11 @@ export function CustomActivityNode({
         {/* Center: Activity Label with Ellipsis Truncation */}
         <div className="flex-1 min-w-0">
           <span
-            className="block text-xs font-semibold text-slate-100 truncate tracking-tight text-left"
+            className={`block text-xs font-semibold truncate tracking-tight text-left ${
+              isHighlighted
+                ? 'text-blue-950 dark:text-white font-bold'
+                : 'text-slate-800 dark:text-slate-100'
+            }`}
             title={data.label}
             data-testid="node-activity-label"
           >
@@ -127,8 +131,8 @@ export function CustomActivityNode({
           <span
             className={`inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-mono font-medium border select-none transition-colors ${
               isHighlighted
-                ? 'bg-cyan-950/80 border-cyan-500/40 text-cyan-200'
-                : 'bg-slate-800/90 border-slate-700/70 text-slate-300'
+                ? 'bg-blue-100 dark:bg-blue-950/80 border-blue-300 dark:border-blue-500/40 text-blue-700 dark:text-blue-200'
+                : 'bg-slate-100 dark:bg-slate-800/90 border-slate-200 dark:border-slate-700/70 text-slate-600 dark:text-slate-300'
             }`}
             title={`${data.absoluteFrequency.toLocaleString()} total executions across ${data.caseFrequency.toLocaleString()} cases`}
             data-testid="badge-frequency"
@@ -142,8 +146,8 @@ export function CustomActivityNode({
       <Handle
         type="source"
         position={sourcePosition}
-        className={`w-2.5 h-2.5 !border-2 !border-slate-900 rounded-full transition-transform hover:scale-125 ${
-          isHighlighted ? '!bg-cyan-400' : '!bg-slate-400'
+        className={`w-2.5 h-2.5 !border-2 !border-white dark:!border-slate-900 rounded-full transition-transform hover:scale-125 ${
+          isHighlighted ? '!bg-blue-500 dark:!bg-blue-400' : '!bg-slate-300 dark:!bg-slate-500'
         }`}
       />
     </div>

@@ -58,6 +58,7 @@ export interface StudioHubSidebarProps {
   onApplyFilterCriteria: (criteria: FilterCriteria) => void;
   allActivities: string[];
   onFilterCases?: (type: 'node' | 'edge', id: string, caseIds?: string[]) => void;
+  theme?: 'dark' | 'light';
 }
 
 export const StudioHubSidebar: React.FC<StudioHubSidebarProps> = ({
@@ -78,7 +79,10 @@ export const StudioHubSidebar: React.FC<StudioHubSidebarProps> = ({
   onApplyFilterCriteria,
   allActivities,
   onFilterCases,
+  theme = 'light',
 }) => {
+  const isDark = theme === 'dark';
+
   // Draggable horizontal resizing state (320px to 720px, default 420px)
   const [sidebarWidth, setSidebarWidth] = useState<number>(420);
   const isResizingRef = useRef(false);
@@ -255,8 +259,16 @@ export const StudioHubSidebar: React.FC<StudioHubSidebarProps> = ({
   const renderAdditionalAttributesCard = (attrs: AttributeDistribution[], contextLabel: string) => {
     if (!attrs || attrs.length === 0) {
       return (
-        <div className="bg-slate-950/80 p-3 rounded-xl border border-slate-800 space-y-1.5">
-          <div className="flex items-center justify-between text-xs font-semibold text-slate-200">
+        <div
+          className={`p-3 rounded-xl border space-y-1.5 ${
+            isDark ? 'bg-slate-950/80 border-slate-800' : 'bg-slate-50 border-slate-200'
+          }`}
+        >
+          <div
+            className={`flex items-center justify-between text-xs font-semibold ${
+              isDark ? 'text-slate-200' : 'text-slate-800'
+            }`}
+          >
             <span className="flex items-center gap-1.5">
               <Sparkles className="w-4 h-4 text-slate-500" />
               <span>Additional Attributes (0)</span>
@@ -271,48 +283,72 @@ export const StudioHubSidebar: React.FC<StudioHubSidebarProps> = ({
     }
 
     return (
-      <div className="bg-slate-950/80 p-3 rounded-xl border border-slate-800 space-y-2.5">
-        <div className="flex items-center justify-between text-xs font-semibold text-slate-200">
+      <div
+        className={`p-3 rounded-xl border space-y-2.5 ${
+          isDark ? 'bg-slate-950/80 border-slate-800' : 'bg-slate-50 border-slate-200'
+        }`}
+      >
+        <div
+          className={`flex items-center justify-between text-xs font-semibold ${
+            isDark ? 'text-slate-200' : 'text-slate-800'
+          }`}
+        >
           <span className="flex items-center gap-1.5">
-            <Sparkles className="w-4 h-4 text-cyan-400" />
+            <Sparkles className="w-4 h-4 text-sky-400" />
             <span>Additional Attributes ({attrs.length})</span>
           </span>
-          <span className="text-[10px] font-normal text-cyan-400">Distribution Breakdown</span>
+          <span className="text-[10px] font-normal text-sky-400">Distribution Breakdown</span>
         </div>
 
         <div className="space-y-2.5 max-h-64 overflow-y-auto pr-1">
           {attrs.map((attr) => (
             <div
               key={attr.name || attr.key}
-              className="p-2.5 rounded-lg bg-slate-900 border border-slate-800/80 text-[11px] space-y-2"
+              className={`p-2.5 rounded-lg border text-[11px] space-y-2 ${
+                isDark ? 'bg-slate-900 border-slate-800/80' : 'bg-white border-slate-200 shadow-xs'
+              }`}
             >
               <div className="flex items-center justify-between">
-                <span className="text-slate-200 font-semibold truncate flex items-center gap-1.5">
-                  <span className="w-1.5 h-1.5 rounded-full bg-cyan-400 shrink-0" />
+                <span
+                  className={`font-semibold truncate flex items-center gap-1.5 ${
+                    isDark ? 'text-slate-200' : 'text-slate-800'
+                  }`}
+                >
+                  <span className="w-1.5 h-1.5 rounded-full bg-sky-400 shrink-0" />
                   <span className="truncate">{attr.name || attr.key}</span>
                 </span>
-                <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-medium bg-cyan-950/80 text-cyan-300 border border-cyan-800/50 shrink-0">
-                  {attr.uniqueCount} unique {attr.uniqueCount === 1 ? 'value' : 'values'}
+                <span
+                  className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-medium shrink-0 border ${
+                    isDark
+                      ? 'bg-sky-950/80 text-sky-300 border-sky-800/50'
+                      : 'bg-sky-100 text-sky-800 border-sky-300'
+                  }`}
+                >
+                  {attr.uniqueCount} unique values
                 </span>
               </div>
 
               {attr.summary && (
-                <div className="grid grid-cols-4 gap-1 text-[10px] font-mono bg-slate-950/60 p-1.5 rounded border border-slate-800/60">
+                <div
+                  className={`grid grid-cols-4 gap-1 text-[10px] font-mono p-1.5 rounded border ${
+                    isDark ? 'bg-slate-950/60 border-slate-800/60' : 'bg-slate-100 border-slate-200'
+                  }`}
+                >
                   <div>
                     <span className="text-slate-500 block text-[9px] uppercase">Min</span>
-                    <span className="text-slate-300">{attr.summary.min}</span>
+                    <span className={isDark ? 'text-slate-300' : 'text-slate-700'}>{attr.summary.min}</span>
                   </div>
                   <div>
                     <span className="text-slate-500 block text-[9px] uppercase">Max</span>
-                    <span className="text-slate-300">{attr.summary.max}</span>
+                    <span className={isDark ? 'text-slate-300' : 'text-slate-700'}>{attr.summary.max}</span>
                   </div>
                   <div>
                     <span className="text-slate-500 block text-[9px] uppercase">Med</span>
-                    <span className="text-emerald-400 font-semibold">{attr.summary.median}</span>
+                    <span className="text-sky-400 font-semibold">{attr.summary.median}</span>
                   </div>
                   <div>
                     <span className="text-slate-500 block text-[9px] uppercase">Avg</span>
-                    <span className="text-slate-300">{attr.summary.mean.toFixed(1)}</span>
+                    <span className={isDark ? 'text-slate-300' : 'text-slate-700'}>{attr.summary.mean.toFixed(1)}</span>
                   </div>
                 </div>
               )}
@@ -323,16 +359,19 @@ export const StudioHubSidebar: React.FC<StudioHubSidebarProps> = ({
                   return (
                     <div key={d.value} className="space-y-0.5">
                       <div className="flex items-center justify-between text-[11px]">
-                        <span className="text-slate-300 truncate max-w-[200px]" title={d.value}>
+                        <span
+                          className={`truncate max-w-[200px] ${isDark ? 'text-slate-300' : 'text-slate-700'}`}
+                          title={d.value}
+                        >
                           {d.value}
                         </span>
-                        <span className="font-mono text-cyan-300 font-medium shrink-0 ml-2">
+                        <span className={`font-mono font-medium shrink-0 ml-2 ${isDark ? 'text-sky-300' : 'text-sky-600'}`}>
                           {d.count.toLocaleString()}x ({pct.toFixed(1)}%)
                         </span>
                       </div>
-                      <div className="w-full bg-slate-800 h-1 rounded-full overflow-hidden">
+                      <div className={`w-full h-1 rounded-full overflow-hidden ${isDark ? 'bg-slate-800' : 'bg-slate-200'}`}>
                         <div
-                          className="bg-cyan-500 h-full rounded-full transition-all duration-300"
+                          className="bg-sky-500 h-full rounded-full transition-all duration-300"
                           style={{ width: `${Math.min(100, Math.max(0, pct))}%` }}
                         />
                       </div>
@@ -420,8 +459,12 @@ export const StudioHubSidebar: React.FC<StudioHubSidebarProps> = ({
       aria-label="Studio Hub Sidebar"
       aria-hidden={!isOpen}
       style={{ width: isOpen ? `${sidebarWidth}px` : undefined }}
-      className={`absolute right-0 top-0 bottom-0 z-30 bg-slate-900/98 backdrop-blur-md border-l border-slate-800 shadow-2xl flex flex-col transition-transform duration-200 ease-in-out ${
+      className={`absolute right-0 top-0 bottom-0 z-30 backdrop-blur-md border-l shadow-2xl flex flex-col transition-transform duration-200 ease-in-out ${
         isOpen ? 'translate-x-0' : 'translate-x-full'
+      } ${
+        isDark
+          ? 'bg-slate-900/98 border-slate-800 text-slate-100'
+          : 'bg-white/98 border-slate-200 text-slate-800'
       }`}
     >
       {/* Draggable Resizing Handle on Left Edge */}
@@ -430,15 +473,25 @@ export const StudioHubSidebar: React.FC<StudioHubSidebarProps> = ({
         aria-orientation="vertical"
         aria-label="Resize Sidebar"
         onMouseDown={handleResizeStart}
-        className="absolute -left-1.5 top-0 bottom-0 w-3 cursor-ew-resize group z-40 flex items-center justify-center hover:bg-emerald-500/10 active:bg-emerald-500/20 transition-colors"
+        className="absolute -left-1.5 top-0 bottom-0 w-3 cursor-ew-resize group z-40 flex items-center justify-center hover:bg-sky-500/10 active:bg-sky-500/20 transition-colors"
         title="Drag left/right to resize sidebar (320px - 720px)"
       >
-        <div className="w-1 h-8 rounded-full bg-slate-700 group-hover:bg-emerald-400 group-active:bg-emerald-300 transition-colors" />
+        <div className="w-1 h-8 rounded-full bg-slate-700 group-hover:bg-sky-400 group-active:bg-sky-300 transition-colors" />
       </div>
+
       {/* Sidebar Header with 4-Tab Navigation */}
-      <div className="h-16 px-4 border-b border-slate-800 flex items-center justify-between shrink-0 bg-slate-900/95">
+      <div
+        className={`h-16 px-4 border-b flex items-center justify-between shrink-0 ${
+          isDark ? 'bg-slate-900/95 border-slate-800' : 'bg-white/95 border-slate-200'
+        }`}
+      >
         {/* Navigation Tabs */}
-        <nav className="flex items-center gap-1 bg-slate-950/80 p-1 rounded-xl border border-slate-800/80" role="tablist">
+        <nav
+          className={`flex items-center gap-1 p-1 rounded-xl border ${
+            isDark ? 'bg-slate-950/80 border-slate-800/80' : 'bg-slate-100 border-slate-200'
+          }`}
+          role="tablist"
+        >
           {/* Tab 1: KPI */}
           <button
             type="button"
@@ -447,8 +500,12 @@ export const StudioHubSidebar: React.FC<StudioHubSidebarProps> = ({
             onClick={() => onTabChange('kpi')}
             className={`px-2.5 py-1.5 rounded-lg text-xs font-medium transition-all flex items-center gap-1.5 cursor-pointer ${
               activeTab === 'kpi'
-                ? 'bg-slate-800 text-emerald-400 font-semibold shadow-sm'
-                : 'text-slate-400 hover:text-slate-200'
+                ? isDark
+                  ? 'bg-slate-800 text-sky-400 border border-sky-500/30 font-semibold shadow-sm'
+                  : 'bg-white text-blue-600 border border-blue-300 font-semibold shadow-sm'
+                : isDark
+                ? 'text-slate-400 hover:text-slate-200'
+                : 'text-slate-600 hover:text-slate-900'
             }`}
           >
             <Layers className="w-3.5 h-3.5" />
@@ -463,13 +520,21 @@ export const StudioHubSidebar: React.FC<StudioHubSidebarProps> = ({
             onClick={() => onTabChange('variants')}
             className={`px-2.5 py-1.5 rounded-lg text-xs font-medium transition-all flex items-center gap-1.5 cursor-pointer ${
               activeTab === 'variants'
-                ? 'bg-slate-800 text-emerald-400 font-semibold shadow-sm'
-                : 'text-slate-400 hover:text-slate-200'
+                ? isDark
+                  ? 'bg-slate-800 text-sky-400 border border-sky-500/30 font-semibold shadow-sm'
+                  : 'bg-white text-blue-600 border border-blue-300 font-semibold shadow-sm'
+                : isDark
+                ? 'text-slate-400 hover:text-slate-200'
+                : 'text-slate-600 hover:text-slate-900'
             }`}
           >
             <Route className="w-3.5 h-3.5" />
             <span>Variants</span>
-            <span className="text-[10px] px-1.5 py-0.2 rounded-full bg-slate-800 text-slate-300 border border-slate-700/60 font-mono">
+            <span
+              className={`text-[10px] px-1.5 py-0.2 rounded-full font-mono ${
+                isDark ? 'bg-slate-800 text-slate-300 border border-slate-700/60' : 'bg-slate-200 text-slate-700 border border-slate-300'
+              }`}
+            >
               {variants.length}
             </span>
           </button>
@@ -482,14 +547,18 @@ export const StudioHubSidebar: React.FC<StudioHubSidebarProps> = ({
             onClick={() => onTabChange('inspector')}
             className={`px-2.5 py-1.5 rounded-lg text-xs font-medium transition-all flex items-center gap-1.5 cursor-pointer ${
               activeTab === 'inspector'
-                ? 'bg-slate-800 text-emerald-400 font-semibold shadow-sm'
-                : 'text-slate-400 hover:text-slate-200'
+                ? isDark
+                  ? 'bg-slate-800 text-sky-400 border border-sky-500/30 font-semibold shadow-sm'
+                  : 'bg-white text-blue-600 border border-blue-300 font-semibold shadow-sm'
+                : isDark
+                ? 'text-slate-400 hover:text-slate-200'
+                : 'text-slate-600 hover:text-slate-900'
             }`}
           >
             <Search className="w-3.5 h-3.5" />
             <span>Inspector</span>
             {selectedElement && (
-              <span className="w-1.5 h-1.5 rounded-full bg-teal-400 animate-pulse" />
+              <span className="w-1.5 h-1.5 rounded-full bg-sky-400 animate-pulse" />
             )}
           </button>
 
@@ -501,14 +570,18 @@ export const StudioHubSidebar: React.FC<StudioHubSidebarProps> = ({
             onClick={() => onTabChange('filters')}
             className={`px-2.5 py-1.5 rounded-lg text-xs font-medium transition-all flex items-center gap-1.5 cursor-pointer ${
               activeTab === 'filters'
-                ? 'bg-slate-800 text-emerald-400 font-semibold shadow-sm'
-                : 'text-slate-400 hover:text-slate-200'
+                ? isDark
+                  ? 'bg-slate-800 text-sky-400 border border-sky-500/30 font-semibold shadow-sm'
+                  : 'bg-white text-blue-600 border border-blue-300 font-semibold shadow-sm'
+                : isDark
+                ? 'text-slate-400 hover:text-slate-200'
+                : 'text-slate-600 hover:text-slate-900'
             }`}
           >
             <Filter className="w-3.5 h-3.5" />
             <span>Filters</span>
             {activeFilterCount > 0 && (
-              <span className="text-[10px] px-1.5 py-0.2 rounded-full bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 font-mono font-semibold">
+              <span className="text-[10px] px-1.5 py-0.2 rounded-full bg-sky-500/20 text-sky-400 border border-sky-500/30 font-mono font-semibold">
                 {activeFilterCount}
               </span>
             )}
@@ -519,7 +592,11 @@ export const StudioHubSidebar: React.FC<StudioHubSidebarProps> = ({
         <button
           type="button"
           onClick={onClose}
-          className="p-1.5 rounded-lg text-slate-400 hover:text-slate-200 hover:bg-slate-800 transition-colors cursor-pointer"
+          className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
+            isDark
+              ? 'text-slate-400 hover:text-slate-200 hover:bg-slate-800'
+              : 'text-slate-500 hover:text-slate-800 hover:bg-slate-100'
+          }`}
           aria-label="Close Studio Hub Drawer"
         >
           <X className="w-4 h-4" />
@@ -534,7 +611,7 @@ export const StudioHubSidebar: React.FC<StudioHubSidebarProps> = ({
         {activeTab === 'kpi' && (
           <div className="space-y-4">
             <div>
-              <h3 className="text-xs uppercase tracking-wider font-semibold text-slate-400">
+              <h3 className={`text-xs uppercase tracking-wider font-semibold ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>
                 Process Health & Ingestion KPIs
               </h3>
               <p className="text-[11px] text-slate-500 mt-0.5">
@@ -544,80 +621,106 @@ export const StudioHubSidebar: React.FC<StudioHubSidebarProps> = ({
 
             {/* 4 Primary KPI Cards */}
             <div className="grid grid-cols-2 gap-2.5">
-              <div className="bg-slate-800/60 p-3 rounded-xl border border-slate-700/60">
+              <div
+                className={`p-3 rounded-xl border ${
+                  isDark ? 'bg-slate-800/60 border-slate-700/60' : 'bg-slate-50 border-slate-200'
+                }`}
+              >
                 <div className="flex items-center gap-2 text-blue-400 mb-1">
                   <Layers className="w-4 h-4" />
                   <span className="text-[10px] uppercase font-semibold tracking-wider text-slate-400">
                     Total Cases
                   </span>
                 </div>
-                <div className="text-xl font-bold text-slate-100 font-mono">
+                <div className={`text-xl font-bold font-mono ${isDark ? 'text-slate-100' : 'text-slate-900'}`}>
                   {summary ? summary.total_cases.toLocaleString() : '-'}
                 </div>
               </div>
 
-              <div className="bg-slate-800/60 p-3 rounded-xl border border-slate-700/60">
+              <div
+                className={`p-3 rounded-xl border ${
+                  isDark ? 'bg-slate-800/60 border-slate-700/60' : 'bg-slate-50 border-slate-200'
+                }`}
+              >
                 <div className="flex items-center gap-2 text-amber-400 mb-1">
                   <Zap className="w-4 h-4" />
                   <span className="text-[10px] uppercase font-semibold tracking-wider text-slate-400">
                     Total Events
                   </span>
                 </div>
-                <div className="text-xl font-bold text-slate-100 font-mono">
+                <div className={`text-xl font-bold font-mono ${isDark ? 'text-slate-100' : 'text-slate-900'}`}>
                   {summary ? summary.total_events.toLocaleString() : '-'}
                 </div>
               </div>
 
-              <div className="bg-slate-800/60 p-3 rounded-xl border border-slate-700/60">
-                <div className="flex items-center gap-2 text-emerald-400 mb-1">
+              <div
+                className={`p-3 rounded-xl border ${
+                  isDark ? 'bg-slate-800/60 border-slate-700/60' : 'bg-slate-50 border-slate-200'
+                }`}
+              >
+                <div className="flex items-center gap-2 text-sky-400 mb-1">
                   <Activity className="w-4 h-4" />
                   <span className="text-[10px] uppercase font-semibold tracking-wider text-slate-400">
                     Activities
                   </span>
                 </div>
-                <div className="text-xl font-bold text-slate-100 font-mono">
+                <div className={`text-xl font-bold font-mono ${isDark ? 'text-slate-100' : 'text-slate-900'}`}>
                   {summary ? summary.total_activities.toLocaleString() : '-'}
                 </div>
               </div>
 
-              <div className="bg-slate-800/60 p-3 rounded-xl border border-slate-700/60">
-                <div className="flex items-center gap-2 text-purple-400 mb-1">
+              <div
+                className={`p-3 rounded-xl border ${
+                  isDark ? 'bg-slate-800/60 border-slate-700/60' : 'bg-slate-50 border-slate-200'
+                }`}
+              >
+                <div className="flex items-center gap-2 text-indigo-400 mb-1">
                   <GitFork className="w-4 h-4" />
                   <span className="text-[10px] uppercase font-semibold tracking-wider text-slate-400">
                     Trace Variants
                   </span>
                 </div>
-                <div className="text-xl font-bold text-slate-100 font-mono">
+                <div className={`text-xl font-bold font-mono ${isDark ? 'text-slate-100' : 'text-slate-900'}`}>
                   {summary ? summary.total_variants.toLocaleString() : '-'}
                 </div>
               </div>
             </div>
 
             {/* Average Lead Time Card */}
-            <div className="bg-gradient-to-br from-slate-800/80 to-slate-900/80 p-3.5 rounded-xl border border-slate-700/70 shadow-lg">
+            <div
+              className={`p-3.5 rounded-xl border shadow-lg ${
+                isDark
+                  ? 'bg-gradient-to-br from-slate-800/80 to-slate-900/80 border-slate-700/70'
+                  : 'bg-gradient-to-br from-blue-50/80 to-sky-50/80 border-blue-200'
+              }`}
+            >
               <div className="flex items-center justify-between mb-1">
-                <div className="flex items-center gap-2 text-teal-400">
+                <div className="flex items-center gap-2 text-sky-400">
                   <Clock className="w-4 h-4" />
-                  <span className="text-xs font-semibold text-slate-200">
+                  <span className={`text-xs font-semibold ${isDark ? 'text-slate-200' : 'text-slate-800'}`}>
                     Average End-to-End Lead Time
                   </span>
                 </div>
-                <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-teal-500/10 text-teal-300 border border-teal-500/20">
+                <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-sky-500/10 text-sky-400 border border-sky-500/20">
                   Cycle Time
                 </span>
               </div>
-              <div className="text-2xl font-bold text-teal-300 font-mono mt-1">
+              <div className={`text-2xl font-bold font-mono mt-1 ${isDark ? 'text-sky-300' : 'text-sky-600'}`}>
                 {summary && summary.human_avg_case_duration ? summary.human_avg_case_duration : '0s'}
               </div>
-              <p className="text-[11px] text-slate-400 mt-1">
+              <p className="text-[11px] text-slate-500 mt-1">
                 Measured from first registered activity to case completion
               </p>
             </div>
 
             {/* Ingestion & Invariant Notice */}
-            <div className="p-3 rounded-xl bg-slate-950/60 border border-slate-800 text-[11px] text-slate-400 space-y-1.5">
-              <div className="font-semibold text-slate-300 flex items-center gap-1.5">
-                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
+            <div
+              className={`p-3 rounded-xl border text-[11px] space-y-1.5 ${
+                isDark ? 'bg-slate-950/60 border-slate-800 text-slate-400' : 'bg-slate-50 border-slate-200 text-slate-600'
+              }`}
+            >
+              <div className={`font-semibold flex items-center gap-1.5 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>
+                <CheckCircle2 className="w-3.5 h-3.5 text-sky-400" />
                 <span>Deterministic Slicing Active</span>
               </div>
               <p>
@@ -634,20 +737,25 @@ export const StudioHubSidebar: React.FC<StudioHubSidebarProps> = ({
           <div className="space-y-3">
             <div className="flex items-center justify-between">
               <div>
-                <h3 className="text-xs uppercase tracking-wider font-semibold text-slate-400">
+                <h3 className={`text-xs uppercase tracking-wider font-semibold ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>
                   Execution Patterns
                 </h3>
                 <p className="text-[11px] text-slate-500">
-                  Click a variant to highlight its path with cyan glow
+                  Click a variant to highlight its execution path
                 </p>
               </div>
               {selectedVariantId !== null && (
                 <button
                   type="button"
                   onClick={() => onSelectVariant(null)}
-                  className="px-2 py-1 rounded text-xs font-medium bg-slate-800 hover:bg-slate-700 text-amber-400 border border-amber-500/30 flex items-center gap-1 transition-colors cursor-pointer"
+                  className={`px-2 py-1 rounded text-xs font-medium flex items-center gap-1 transition-colors cursor-pointer border ${
+                    isDark
+                      ? 'bg-slate-800 hover:bg-slate-700 text-amber-400 border-amber-500/30'
+                      : 'bg-amber-50 hover:bg-amber-100 text-amber-800 border-amber-200 shadow-xs'
+                  }`}
+                  title="Clear active variant canvas highlight"
                 >
-                  <FilterX className="w-3 h-3" />
+                  <FilterX className={`w-3 h-3 ${isDark ? 'text-amber-400' : 'text-amber-600'}`} />
                   <span>Clear</span>
                 </button>
               )}
@@ -665,25 +773,29 @@ export const StudioHubSidebar: React.FC<StudioHubSidebarProps> = ({
                     onClick={() => onSelectVariant(isSelected ? null : variant.id)}
                     className={`rounded-xl border p-3 transition-all cursor-pointer select-none ${
                       isSelected
-                        ? 'bg-slate-800/90 border-cyan-400 shadow-[0_0_14px_rgba(34,211,238,0.35)]'
-                        : 'bg-slate-800/40 border-slate-700/60 hover:bg-slate-800/70 hover:border-slate-600'
+                        ? `border-blue-500 ring-1 ring-blue-500/40 shadow-md shadow-blue-950/40 ${
+                            isDark ? 'bg-slate-800/90' : 'bg-blue-50/90'
+                          }`
+                        : isDark
+                        ? 'bg-slate-800/40 border-slate-700/60 hover:bg-slate-800/70 hover:border-slate-600'
+                        : 'bg-slate-50 border-slate-200 hover:bg-slate-100 hover:border-slate-300'
                     }`}
                   >
                     {/* Header Row: Variant badge, Happy Path badge, & case count */}
                     <div className="flex items-center justify-between gap-2 mb-2">
                       <div className="flex items-center gap-2 min-w-0">
-                        <span className="font-semibold text-xs text-slate-100">
+                        <span className={`font-semibold text-xs ${isDark ? 'text-slate-100' : 'text-slate-900'}`}>
                           Variant #{variant.id}
                         </span>
                         {isHappyPath && (
-                          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
-                            <Sparkles className="w-2.5 h-2.5 text-emerald-400" />
+                          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-sky-500/20 text-sky-400 border border-sky-500/30">
+                            <Sparkles className="w-2.5 h-2.5 text-sky-400" />
                             Happy Path
                           </span>
                         )}
                       </div>
                       <div className="flex items-center gap-2 shrink-0">
-                        <span className="font-mono text-xs font-semibold text-slate-200">
+                        <span className={`font-mono text-xs font-semibold ${isDark ? 'text-slate-200' : 'text-slate-700'}`}>
                           {variant.case_count} cases
                         </span>
                         <span className="text-[10px] text-slate-400 font-mono">
@@ -693,11 +805,11 @@ export const StudioHubSidebar: React.FC<StudioHubSidebarProps> = ({
                     </div>
 
                     {/* Progress distribution bar */}
-                    <div className="w-full h-1.5 bg-slate-900 rounded-full overflow-hidden mb-2.5">
+                    <div className={`w-full h-1.5 rounded-full overflow-hidden mb-2.5 ${isDark ? 'bg-slate-900' : 'bg-slate-200'}`}>
                       <div
                         className={`h-full rounded-full transition-all duration-300 ${
                           isHappyPath
-                            ? 'bg-gradient-to-r from-emerald-500 to-teal-400'
+                            ? 'bg-gradient-to-r from-blue-600 to-sky-400'
                             : 'bg-slate-500'
                         }`}
                         style={{ width: `${Math.min(100, Math.max(4, variant.percentage))}%` }}
@@ -709,7 +821,11 @@ export const StudioHubSidebar: React.FC<StudioHubSidebarProps> = ({
                       {variant.activities.map((act, stepIdx) => (
                         <React.Fragment key={`${variant.id}-${act}-${stepIdx}`}>
                           <span
-                            className="px-2 py-0.5 rounded bg-slate-900/90 border border-slate-700/70 text-[11px] text-slate-200 truncate max-w-[170px]"
+                            className={`px-2 py-0.5 rounded text-[11px] truncate max-w-[170px] border ${
+                              isDark
+                                ? 'bg-slate-900/90 border-slate-700/70 text-slate-200'
+                                : 'bg-white border-slate-200 text-slate-700'
+                            }`}
                             title={act}
                           >
                             {act}
@@ -722,7 +838,11 @@ export const StudioHubSidebar: React.FC<StudioHubSidebarProps> = ({
                     </div>
 
                     {/* Footer: Lead time & Case inspector toggle */}
-                    <div className="flex items-center justify-between text-[11px] text-slate-400 pt-2 border-t border-slate-700/40">
+                    <div
+                      className={`flex items-center justify-between text-[11px] pt-2 border-t ${
+                        isDark ? 'text-slate-400 border-slate-700/40' : 'text-slate-500 border-slate-200'
+                      }`}
+                    >
                       <span className="flex items-center gap-1">
                         <Clock className="w-3 h-3 text-slate-400" />
                         Avg: {variant.human_avg_case_duration}
@@ -730,7 +850,7 @@ export const StudioHubSidebar: React.FC<StudioHubSidebarProps> = ({
                       <button
                         type="button"
                         onClick={(e) => toggleVariantExpand(variant.id, e)}
-                        className="text-[10px] font-medium text-emerald-400 hover:text-emerald-300 flex items-center gap-1 cursor-pointer"
+                        className="text-[10px] font-medium text-sky-400 hover:text-sky-300 flex items-center gap-1 cursor-pointer"
                       >
                         <span>{isExpanded ? 'Hide Cases' : `View ${variant.sample_case_ids.length} Cases`}</span>
                         {isExpanded ? <ChevronDown className="w-3 h-3" /> : <ChevronRight className="w-3 h-3" />}
@@ -739,7 +859,11 @@ export const StudioHubSidebar: React.FC<StudioHubSidebarProps> = ({
 
                     {/* Expanded Case IDs list */}
                     {isExpanded && (
-                      <div className="mt-2 pt-2 border-t border-slate-800 space-y-1 animate-in fade-in duration-150">
+                      <div
+                        className={`mt-2 pt-2 border-t space-y-1 animate-in fade-in duration-150 ${
+                          isDark ? 'border-slate-800' : 'border-slate-200'
+                        }`}
+                      >
                         <div className="text-[10px] text-slate-500 font-mono mb-1">
                           Sample Case IDs:
                         </div>
@@ -747,7 +871,11 @@ export const StudioHubSidebar: React.FC<StudioHubSidebarProps> = ({
                           {variant.sample_case_ids.map((cid) => (
                             <span
                               key={cid}
-                              className="px-2 py-0.5 rounded bg-slate-950 font-mono text-[10px] text-slate-300 border border-slate-800"
+                              className={`px-2 py-0.5 rounded font-mono text-[10px] border ${
+                                isDark
+                                  ? 'bg-slate-950 text-slate-300 border-slate-800'
+                                  : 'bg-slate-100 text-slate-700 border-slate-200'
+                              }`}
                             >
                               {cid}
                             </span>
@@ -768,9 +896,13 @@ export const StudioHubSidebar: React.FC<StudioHubSidebarProps> = ({
         {activeTab === 'inspector' && (
           <div className="space-y-4">
             {!selectedElement ? (
-              <div className="text-center py-12 px-4 bg-slate-950/40 rounded-xl border border-slate-800 text-slate-400">
-                <Search className="w-8 h-8 mx-auto mb-2 text-slate-600" />
-                <div className="font-semibold text-slate-300 text-xs">No Element Selected</div>
+              <div
+                className={`text-center py-12 px-4 rounded-xl border ${
+                  isDark ? 'bg-slate-950/40 border-slate-800 text-slate-400' : 'bg-slate-50 border-slate-200 text-slate-600'
+                }`}
+              >
+                <Search className="w-8 h-8 mx-auto mb-2 text-slate-500" />
+                <div className={`font-semibold text-xs ${isDark ? 'text-slate-300' : 'text-slate-800'}`}>No Element Selected</div>
                 <p className="text-[11px] text-slate-500 mt-1 max-w-xs mx-auto">
                   Click any activity node or transition edge on the canvas to inspect its duration profile, case roster, and performers.
                 </p>
@@ -778,7 +910,11 @@ export const StudioHubSidebar: React.FC<StudioHubSidebarProps> = ({
             ) : selectedElement.type === 'edge' ? (
               /* EDGE INSPECTOR DETAILS */
               <div className="space-y-4">
-                <div className="bg-slate-800/70 p-3.5 rounded-xl border border-slate-700/70 space-y-2.5">
+                <div
+                  className={`p-3.5 rounded-xl border space-y-2.5 ${
+                    isDark ? 'bg-slate-800/70 border-slate-700/70' : 'bg-slate-50 border-slate-200'
+                  }`}
+                >
                   <div className="text-[10px] uppercase font-semibold tracking-wider text-slate-400 flex items-center justify-between">
                     <span>Transition Edge Inspector</span>
                     {edgeDetails?.severity === 'bottleneck' ? (
@@ -790,15 +926,15 @@ export const StudioHubSidebar: React.FC<StudioHubSidebarProps> = ({
                         Moderate Delay
                       </span>
                     ) : (
-                      <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-blue-500/20 text-blue-300 border border-blue-500/30">
                         Normal Speed
                       </span>
                     )}
                   </div>
                   <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2 text-sm font-bold text-slate-100 min-w-0">
+                    <div className={`flex items-center gap-2 text-sm font-bold min-w-0 ${isDark ? 'text-slate-100' : 'text-slate-900'}`}>
                       <span className="truncate">{edgeData?.source}</span>
-                      <ArrowRight className="w-4 h-4 text-teal-400 shrink-0" />
+                      <ArrowRight className="w-4 h-4 text-sky-400 shrink-0" />
                       <span className="truncate">{edgeData?.target}</span>
                     </div>
                     <button
@@ -807,7 +943,11 @@ export const StudioHubSidebar: React.FC<StudioHubSidebarProps> = ({
                         const caseIds = edgeDetails?.cases.map((c) => c.caseId) || [];
                         onFilterCases?.('edge', edgeData?.id || '', caseIds);
                       }}
-                      className="px-2.5 py-1 rounded-lg text-xs font-semibold text-cyan-300 bg-cyan-950/80 border border-cyan-500/40 hover:bg-cyan-900/60 transition-colors flex items-center gap-1.5 cursor-pointer shrink-0 shadow-xs"
+                      className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-colors flex items-center gap-1.5 cursor-pointer shrink-0 shadow-xs border ${
+                        isDark
+                          ? 'text-sky-300 bg-sky-950/80 border-sky-500/40 hover:bg-sky-900/60'
+                          : 'text-blue-700 bg-blue-50 border-blue-200 hover:bg-blue-100'
+                      }`}
                       title="Filter cases traversing this transition edge"
                     >
                       <Filter className="w-3 h-3" />
@@ -817,44 +957,48 @@ export const StudioHubSidebar: React.FC<StudioHubSidebarProps> = ({
                 </div>
 
                 {/* Duration Profile Table */}
-                <div className="bg-slate-950/80 p-3 rounded-xl border border-slate-800 space-y-2">
-                  <div className="flex items-center justify-between text-xs font-semibold text-slate-200">
+                <div
+                  className={`p-3 rounded-xl border space-y-2 ${
+                    isDark ? 'bg-slate-950/80 border-slate-800' : 'bg-slate-50 border-slate-200'
+                  }`}
+                >
+                  <div className={`flex items-center justify-between text-xs font-semibold ${isDark ? 'text-slate-200' : 'text-slate-800'}`}>
                     <span className="flex items-center gap-1.5">
-                      <Clock className="w-4 h-4 text-emerald-400" />
+                      <Clock className="w-4 h-4 text-sky-400" />
                       Duration Distribution
                     </span>
-                    <span className="text-[10px] font-normal text-emerald-400">Median Prioritized</span>
+                    <span className="text-[10px] font-normal text-sky-400">Median Prioritized</span>
                   </div>
                   <div className="grid grid-cols-2 gap-2 pt-1">
-                    <div className="bg-slate-900 p-2 rounded-lg border border-emerald-500/40">
-                      <div className="text-[9px] uppercase tracking-wider text-emerald-400 font-bold">
+                    <div className={`p-2 rounded-lg border ${isDark ? 'bg-slate-900 border-sky-500/40' : 'bg-white border-sky-300 shadow-xs'}`}>
+                      <div className="text-[9px] uppercase tracking-wider text-sky-400 font-bold">
                         Median Lead Time
                       </div>
-                      <div className="text-base font-bold text-emerald-300 font-mono mt-0.5">
+                      <div className={`text-base font-bold font-mono mt-0.5 ${isDark ? 'text-sky-300' : 'text-sky-700'}`}>
                         {edgeDetails?.humanMedianDuration || edgeData?.human_median_duration || '0s'}
                       </div>
                     </div>
-                    <div className="bg-slate-900 p-2 rounded-lg border border-slate-800">
+                    <div className={`p-2 rounded-lg border ${isDark ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200 shadow-xs'}`}>
                       <div className="text-[9px] uppercase tracking-wider text-slate-400 font-semibold">
                         Mean (Average)
                       </div>
-                      <div className="text-sm font-semibold text-slate-200 font-mono mt-0.5">
+                      <div className={`text-sm font-semibold font-mono mt-0.5 ${isDark ? 'text-slate-200' : 'text-slate-800'}`}>
                         {edgeDetails?.humanMeanDuration || edgeData?.human_mean_duration || '0s'}
                       </div>
                     </div>
-                    <div className="bg-slate-900 p-2 rounded-lg border border-slate-800">
+                    <div className={`p-2 rounded-lg border ${isDark ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200 shadow-xs'}`}>
                       <div className="text-[9px] uppercase tracking-wider text-slate-400 font-semibold">
                         Min (Fastest)
                       </div>
-                      <div className="text-sm font-medium text-slate-300 font-mono mt-0.5">
+                      <div className={`text-sm font-medium font-mono mt-0.5 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>
                         {edgeDetails?.humanMinDuration || '0s'}
                       </div>
                     </div>
-                    <div className="bg-slate-900 p-2 rounded-lg border border-slate-800">
+                    <div className={`p-2 rounded-lg border ${isDark ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200 shadow-xs'}`}>
                       <div className="text-[9px] uppercase tracking-wider text-slate-400 font-semibold">
                         Max (Slowest)
                       </div>
-                      <div className="text-sm font-medium text-slate-300 font-mono mt-0.5">
+                      <div className={`text-sm font-medium font-mono mt-0.5 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>
                         {edgeDetails?.humanMaxDuration || '0s'}
                       </div>
                     </div>
@@ -865,13 +1009,17 @@ export const StudioHubSidebar: React.FC<StudioHubSidebarProps> = ({
                 {renderAdditionalAttributesCard(edgeAttributeDistributions, 'transition edge')}
 
                 {/* Complete Searchable Case Roster Table with Dynamic Attribute Columns */}
-                <div className="bg-slate-950/80 p-3 rounded-xl border border-slate-800 space-y-2.5">
+                <div
+                  className={`p-3 rounded-xl border space-y-2.5 ${
+                    isDark ? 'bg-slate-950/80 border-slate-800' : 'bg-slate-50 border-slate-200'
+                  }`}
+                >
                   <div className="flex items-center justify-between">
-                    <div className="text-xs font-semibold text-slate-200">
+                    <div className={`text-xs font-semibold ${isDark ? 'text-slate-200' : 'text-slate-800'}`}>
                       Case Roster ({filteredCaseRoster.length} {filteredCaseRoster.length === 1 ? 'case' : 'cases'})
                     </div>
                     {dynamicAttributeKeys.length > 0 && (
-                      <span className="text-[10px] text-cyan-400 font-mono">
+                      <span className="text-[10px] text-sky-400 font-mono">
                         +{dynamicAttributeKeys.length} attribute {dynamicAttributeKeys.length === 1 ? 'col' : 'cols'}
                       </span>
                     )}
@@ -883,25 +1031,37 @@ export const StudioHubSidebar: React.FC<StudioHubSidebarProps> = ({
                       placeholder="Search Case ID, Performer, or Attributes..."
                       value={caseRosterSearch}
                       onChange={(e) => setCaseRosterSearch(e.target.value)}
-                      className="w-full pl-8 pr-3 py-1.5 text-xs bg-slate-900 rounded-lg border border-slate-800 text-slate-100 placeholder-slate-500 focus:outline-none focus:border-cyan-500"
+                      className={`w-full pl-8 pr-3 py-1.5 text-xs rounded-lg border focus:outline-none focus:border-sky-500 ${
+                        isDark
+                          ? 'bg-slate-900 border-slate-800 text-slate-100 placeholder-slate-500'
+                          : 'bg-white border-slate-200 text-slate-900 placeholder-slate-400'
+                      }`}
                     />
                   </div>
-                  <div className="overflow-x-auto rounded-xl border border-slate-800 bg-slate-900/60 max-h-72">
-                    <table className="w-full text-left text-xs whitespace-nowrap divide-y divide-slate-800">
-                      <thead className="bg-slate-900/95 text-[10px] uppercase tracking-wider text-slate-400 sticky top-0 z-10">
+                  <div
+                    className={`overflow-x-auto rounded-xl border max-h-72 ${
+                      isDark ? 'border-slate-800 bg-slate-900/60' : 'border-slate-200 bg-white'
+                    }`}
+                  >
+                    <table className={`w-full text-left text-xs whitespace-nowrap divide-y ${isDark ? 'divide-slate-800' : 'divide-slate-200'}`}>
+                      <thead
+                        className={`text-[10px] uppercase tracking-wider sticky top-0 z-10 ${
+                          isDark ? 'bg-slate-900/95 text-slate-400' : 'bg-slate-100 text-slate-600'
+                        }`}
+                      >
                         <tr>
                           <th className="px-3 py-2 font-semibold">Case ID</th>
                           <th className="px-3 py-2 font-semibold">Lead Time</th>
                           <th className="px-3 py-2 font-semibold">End Time</th>
                           <th className="px-3 py-2 font-semibold">Resource</th>
                           {dynamicAttributeKeys.map((attr) => (
-                            <th key={attr} className="px-3 py-2 font-semibold text-cyan-400">
+                            <th key={attr} className="px-3 py-2 font-semibold text-sky-400">
                               {attr}
                             </th>
                           ))}
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-slate-800/60 font-mono text-[11px]">
+                      <tbody className={`divide-y font-mono text-[11px] ${isDark ? 'divide-slate-800/60' : 'divide-slate-100'}`}>
                         {filteredCaseRoster.length === 0 ? (
                           <tr>
                             <td
@@ -913,13 +1073,18 @@ export const StudioHubSidebar: React.FC<StudioHubSidebarProps> = ({
                           </tr>
                         ) : (
                           filteredCaseRoster.map((c, i) => (
-                            <tr key={`${c.caseId}-${i}`} className="hover:bg-slate-800/40 transition-colors">
-                              <td className="px-3 py-1.5 text-slate-200 font-semibold">{c.caseId}</td>
-                              <td className="px-3 py-1.5 text-teal-400 font-semibold">{c.durationSeconds}s</td>
+                            <tr
+                              key={`${c.caseId}-${i}`}
+                              className={`transition-colors ${
+                                isDark ? 'hover:bg-slate-800/40' : 'hover:bg-slate-50'
+                              }`}
+                            >
+                              <td className={`px-3 py-1.5 font-semibold ${isDark ? 'text-slate-200' : 'text-slate-900'}`}>{c.caseId}</td>
+                              <td className="px-3 py-1.5 text-sky-400 font-semibold">{c.durationSeconds}s</td>
                               <td className="px-3 py-1.5 text-slate-400 font-sans text-[10px]">{c.endTime}</td>
-                              <td className="px-3 py-1.5 text-slate-300 font-sans">{c.resource || '-'}</td>
+                              <td className={`px-3 py-1.5 font-sans ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>{c.resource || '-'}</td>
                               {dynamicAttributeKeys.map((attr) => (
-                                <td key={attr} className="px-3 py-1.5 text-slate-300">
+                                <td key={attr} className={`px-3 py-1.5 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>
                                   {c.attributes?.[attr] !== undefined ? String(c.attributes[attr]) : '-'}
                                 </td>
                               ))}
@@ -935,11 +1100,15 @@ export const StudioHubSidebar: React.FC<StudioHubSidebarProps> = ({
               /* NODE INSPECTOR DETAILS */
               nodeData && (
                 <div className="space-y-4">
-                  <div className="bg-slate-800/70 p-3.5 rounded-xl border border-slate-700/70 space-y-2.5">
+                  <div
+                    className={`p-3.5 rounded-xl border space-y-2.5 ${
+                      isDark ? 'bg-slate-800/70 border-slate-700/70' : 'bg-slate-50 border-slate-200'
+                    }`}
+                  >
                     <div className="text-[10px] uppercase font-semibold tracking-wider text-slate-400 flex items-center justify-between">
                       <span>Activity Node Inspector</span>
                       {nodeData.is_start ? (
-                        <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-blue-500/20 text-blue-300 border border-blue-500/30">
                           Start Activity
                         </span>
                       ) : nodeData.is_end ? (
@@ -947,17 +1116,21 @@ export const StudioHubSidebar: React.FC<StudioHubSidebarProps> = ({
                           End Activity
                         </span>
                       ) : (
-                        <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-800 text-slate-300">
+                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${isDark ? 'bg-slate-800 text-slate-300' : 'bg-slate-200 text-slate-700'}`}>
                           Intermediate Step
                         </span>
                       )}
                     </div>
                     <div className="flex items-center justify-between gap-2">
-                      <div className="text-base font-bold text-slate-100 truncate">{nodeData.label}</div>
+                      <div className={`text-base font-bold truncate ${isDark ? 'text-slate-100' : 'text-slate-900'}`}>{nodeData.label}</div>
                       <button
                         type="button"
                         onClick={() => onFilterCases?.('node', nodeData.label || nodeData.id)}
-                        className="px-2.5 py-1 rounded-lg text-xs font-semibold text-emerald-300 bg-emerald-950/80 border border-emerald-500/40 hover:bg-emerald-900/60 transition-colors flex items-center gap-1.5 cursor-pointer shrink-0 shadow-xs"
+                        className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-colors flex items-center gap-1.5 cursor-pointer shrink-0 shadow-xs border ${
+                          isDark
+                            ? 'text-sky-300 bg-sky-950/80 border-sky-500/40 hover:bg-sky-900/60'
+                            : 'text-blue-700 bg-blue-50 border-blue-200 hover:bg-blue-100'
+                        }`}
                         title="Filter cases containing this activity"
                       >
                         <Filter className="w-3 h-3" />
@@ -968,19 +1141,19 @@ export const StudioHubSidebar: React.FC<StudioHubSidebarProps> = ({
 
                   {/* Volume Metrics */}
                   <div className="grid grid-cols-2 gap-2">
-                    <div className="bg-slate-950/80 p-2.5 rounded-xl border border-slate-800">
+                    <div className={`p-2.5 rounded-xl border ${isDark ? 'bg-slate-950/80 border-slate-800' : 'bg-slate-50 border-slate-200'}`}>
                       <div className="text-[10px] uppercase tracking-wider text-slate-400 font-medium">
                         Total Invocations
                       </div>
-                      <div className="text-lg font-bold text-slate-100 font-mono mt-0.5">
+                      <div className={`text-lg font-bold font-mono mt-0.5 ${isDark ? 'text-slate-100' : 'text-slate-900'}`}>
                         {nodeData.absolute_frequency.toLocaleString()}x
                       </div>
                     </div>
-                    <div className="bg-slate-950/80 p-2.5 rounded-xl border border-slate-800">
+                    <div className={`p-2.5 rounded-xl border ${isDark ? 'bg-slate-950/80 border-slate-800' : 'bg-slate-50 border-slate-200'}`}>
                       <div className="text-[10px] uppercase tracking-wider text-slate-400 font-medium">
                         Case Coverage
                       </div>
-                      <div className="text-lg font-bold text-slate-100 font-mono mt-0.5">
+                      <div className={`text-lg font-bold font-mono mt-0.5 ${isDark ? 'text-slate-100' : 'text-slate-900'}`}>
                         {nodeDetails ? `${nodeDetails.casePct.toFixed(1)}%` : '-'}
                       </div>
                     </div>
@@ -989,27 +1162,37 @@ export const StudioHubSidebar: React.FC<StudioHubSidebarProps> = ({
                   {/* Predecessors & Successors */}
                   {nodeDetails && (
                     <div className="grid grid-cols-2 gap-2 text-xs">
-                      <div className="bg-slate-950/80 p-2.5 rounded-xl border border-slate-800 space-y-1">
-                        <div className="font-semibold text-slate-300 flex items-center justify-between">
+                      <div className={`p-2.5 rounded-xl border space-y-1 ${isDark ? 'bg-slate-950/80 border-slate-800' : 'bg-slate-50 border-slate-200'}`}>
+                        <div className={`font-semibold flex items-center justify-between ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>
                           <span>Predecessors</span>
                           <span className="text-[10px] text-slate-500">{nodeDetails.inDegree}</span>
                         </div>
                         <div className="space-y-1 max-h-24 overflow-y-auto">
                           {nodeDetails.predecessors.map((p) => (
-                            <div key={p} className="p-1 rounded bg-slate-900 text-[11px] text-slate-300 truncate">
+                            <div
+                              key={p}
+                              className={`p-1 rounded text-[11px] truncate ${
+                                isDark ? 'bg-slate-900 text-slate-300' : 'bg-white text-slate-700 border border-slate-200'
+                              }`}
+                            >
                               {p}
                             </div>
                           ))}
                         </div>
                       </div>
-                      <div className="bg-slate-950/80 p-2.5 rounded-xl border border-slate-800 space-y-1">
-                        <div className="font-semibold text-slate-300 flex items-center justify-between">
+                      <div className={`p-2.5 rounded-xl border space-y-1 ${isDark ? 'bg-slate-950/80 border-slate-800' : 'bg-slate-50 border-slate-200'}`}>
+                        <div className={`font-semibold flex items-center justify-between ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>
                           <span>Successors</span>
                           <span className="text-[10px] text-slate-500">{nodeDetails.outDegree}</span>
                         </div>
                         <div className="space-y-1 max-h-24 overflow-y-auto">
                           {nodeDetails.successors.map((s) => (
-                            <div key={s} className="p-1 rounded bg-slate-900 text-[11px] text-slate-300 truncate">
+                            <div
+                              key={s}
+                              className={`p-1 rounded text-[11px] truncate ${
+                                isDark ? 'bg-slate-900 text-slate-300' : 'bg-white text-slate-700 border border-slate-200'
+                              }`}
+                            >
                               {s}
                             </div>
                           ))}
@@ -1020,8 +1203,12 @@ export const StudioHubSidebar: React.FC<StudioHubSidebarProps> = ({
 
                   {/* Resource Breakdown */}
                   {nodeDetails && nodeDetails.resources.length > 0 && (
-                    <div className="bg-slate-950/80 p-3 rounded-xl border border-slate-800 space-y-2">
-                      <div className="flex items-center justify-between text-xs font-semibold text-slate-200">
+                    <div
+                      className={`p-3 rounded-xl border space-y-2 ${
+                        isDark ? 'bg-slate-950/80 border-slate-800' : 'bg-slate-50 border-slate-200'
+                      }`}
+                    >
+                      <div className={`flex items-center justify-between text-xs font-semibold ${isDark ? 'text-slate-200' : 'text-slate-800'}`}>
                         <span>Assigned Resources ({nodeDetails.resources.length})</span>
                         <span className="text-[10px] text-slate-400 font-normal">Count &amp; Share</span>
                       </div>
@@ -1033,15 +1220,19 @@ export const StudioHubSidebar: React.FC<StudioHubSidebarProps> = ({
                             return (
                               <div
                                 key={r.name}
-                                className="p-2 rounded-lg bg-slate-900 border border-slate-800/80 text-[11px] space-y-1"
+                                className={`p-2 rounded-lg border text-[11px] space-y-1 ${
+                                  isDark ? 'bg-slate-900 border-slate-800/80' : 'bg-white border-slate-200 shadow-xs'
+                                }`}
                               >
                                 <div className="flex items-center justify-between">
-                                  <span className="text-slate-200 font-medium truncate max-w-[180px]">{r.name}</span>
-                                  <span className="font-mono text-emerald-400 font-semibold">{r.count}x ({pct}%)</span>
+                                  <span className={`font-medium truncate max-w-[180px] ${isDark ? 'text-slate-200' : 'text-slate-800'}`}>
+                                    {r.name}
+                                  </span>
+                                  <span className="font-mono text-sky-400 font-semibold">{r.count}x ({pct}%)</span>
                                 </div>
-                                <div className="w-full bg-slate-800 h-1 rounded-full overflow-hidden">
+                                <div className={`w-full h-1 rounded-full overflow-hidden ${isDark ? 'bg-slate-800' : 'bg-slate-200'}`}>
                                   <div
-                                    className="bg-emerald-500 h-full rounded-full"
+                                    className="bg-sky-500 h-full rounded-full"
                                     style={{ width: `${pct}%` }}
                                   />
                                 </div>
@@ -1067,7 +1258,7 @@ export const StudioHubSidebar: React.FC<StudioHubSidebarProps> = ({
         {activeTab === 'filters' && (
           <div className="space-y-4">
             <div>
-              <h3 className="text-xs uppercase tracking-wider font-semibold text-slate-400">
+              <h3 className={`text-xs uppercase tracking-wider font-semibold ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>
                 Case Slicing Engine
               </h3>
               <p className="text-[11px] text-slate-500 mt-0.5">
@@ -1076,10 +1267,14 @@ export const StudioHubSidebar: React.FC<StudioHubSidebarProps> = ({
             </div>
 
             {/* Mandatory Activities (CONTAINS) */}
-            <div className="bg-slate-950/80 p-3 rounded-xl border border-slate-800 space-y-2">
-              <div className="text-xs font-semibold text-slate-200 flex items-center justify-between">
+            <div
+              className={`p-3 rounded-xl border space-y-2 ${
+                isDark ? 'bg-slate-950/80 border-slate-800' : 'bg-slate-50 border-slate-200'
+              }`}
+            >
+              <div className={`text-xs font-semibold flex items-center justify-between ${isDark ? 'text-slate-200' : 'text-slate-800'}`}>
                 <span>Mandatory Activities (CONTAINS)</span>
-                <span className="text-[10px] text-emerald-400 font-mono">
+                <span className={`text-[10px] font-mono ${isDark ? 'text-blue-400' : 'text-blue-700'}`}>
                   {localMandatory.length} selected
                 </span>
               </div>
@@ -1092,14 +1287,31 @@ export const StudioHubSidebar: React.FC<StudioHubSidebarProps> = ({
                   return (
                     <label
                       key={`mand-${act}`}
-                      className="flex items-center gap-2 p-1.5 rounded bg-slate-900/70 hover:bg-slate-900 text-xs text-slate-300 cursor-pointer"
+                      className={`flex items-center gap-2 p-1.5 rounded text-xs cursor-pointer select-none transition-colors focus-within:ring-2 focus-within:ring-blue-500 ${
+                        isDark
+                          ? 'bg-slate-900/70 hover:bg-slate-900 text-slate-300'
+                          : 'bg-white hover:bg-slate-100 text-slate-700 border border-slate-200'
+                      }`}
                     >
                       <input
                         type="checkbox"
                         checked={checked}
                         onChange={() => toggleMandatory(act)}
-                        className="rounded accent-emerald-500 cursor-pointer"
+                        className="sr-only"
                       />
+                      <div
+                        className={`w-4 h-4 rounded flex items-center justify-center shrink-0 transition-colors border ${
+                          checked
+                            ? isDark
+                              ? 'bg-blue-600 border-blue-500 text-white'
+                              : 'bg-[#1e3a8a] border-[#1e3a8a] text-white'
+                            : isDark
+                              ? 'bg-slate-900 border-slate-700'
+                              : 'bg-white border-slate-300'
+                        }`}
+                      >
+                        {checked && <Check className="w-3 h-3 text-white stroke-[2.5]" />}
+                      </div>
                       <span className="truncate">{act}</span>
                     </label>
                   );
@@ -1108,10 +1320,14 @@ export const StudioHubSidebar: React.FC<StudioHubSidebarProps> = ({
             </div>
 
             {/* Excluded Activities (EXCLUDES) */}
-            <div className="bg-slate-950/80 p-3 rounded-xl border border-slate-800 space-y-2">
-              <div className="text-xs font-semibold text-slate-200 flex items-center justify-between">
+            <div
+              className={`p-3 rounded-xl border space-y-2 ${
+                isDark ? 'bg-slate-950/80 border-slate-800' : 'bg-slate-50 border-slate-200'
+              }`}
+            >
+              <div className={`text-xs font-semibold flex items-center justify-between ${isDark ? 'text-slate-200' : 'text-slate-800'}`}>
                 <span>Exclude Activities (EXCLUDES)</span>
-                <span className="text-[10px] text-rose-400 font-mono">
+                <span className={`text-[10px] font-mono ${isDark ? 'text-blue-400' : 'text-blue-700'}`}>
                   {localExcluded.length} selected
                 </span>
               </div>
@@ -1124,14 +1340,31 @@ export const StudioHubSidebar: React.FC<StudioHubSidebarProps> = ({
                   return (
                     <label
                       key={`excl-${act}`}
-                      className="flex items-center gap-2 p-1.5 rounded bg-slate-900/70 hover:bg-slate-900 text-xs text-slate-300 cursor-pointer"
+                      className={`flex items-center gap-2 p-1.5 rounded text-xs cursor-pointer select-none transition-colors focus-within:ring-2 focus-within:ring-blue-500 ${
+                        isDark
+                          ? 'bg-slate-900/70 hover:bg-slate-900 text-slate-300'
+                          : 'bg-white hover:bg-slate-100 text-slate-700 border border-slate-200'
+                      }`}
                     >
                       <input
                         type="checkbox"
                         checked={checked}
                         onChange={() => toggleExcluded(act)}
-                        className="rounded accent-rose-500 cursor-pointer"
+                        className="sr-only"
                       />
+                      <div
+                        className={`w-4 h-4 rounded flex items-center justify-center shrink-0 transition-colors border ${
+                          checked
+                            ? isDark
+                              ? 'bg-blue-600 border-blue-500 text-white'
+                              : 'bg-[#1e3a8a] border-[#1e3a8a] text-white'
+                            : isDark
+                              ? 'bg-slate-900 border-slate-700'
+                              : 'bg-white border-slate-300'
+                        }`}
+                      >
+                        {checked && <Check className="w-3 h-3 text-white stroke-[2.5]" />}
+                      </div>
                       <span className="truncate">{act}</span>
                     </label>
                   );
@@ -1140,8 +1373,12 @@ export const StudioHubSidebar: React.FC<StudioHubSidebarProps> = ({
             </div>
 
             {/* Process Endpoints (STARTS_WITH / ENDS_WITH) */}
-            <div className="bg-slate-950/80 p-3 rounded-xl border border-slate-800 space-y-2.5">
-              <div className="text-xs font-semibold text-slate-200">
+            <div
+              className={`p-3 rounded-xl border space-y-2.5 ${
+                isDark ? 'bg-slate-950/80 border-slate-800' : 'bg-slate-50 border-slate-200'
+              }`}
+            >
+              <div className={`text-xs font-semibold ${isDark ? 'text-slate-200' : 'text-slate-800'}`}>
                 Process Endpoints (STARTS_WITH / ENDS_WITH)
               </div>
               <div className="grid grid-cols-2 gap-2">
@@ -1150,7 +1387,9 @@ export const StudioHubSidebar: React.FC<StudioHubSidebarProps> = ({
                   <select
                     value={localStartAct}
                     onChange={(e) => setLocalStartAct(e.target.value)}
-                    className="w-full px-2 py-1.5 text-xs bg-slate-900 rounded-lg border border-slate-800 text-slate-200 focus:outline-none focus:border-teal-500"
+                    className={`w-full px-2 py-1.5 text-xs rounded-lg border focus:outline-none focus:border-sky-500 ${
+                      isDark ? 'bg-slate-900 border-slate-800 text-slate-200' : 'bg-white border-slate-200 text-slate-800'
+                    }`}
                   >
                     <option value="">Any Start</option>
                     {allActivities.map((act) => (
@@ -1165,7 +1404,9 @@ export const StudioHubSidebar: React.FC<StudioHubSidebarProps> = ({
                   <select
                     value={localEndAct}
                     onChange={(e) => setLocalEndAct(e.target.value)}
-                    className="w-full px-2 py-1.5 text-xs bg-slate-900 rounded-lg border border-slate-800 text-slate-200 focus:outline-none focus:border-teal-500"
+                    className={`w-full px-2 py-1.5 text-xs rounded-lg border focus:outline-none focus:border-sky-500 ${
+                      isDark ? 'bg-slate-900 border-slate-800 text-slate-200' : 'bg-white border-slate-200 text-slate-800'
+                    }`}
                   >
                     <option value="">Any End</option>
                     {allActivities.map((act) => (
@@ -1179,8 +1420,12 @@ export const StudioHubSidebar: React.FC<StudioHubSidebarProps> = ({
             </div>
 
             {/* Throughput Lead Time Range (seconds) */}
-            <div className="bg-slate-950/80 p-3 rounded-xl border border-slate-800 space-y-2">
-              <div className="text-xs font-semibold text-slate-200">
+            <div
+              className={`p-3 rounded-xl border space-y-2 ${
+                isDark ? 'bg-slate-950/80 border-slate-800' : 'bg-slate-50 border-slate-200'
+              }`}
+            >
+              <div className={`text-xs font-semibold ${isDark ? 'text-slate-200' : 'text-slate-800'}`}>
                 Throughput Cycle Time (Seconds)
               </div>
               <div className="grid grid-cols-2 gap-2">
@@ -1192,7 +1437,9 @@ export const StudioHubSidebar: React.FC<StudioHubSidebarProps> = ({
                     placeholder="Min Secs"
                     value={localMinDuration}
                     onChange={(e) => setLocalMinDuration(e.target.value)}
-                    className="w-full px-2.5 py-1.5 text-xs bg-slate-900 rounded-lg border border-slate-800 text-slate-200 focus:outline-none focus:border-teal-500"
+                    className={`w-full px-2.5 py-1.5 text-xs rounded-lg border focus:outline-none focus:border-sky-500 ${
+                      isDark ? 'bg-slate-900 border-slate-800 text-slate-200' : 'bg-white border-slate-200 text-slate-800'
+                    }`}
                   />
                 </div>
                 <div>
@@ -1203,15 +1450,21 @@ export const StudioHubSidebar: React.FC<StudioHubSidebarProps> = ({
                     placeholder="Max Secs"
                     value={localMaxDuration}
                     onChange={(e) => setLocalMaxDuration(e.target.value)}
-                    className="w-full px-2.5 py-1.5 text-xs bg-slate-900 rounded-lg border border-slate-800 text-slate-200 focus:outline-none focus:border-teal-500"
+                    className={`w-full px-2.5 py-1.5 text-xs rounded-lg border focus:outline-none focus:border-sky-500 ${
+                      isDark ? 'bg-slate-900 border-slate-800 text-slate-200' : 'bg-white border-slate-200 text-slate-800'
+                    }`}
                   />
                 </div>
               </div>
             </div>
 
             {/* Case ID Search */}
-            <div className="bg-slate-950/80 p-3 rounded-xl border border-slate-800 space-y-2">
-              <div className="text-xs font-semibold text-slate-200">
+            <div
+              className={`p-3 rounded-xl border space-y-2 ${
+                isDark ? 'bg-slate-950/80 border-slate-800' : 'bg-slate-50 border-slate-200'
+              }`}
+            >
+              <div className={`text-xs font-semibold ${isDark ? 'text-slate-200' : 'text-slate-800'}`}>
                 Filter by Case IDs (Comma-separated)
               </div>
               <input
@@ -1219,7 +1472,11 @@ export const StudioHubSidebar: React.FC<StudioHubSidebarProps> = ({
                 placeholder="e.g. CASE-101, CASE-104"
                 value={localCaseSearch}
                 onChange={(e) => setLocalCaseSearch(e.target.value)}
-                className="w-full px-3 py-1.5 text-xs bg-slate-900 rounded-lg border border-slate-800 text-slate-100 placeholder-slate-500 focus:outline-none focus:border-teal-500"
+                className={`w-full px-3 py-1.5 text-xs rounded-lg border focus:outline-none focus:border-sky-500 ${
+                  isDark
+                    ? 'bg-slate-900 border-slate-800 text-slate-100 placeholder-slate-500'
+                    : 'bg-white border-slate-200 text-slate-900 placeholder-slate-400'
+                }`}
               />
             </div>
 
@@ -1228,7 +1485,7 @@ export const StudioHubSidebar: React.FC<StudioHubSidebarProps> = ({
               <button
                 type="button"
                 onClick={handleApplyFilters}
-                className="flex-1 py-2 px-3 rounded-lg text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-500 transition-colors shadow-md shadow-emerald-950/40 cursor-pointer flex items-center justify-center gap-1.5"
+                className="flex-1 py-2 px-3 rounded-lg text-xs font-semibold text-white bg-blue-600 hover:bg-blue-500 transition-colors shadow-md shadow-blue-950/40 cursor-pointer flex items-center justify-center gap-1.5"
               >
                 <Check className="w-3.5 h-3.5" />
                 <span>Apply Slicing Filters</span>
@@ -1236,7 +1493,11 @@ export const StudioHubSidebar: React.FC<StudioHubSidebarProps> = ({
               <button
                 type="button"
                 onClick={handleResetFilters}
-                className="py-2 px-3 rounded-lg text-xs font-medium text-slate-400 hover:text-slate-200 bg-slate-800 hover:bg-slate-700 transition-colors cursor-pointer"
+                className={`py-2 px-3 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
+                  isDark
+                    ? 'text-slate-400 hover:text-slate-200 bg-slate-800 hover:bg-slate-700'
+                    : 'text-slate-600 hover:text-slate-900 bg-slate-100 hover:bg-slate-200'
+                }`}
                 title="Reset all filters"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
