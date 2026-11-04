@@ -13,21 +13,24 @@
   }
 }
 
-/* High-contrast canvas cursors with sharp black border for light theme */
+/* Light theme canvas: white-fill cursors with black outline — same shape as dark mode / OS default */
+
+/* --- Grab (open hand) --- */
 html:not(.dark) .react-flow__pane,
 html.light .react-flow__pane {
-  cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='%23ffffff' stroke='%23000000' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M18 11V6a2 2 0 0 0-4 0v5'/%3E%3Cpath d='M14 10V4a2 2 0 0 0-4 0v6'/%3E%3Cpath d='M10 10.5V6a2 2 0 0 0-4 0v8'/%3E%3Cpath d='M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15'/%3E%3C/svg%3E") 10 10, grab !important;
+  cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32' viewBox='0 0 32 32'%3E%3Cg fill='%23ffffff' stroke='%23000000' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M16 7 C16 5.9 15.1 5 14 5 C12.9 5 12 5.9 12 7 L12 17'/%3E%3Cpath d='M12 9 C12 7.9 11.1 7 10 7 C8.9 7 8 7.9 8 9 L8 18'/%3E%3Cpath d='M20 9 C20 7.9 19.1 7 18 7 C16.9 7 16 7.9 16 9 L16 7'/%3E%3Cpath d='M24 11 C24 9.9 23.1 9 22 9 C20.9 9 20 9.9 20 11 L20 9'/%3E%3Cpath d='M8 18 C8 18 7 20 7 22 C7 25.3 9.7 28 13 28 L19 28 C22.3 28 25 25.3 25 22 L25 15 C25 13.9 24.1 13 23 13 C21.9 13 21 13.9 21 15'/%3E%3C/g%3E%3C/svg%3E") 10 6, grab !important;
 }
 
+/* --- Grabbing (closed fist) --- */
 html:not(.dark) .react-flow__pane:active,
 html:not(.dark) .react-flow__pane.dragging,
 html.light .react-flow__pane:active,
 html.light .react-flow__pane.dragging {
-  cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='%23ffffff' stroke='%23000000' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M18 11V9a2 2 0 0 0-4 0v2'/%3E%3Cpath d='M14 10V8a2 2 0 0 0-4 0v2'/%3E%3Cpath d='M10 10V8a2 2 0 0 0-4 0v5'/%3E%3Cpath d='M18 10a2 2 0 1 1 4 0v4a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 17'/%3E%3C/svg%3E") 10 10, grabbing !important;
+  cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32' viewBox='0 0 32 32'%3E%3Cg fill='%23ffffff' stroke='%23000000' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='7' y='14' width='18' height='10' rx='3'/%3E%3Cpath d='M10 14 L10 11 C10 9.9 10.9 9 12 9 C13.1 9 14 9.9 14 11 L14 14'/%3E%3Cpath d='M14 14 L14 10 C14 8.9 14.9 8 16 8 C17.1 8 18 8.9 18 10 L18 14'/%3E%3Cpath d='M18 14 L18 11 C18 9.9 18.9 9 20 9 C21.1 9 22 9.9 22 11 L22 14'/%3E%3Cpath d='M7 17 C7 17 5 17 5 15 C5 13 7 13 7 13'/%3E%3C/g%3E%3C/svg%3E") 10 10, grabbing !important;
 }
 
-/* Fallback default cursor with black border across light canvas */
+/* --- Default arrow cursor (white + black outline) for light canvas --- */
 html:not(.dark) .react-flow,
 html.light .react-flow {
-  cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Cpath d='M4 2 L4 20 L9 15 L14 22 L17 20 L12 13 L18 13 Z' fill='%23ffffff' stroke='%23000000' stroke-width='1.75' stroke-linejoin='round'/%3E%3C/svg%3E") 3 3, default;
+  cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Cpath d='M4 2 L4 20 L9 15 L14 22 L17 20 L12 13 L18 13 Z' fill='%23ffffff' stroke='%23000000' stroke-width='1.5' stroke-linejoin='round'/%3E%3C/svg%3E") 3 2, default;
 }
