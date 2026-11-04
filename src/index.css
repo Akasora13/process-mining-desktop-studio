@@ -13,7 +13,7 @@
   }
 }
 
-/* Light theme canvas: white-fill cursors with black outline — same shape as dark mode / OS default */
+/* Light mode canvas – custom cursor matching OS shape, white fill with black outline */
 
 /* --- Grab (open hand) --- */
 html:not(.dark) .react-flow__pane,
