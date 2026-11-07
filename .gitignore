@@ -24,8 +24,19 @@ desktop-dist/
 *.app
 *.dmg
 
-# Internal agent teamwork logs
-.agents/teamwork/
+# Internal agent configs, rules, & orchestration files (Local workspace only)
+.agents/
+AGENTS.md
+PROJECT.md
+TEST_READY.md
+TEST_INFRA.md
+
+# Personal development notes & backlog (Local Obsidian vault only)
+docs/backlog/
+
+# Local temporary output logs
+stdout.txt
+stderr.txt
 
 # Editor directories and OS files
 .codex/
