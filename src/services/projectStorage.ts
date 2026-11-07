@@ -11,9 +11,110 @@ import type {
   DurationMetric,
   ProcessModelResult,
 } from '../types/processMining';
+import type { ConformanceRule, RuleType } from '../types/conformance';
 import { parseAndComputeDfg } from './tauriApi';
 
 export const PMS_SCHEMA_VERSION = '2.0.0' as const;
+
+export const VALID_RULE_TYPES = new Set<RuleType>([
+  'directly_follows',
+  'eventually_follows',
+  'mandatory',
+  'forbidden',
+  'sla_max_duration',
+]);
+
+/**
+ * Sanitizes and normalizes an array of conformance rules for .pms serialization/deserialization.
+ * Drops null/undefined or non-object entries, assigns fallback IDs, validates RuleType,
+ * and normalizes dual-accessor aliases (sourceActivity/activityA, targetActivity/activityB, enabled/isEnabled).
+ */
+export function sanitizeConformanceRules(rules: unknown): ConformanceRule[] {
+  if (!Array.isArray(rules)) return [];
+  const sanitized: ConformanceRule[] = [];
+
+  for (const r of rules) {
+    if (!r || typeof r !== 'object') continue;
+    const ruleObj = r as Record<string, any>;
+
+    const id =
+      typeof ruleObj.id === 'string' && ruleObj.id.trim()
+        ? ruleObj.id.trim()
+        : `rule_${Math.random().toString(36).slice(2, 9)}`;
+
+    const name =
+      typeof ruleObj.name === 'string' && ruleObj.name.trim()
+        ? ruleObj.name.trim()
+        : 'Untitled Rule';
+
+    const ruleType: RuleType = VALID_RULE_TYPES.has(ruleObj.ruleType)
+      ? ruleObj.ruleType
+      : 'mandatory';
+
+    const source =
+      typeof ruleObj.sourceActivity === 'string' && ruleObj.sourceActivity.trim()
+        ? ruleObj.sourceActivity.trim()
+        : typeof ruleObj.activityA === 'string' && ruleObj.activityA.trim()
+        ? ruleObj.activityA.trim()
+        : undefined;
+
+    const target =
+      typeof ruleObj.targetActivity === 'string' && ruleObj.targetActivity.trim()
+        ? ruleObj.targetActivity.trim()
+        : typeof ruleObj.activityB === 'string' && ruleObj.activityB.trim()
+        ? ruleObj.activityB.trim()
+        : undefined;
+
+    const maxDurationSeconds =
+      typeof ruleObj.maxDurationSeconds === 'number' &&
+      Number.isFinite(ruleObj.maxDurationSeconds) &&
+      ruleObj.maxDurationSeconds > 0
+        ? ruleObj.maxDurationSeconds
+        : undefined;
+
+    const minOccurrences =
+      typeof ruleObj.minOccurrences === 'number' &&
+      Number.isFinite(ruleObj.minOccurrences) &&
+      ruleObj.minOccurrences >= 1
+        ? Math.floor(ruleObj.minOccurrences)
+        : undefined;
+
+    const isEnabled =
+      ruleObj.isEnabled !== undefined
+        ? Boolean(ruleObj.isEnabled)
+        : ruleObj.enabled !== undefined
+        ? Boolean(ruleObj.enabled)
+        : true;
+
+    const description =
+      typeof ruleObj.description === 'string' && ruleObj.description.trim()
+        ? ruleObj.description.trim()
+        : undefined;
+
+    const createdAt =
+      typeof ruleObj.createdAt === 'number' && Number.isFinite(ruleObj.createdAt)
+        ? ruleObj.createdAt
+        : Date.now();
+
+    sanitized.push({
+      id,
+      name,
+      ruleType,
+      sourceActivity: source,
+      activityA: source,
+      targetActivity: target,
+      activityB: target,
+      maxDurationSeconds,
+      minOccurrences,
+      description,
+      enabled: isEnabled,
+      isEnabled,
+      createdAt,
+    });
+  }
+
+  return sanitized;
+}
 
 export interface SerializeProjectParams {
   name: string;
@@ -35,6 +136,8 @@ export interface SerializeProjectParams {
     selectedVariantId?: number | null;
     uiVersion?: string;
   };
+  /** Iteration 3: Conformance Rules State Persistence */
+  conformanceRules?: ConformanceRule[];
 }
 
 /**
@@ -139,6 +242,17 @@ export function validatePmsProject(data: unknown): PmsProjectFile {
         : undefined,
   };
 
+  // Validate optional conformance rules without rejecting files lacking them
+  let sanitizedRules: ConformanceRule[] | undefined = undefined;
+  if (obj.conformanceRules !== undefined && obj.conformanceRules !== null) {
+    if (Array.isArray(obj.conformanceRules)) {
+      sanitizedRules = sanitizeConformanceRules(obj.conformanceRules);
+    } else {
+      // Graceful fallback for non-array conformanceRules
+      sanitizedRules = [];
+    }
+  }
+
   const project: PmsProjectFile = {
     version: PMS_SCHEMA_VERSION,
     name: typeof obj.name === 'string' && obj.name.trim() ? obj.name.trim() : 'Process Mining Project',
@@ -170,6 +284,9 @@ export function validatePmsProject(data: unknown): PmsProjectFile {
     },
     filters: obj.filters && typeof obj.filters === 'object' ? obj.filters : {},
     uiState: sanitizedUiState,
+    ...(sanitizedRules !== undefined && sanitizedRules.length > 0
+      ? { conformanceRules: sanitizedRules }
+      : {}),
   };
 
   return project;
@@ -209,6 +326,9 @@ export function serializeProject(params: SerializeProjectParams): string {
     },
     filters: params.filters || {},
     uiState,
+    ...(params.conformanceRules && params.conformanceRules.length > 0
+      ? { conformanceRules: sanitizeConformanceRules(params.conformanceRules) }
+      : {}),
   };
 
   validatePmsProject(project);

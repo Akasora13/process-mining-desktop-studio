@@ -53,6 +53,10 @@ import UploadModal from './components/UploadModal';
 import OnboardingHub from './components/OnboardingHub';
 import SaveProjectModal from './components/SaveProjectModal';
 import RawDataViewerModal from './components/RawDataViewerModal';
+import type { AppViewMode } from './components/HeaderBar';
+import type { ConformanceRule, ConformanceAuditResult } from './types/conformance';
+import { evaluateConformance } from './services/tauriApi';
+import ConformanceStudio from './components/conformance/ConformanceStudio';
 
 export type ActiveDataset =
   | {
@@ -180,6 +184,12 @@ function ProcessMiningStudio() {
   const [simulationSpeed, setSimulationSpeed] = useState<0.5 | 1 | 2 | 5 | 10>(1);
   const [simulationTime, setSimulationTime] = useState<number>(0);
 
+  // Iteration 3 Conformance Checking State
+  const [activeView, setActiveView] = useState<AppViewMode>('discovery');
+  const [conformanceRules, setConformanceRules] = useState<ConformanceRule[]>([]);
+  const [conformanceResult, setConformanceResult] = useState<ConformanceAuditResult | null>(null);
+  const [isConformanceLoading, setIsConformanceLoading] = useState<boolean>(false);
+
   // Effective canvas lock: locked if manually locked OR when simulation is open
   const isEffectiveCanvasLocked = isCanvasLocked || isSimulationOpen;
 
@@ -306,6 +316,49 @@ function ProcessMiningStudio() {
       cancelAnimationFrame(animationFrameId);
     };
   }, [isPlaying, simulationSpeed, simBounds, isLooping]);
+
+  // Conformance Studio Rule & Viewport Handlers
+  const handleViewChange = useCallback(
+    (nextView: AppViewMode) => {
+      if (nextView === 'conformance' && isPlaying) {
+        setIsPlaying(false);
+      }
+      setActiveView(nextView);
+    },
+    [isPlaying]
+  );
+
+  // Reactive Conformance Audit Recalculation
+  useEffect(() => {
+    let isCancelled = false;
+
+    async function runAudit() {
+      if (slicedEvents.length === 0 || conformanceRules.length === 0) {
+        setConformanceResult(null);
+        return;
+      }
+
+      setIsConformanceLoading(true);
+      try {
+        const result = await evaluateConformance(slicedEvents, conformanceRules);
+        if (!isCancelled) {
+          setConformanceResult(result);
+        }
+      } catch (err) {
+        console.error('Conformance evaluation failed:', err);
+      } finally {
+        if (!isCancelled) {
+          setIsConformanceLoading(false);
+        }
+      }
+    }
+
+    runAudit();
+
+    return () => {
+      isCancelled = true;
+    };
+  }, [slicedEvents, conformanceRules]);
 
   // Canvas Viewport Actions
   const handleFitView = useCallback(() => {
@@ -615,6 +668,14 @@ function ProcessMiningStudio() {
       setSelectedEdgeId(null);
       setPopoverPosition(null);
       setProjectName(project.name);
+
+      // Hydrate Conformance Rules from project file
+      if (project.conformanceRules && Array.isArray(project.conformanceRules)) {
+        setConformanceRules(project.conformanceRules);
+      } else {
+        setConformanceRules([]);
+      }
+
       setCurrentDataset({
         type: 'project',
         name: project.name,
@@ -660,6 +721,7 @@ function ProcessMiningStudio() {
           durationMetric,
           selectedVariantId,
         },
+        conformanceRules,
       });
 
       const project = deserializeProject(serialized);
@@ -674,6 +736,7 @@ function ProcessMiningStudio() {
       metricMode,
       durationMetric,
       selectedVariantId,
+      conformanceRules,
     ]
   );
 
@@ -868,13 +931,16 @@ function ProcessMiningStudio() {
 
       {/* Top Navigation & KPI Summary Header */}
       <HeaderBar
+        activeView={activeView}
+        onViewChange={handleViewChange}
+        conformanceViolationCount={conformanceResult?.totalViolations ?? 0}
         summary={model?.summary ?? null}
         projectName={projectName}
         onImportClick={() => setIsUploadOpen(true)}
         onResetClick={handleReset}
         onToggleSidebar={() => setIsSidebarOpen((prev) => !prev)}
         isSidebarOpen={isSidebarOpen}
-        isLoading={loading}
+        isLoading={loading || isConformanceLoading}
         onSaveProjectClick={() => setIsSaveModalOpen(true)}
         onLoadProjectClick={handleLoadProjectClick}
         onViewRawDataClick={() => setIsRawDataOpen(true)}
@@ -889,8 +955,8 @@ function ProcessMiningStudio() {
         onToggleTheme={handleToggleTheme}
       />
 
-      {/* Collapsible Simulation Timeline Controller (Docked below HeaderBar) */}
-      {isSimulationOpen && (
+      {/* Collapsible Simulation Timeline Controller (Docked below HeaderBar, Discovery Only) */}
+      {activeView === 'discovery' && isSimulationOpen && (
         <SimulationTimelineController
           isPlaying={isPlaying}
           onTogglePlay={() => {
@@ -918,8 +984,17 @@ function ProcessMiningStudio() {
 
       {/* Main Viewport Container */}
       <div className="flex-1 relative flex overflow-hidden">
-        {/* React Flow Canvas Container */}
-        <div className={`flex-1 relative h-full w-full ${theme === 'dark' ? 'bg-[#0b1329]' : 'bg-[#f8fafc]'}`}>
+        {/* Process Discovery Viewport Panel */}
+        <div
+          id="view-discovery"
+          role="tabpanel"
+          aria-labelledby="tab-discovery"
+          className={`flex-1 relative flex overflow-hidden ${
+            activeView === 'discovery' ? 'flex' : 'hidden'
+          }`}
+        >
+          {/* React Flow Canvas Container */}
+          <div className={`flex-1 relative h-full w-full ${theme === 'dark' ? 'bg-[#0b1329]' : 'bg-[#f8fafc]'}`}>
           {/* Floating Control Toolbar */}
           <div className="absolute top-4 left-4 z-10 pointer-events-none">
             <ControlToolbar
@@ -1080,6 +1155,31 @@ function ProcessMiningStudio() {
           theme={theme}
         />
       </div>
+
+      {/* Conformance Audit Studio Viewport Panel */}
+      <div
+        id="view-conformance"
+        role="tabpanel"
+        aria-labelledby="tab-conformance"
+        className={`flex-1 relative flex flex-col overflow-hidden ${
+          activeView === 'conformance' ? 'flex' : 'hidden'
+        } ${theme === 'dark' ? 'bg-[#0b1329] text-slate-100' : 'bg-[#f8fafc] text-slate-800'}`}
+      >
+        <ConformanceStudio
+          rules={conformanceRules}
+          onRulesChange={setConformanceRules}
+          auditResult={conformanceResult}
+          isLoading={isConformanceLoading}
+          events={slicedEvents}
+          allActivities={allActivities}
+          datasetName={projectName || currentDataset?.name || 'Current Dataset'}
+          totalDatasetCases={model?.summary.total_cases}
+          theme={theme}
+          onOpenUpload={() => setIsUploadOpen(true)}
+          onLoadSample={handleSelectSampleDataset}
+        />
+      </div>
+    </div>
 
       {/* CSV File Upload Wizard Modal */}
       <UploadModal

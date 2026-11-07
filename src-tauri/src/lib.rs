@@ -1,3 +1,4 @@
+pub mod conformance;
 pub mod process_mining;
 
 use process_mining::{FilterCriteria, ProcessModelResult};
@@ -64,6 +65,44 @@ fn load_sample_dataset(
     process_mining::build_process_model_extended(&filtered_events, activity_pct, path_pct, selected_variant, true)
 }
 
+#[tauri::command]
+fn evaluate_conformance(
+    csv_content: String,
+    case_col: String,
+    activity_col: String,
+    time_col: String,
+    rules: Vec<conformance::ConformanceRule>,
+    filter_criteria: Option<FilterCriteria>,
+) -> Result<conformance::ConformanceAuditResult, String> {
+    let events = if csv_content.trim().is_empty() {
+        const SAMPLE_CSV: &str = include_str!("../sample_data/loan_application.csv");
+        process_mining::parse_csv_to_events(SAMPLE_CSV, "case_id", "activity", "timestamp")?
+    } else {
+        process_mining::parse_csv_to_events(&csv_content, &case_col, &activity_col, &time_col)?
+    };
+
+    let filtered_events = match filter_criteria {
+        Some(ref criteria) if !criteria.is_empty() => process_mining::slice_event_log(&events, criteria),
+        _ => events,
+    };
+
+    Ok(conformance::evaluate_conformance(&filtered_events, &rules))
+}
+
+#[tauri::command]
+fn evaluate_sample_conformance(
+    rules: Vec<conformance::ConformanceRule>,
+    filter_criteria: Option<FilterCriteria>,
+) -> Result<conformance::ConformanceAuditResult, String> {
+    const SAMPLE_CSV: &str = include_str!("../sample_data/loan_application.csv");
+    let events = process_mining::parse_csv_to_events(SAMPLE_CSV, "case_id", "activity", "timestamp")?;
+    let filtered_events = match filter_criteria {
+        Some(ref criteria) if !criteria.is_empty() => process_mining::slice_event_log(&events, criteria),
+        _ => events,
+    };
+    Ok(conformance::evaluate_conformance(&filtered_events, &rules))
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -74,7 +113,9 @@ pub fn run() {
         )
         .invoke_handler(tauri::generate_handler![
             parse_and_compute_dfg,
-            load_sample_dataset
+            load_sample_dataset,
+            evaluate_conformance,
+            evaluate_sample_conformance
         ])
         .setup(|_app| {
             Ok(())
@@ -119,6 +160,64 @@ T1,Review,2026-09-01 10:30:00
         assert_eq!(res.summary.total_activities, 2);
         assert_eq!(res.edges.len(), 1);
         assert_eq!(res.edges[0].id, "Apply->Review");
+    }
+
+    #[test]
+    fn test_ipc_evaluate_conformance() {
+        let csv = "\
+case_id,activity,timestamp
+C1,Submit,2026-09-01 10:00:00
+C1,Approve,2026-09-01 11:00:00
+";
+        let rule = conformance::ConformanceRule {
+            id: "R1".to_string(),
+            name: "Submit mandatory".to_string(),
+            rule_type: conformance::RuleType::Mandatory,
+            activity_a: Some("Submit".to_string()),
+            activity_b: None,
+            max_duration_seconds: None,
+            min_occurrences: Some(1),
+            description: None,
+            is_enabled: true,
+            created_at: None,
+        };
+
+        let res = evaluate_conformance(
+            csv.to_string(),
+            "case_id".to_string(),
+            "activity".to_string(),
+            "timestamp".to_string(),
+            vec![rule],
+            None,
+        ).expect("should evaluate conformance via IPC command");
+
+        assert_eq!(res.total_cases, 1);
+        assert_eq!(res.overall_fitness, 1.0);
+        assert_eq!(res.compliant_cases, 1);
+        assert_eq!(res.total_violations, 0);
+    }
+
+    #[test]
+    fn test_ipc_evaluate_sample_conformance() {
+        let rule = conformance::ConformanceRule {
+            id: "R1".to_string(),
+            name: "Loan Application Processed".to_string(),
+            rule_type: conformance::RuleType::Mandatory,
+            activity_a: Some("Submit Application".to_string()),
+            activity_b: None,
+            max_duration_seconds: None,
+            min_occurrences: Some(1),
+            description: None,
+            is_enabled: true,
+            created_at: None,
+        };
+
+        let res = evaluate_sample_conformance(vec![rule], None)
+            .expect("should evaluate sample dataset conformance");
+
+        assert_eq!(res.total_cases, 15);
+        assert_eq!(res.compliant_cases, 15);
+        assert_eq!(res.overall_fitness, 1.0);
     }
 }
 

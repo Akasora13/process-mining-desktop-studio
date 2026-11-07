@@ -41,6 +41,18 @@ import './tier5_adversarial_2.js';
 import './tier5_adversarial_dominant_backbone.js';
 import './tier5_adversarial_dynamic_attributes.js';
 
+// Iteration 3: Conformance Checking & SOP Audit Studio Imports
+import './conformance/test_conformance_engine_parity.js';
+import './conformance/adversarial_conformance_m1_challenger.js';
+import './conformance/empirical_challenger2_m2_audit.js';
+import './conformance/empirical_challenger1_m3.js';
+import './conformance/tier1_feature_coverage.js';
+import './conformance/tier2_boundary_corner.js';
+import './conformance/tier3_cross_feature.js';
+import './conformance/tier4_real_world_scenarios.js';
+import './conformance/tier5_adversarial_backend.js';
+import './conformance/tier5_adversarial_frontend.js';
+
 async function runAllTests() {
   const tests = TestRegistry.getTests();
   console.log(`\n======================================================`);

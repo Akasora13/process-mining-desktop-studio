@@ -20,8 +20,16 @@ import type {
   SimulationToken,
   TraceVariant,
 } from '../types/processMining';
+import type {
+  ConformanceAuditResult,
+  ConformanceRule,
+} from '../types/conformance';
+import {
+  evaluateConformance as evaluateConformanceFallback,
+} from './conformanceEngine';
 
 export type * from '../types/processMining';
+export type * from '../types/conformance';
 
 /**
  * Embedded sample dataset fallback matching `public/loan_application.csv`.
@@ -1633,3 +1641,115 @@ export async function parseAndComputeDfg(params: ParseCsvParams): Promise<Proces
   );
   return normalizeModelResult(res);
 }
+
+export interface EvaluateConformanceParams {
+  csvContent?: string;
+  caseCol?: string;
+  activityCol?: string;
+  timeCol?: string;
+  events?: EventRecord[];
+  rules: ConformanceRule[];
+  filterCriteria?: FilterCriteria;
+}
+
+/**
+ * Normalizes ConformanceAuditResult ensuring both property variations are populated.
+ */
+export function normalizeConformanceResult(res: ConformanceAuditResult): ConformanceAuditResult {
+  if (res.overallFitness !== undefined && res.overallFitnessScore === undefined) {
+    res.overallFitnessScore = Math.round(res.overallFitness * 1000) / 10;
+  }
+  if (res.overallFitnessScore !== undefined && res.overallFitness === undefined) {
+    res.overallFitness = res.overallFitnessScore / 100.0;
+  }
+  if (res.compliantCases !== undefined && res.compliantCasesCount === undefined) {
+    res.compliantCasesCount = res.compliantCases;
+  }
+  if (res.compliantCasesCount !== undefined && res.compliantCases === undefined) {
+    res.compliantCases = res.compliantCasesCount;
+  }
+  if (res.nonCompliantCases !== undefined && res.nonCompliantCasesCount === undefined) {
+    res.nonCompliantCasesCount = res.nonCompliantCases;
+  }
+  if (res.nonCompliantCasesCount !== undefined && res.nonCompliantCases === undefined) {
+    res.nonCompliantCases = res.nonCompliantCasesCount;
+  }
+  if (res.totalViolations !== undefined && res.totalViolationsCount === undefined) {
+    res.totalViolationsCount = res.totalViolations;
+  }
+  if (res.totalViolationsCount !== undefined && res.totalViolations === undefined) {
+    res.totalViolations = res.totalViolationsCount;
+  }
+  if (res.ruleResults && !res.ruleEvaluations) {
+    res.ruleEvaluations = res.ruleResults;
+  }
+  if (res.ruleEvaluations && !res.ruleResults) {
+    res.ruleResults = res.ruleEvaluations;
+  }
+  if (res.caseAuditRecords && !res.caseRecords) {
+    res.caseRecords = res.caseAuditRecords;
+  }
+  if (res.caseRecords && !res.caseAuditRecords) {
+    res.caseAuditRecords = res.caseRecords;
+  }
+  return res;
+}
+
+/**
+ * Evaluates business rule conformance across event logs.
+ * Supports dual invocation signature:
+ * 1. evaluateConformance(params: EvaluateConformanceParams)
+ * 2. evaluateConformance(events: EventRecord[], rules: ConformanceRule[])
+ */
+export async function evaluateConformance(
+  paramsOrEvents: EvaluateConformanceParams | EventRecord[],
+  maybeRules?: ConformanceRule[]
+): Promise<ConformanceAuditResult> {
+  // 1. Resolve arguments into unified EvaluateConformanceParams
+  let params: EvaluateConformanceParams;
+  if (Array.isArray(paramsOrEvents)) {
+    params = {
+      events: paramsOrEvents,
+      rules: maybeRules || [],
+    };
+  } else {
+    params = paramsOrEvents;
+  }
+
+  // 2. Desktop Tauri Runtime execution
+  if (isTauriEnvironment() && (params.csvContent !== undefined || !params.events)) {
+    try {
+      const res = await invoke<ConformanceAuditResult>('evaluate_conformance', {
+        csvContent: params.csvContent ?? '',
+        caseCol: params.caseCol ?? 'case_id',
+        activityCol: params.activityCol ?? 'activity',
+        timeCol: params.timeCol ?? 'timestamp',
+        rules: params.rules,
+        filterCriteria: params.filterCriteria,
+      });
+      return normalizeConformanceResult(res);
+    } catch (err) {
+      console.warn('Tauri invoke evaluate_conformance failed, falling back to browser engine:', err);
+    }
+  }
+
+  // 3. Browser / Node.js test harness fallback
+  let events: EventRecord[];
+  if (params.events) {
+    events = params.events;
+  } else {
+    const csvContent = params.csvContent ?? DEFAULT_SAMPLE_CSV;
+    const caseCol = params.caseCol ?? 'case_id';
+    const activityCol = params.activityCol ?? 'activity';
+    const timeCol = params.timeCol ?? 'timestamp';
+    events = parseCsvToEvents(csvContent, caseCol, activityCol, timeCol);
+  }
+
+  if (params.filterCriteria) {
+    events = sliceEventLog(events, params.filterCriteria);
+  }
+
+  const result = evaluateConformanceFallback(events, params.rules);
+  return normalizeConformanceResult(result);
+}
+

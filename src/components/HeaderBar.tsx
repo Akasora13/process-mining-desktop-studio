@@ -17,6 +17,8 @@ import {
 } from 'lucide-react';
 import type { ProcessMiningSummary, FilterCriteria } from '../types/processMining';
 
+export type AppViewMode = 'discovery' | 'conformance';
+
 export interface HeaderBarProps {
   summary: ProcessMiningSummary | null | undefined;
   onImportClick: () => void;
@@ -38,6 +40,10 @@ export interface HeaderBarProps {
   onToggleSimulation?: () => void;
   theme?: 'dark' | 'light';
   onToggleTheme?: () => void;
+  // Iteration 3 Conformance Navigation Props
+  activeView?: AppViewMode;
+  onViewChange?: (view: AppViewMode) => void;
+  conformanceViolationCount?: number;
 }
 
 export const HeaderBar: React.FC<HeaderBarProps> = ({
@@ -60,6 +66,9 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
   onToggleSimulation,
   theme = 'light',
   onToggleTheme,
+  activeView = 'discovery',
+  onViewChange,
+  conformanceViolationCount,
 }) => {
   const hasActiveFilters = Boolean(
     filterCriteria &&
@@ -108,10 +117,63 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
           ) : null}
         </div>
 
+        {/* Top View Switcher Segmented Control */}
+        <nav
+          role="tablist"
+          aria-label="Workspace Views"
+          className="flex items-center p-1 rounded-xl bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-inner shrink-0"
+        >
+          <button
+            type="button"
+            role="tab"
+            id="tab-discovery"
+            aria-selected={activeView === 'discovery'}
+            aria-controls="view-discovery"
+            onClick={() => onViewChange?.('discovery')}
+            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all flex items-center gap-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 ${
+              activeView === 'discovery'
+                ? 'bg-white text-blue-700 shadow-sm border border-slate-200/80 dark:bg-slate-800 dark:text-sky-300 dark:border-slate-700'
+                : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200 hover:bg-slate-200/50 dark:hover:bg-slate-800/50 border border-transparent'
+            }`}
+            title="Switch to Process Discovery Graph and Variant Analyzer"
+          >
+            <span className="text-sm leading-none" aria-hidden="true">🗺️</span>
+            <span className="hidden lg:inline">Process Discovery</span>
+            <span className="inline lg:hidden hidden sm:inline">Discovery</span>
+          </button>
+
+          <button
+            type="button"
+            role="tab"
+            id="tab-conformance"
+            aria-selected={activeView === 'conformance'}
+            aria-controls="view-conformance"
+            onClick={() => onViewChange?.('conformance')}
+            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all flex items-center gap-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 ${
+              activeView === 'conformance'
+                ? 'bg-white text-blue-700 shadow-sm border border-slate-200/80 dark:bg-slate-800 dark:text-sky-300 dark:border-slate-700'
+                : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200 hover:bg-slate-200/50 dark:hover:bg-slate-800/50 border border-transparent'
+            }`}
+            title="Switch to Conformance Checking and SOP Audit Studio"
+          >
+            <span className="text-sm leading-none" aria-hidden="true">🛡️</span>
+            <span className="hidden lg:inline">Conformance Audit</span>
+            <span className="inline lg:hidden hidden sm:inline">Audit</span>
+            {conformanceViolationCount !== undefined && conformanceViolationCount > 0 && (
+              <span
+                className="px-1.5 py-0.2 rounded-full text-[10px] font-mono tabular-nums bg-rose-500/15 text-rose-600 dark:text-rose-400 border border-rose-500/30 font-bold ml-0.5"
+                title={`${conformanceViolationCount} rule violations detected`}
+              >
+                {conformanceViolationCount > 99 ? '99+' : conformanceViolationCount}
+              </span>
+            )}
+          </button>
+        </nav>
+
         {/* Action Controls */}
         <div className="flex items-center gap-2 min-w-max">
           {/* Simulation Toggle Button */}
-          {onToggleSimulation && (
+          {activeView === 'discovery' && onToggleSimulation && (
             <button
               type="button"
               onClick={onToggleSimulation}
@@ -237,22 +299,24 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
             <span>Import CSV</span>
           </button>
 
-          {/* Toggle Sidebar Button */}
-          <button
-            type="button"
-            onClick={onToggleSidebar}
-            aria-pressed={isSidebarOpen}
-            className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors flex items-center gap-1.5 border cursor-pointer ${
-              isSidebarOpen
-                ? 'bg-sky-500/15 text-sky-600 dark:text-sky-300 border-sky-500/40'
-                : 'bg-slate-100 text-slate-700 hover:text-slate-900 border-slate-200 hover:bg-slate-200 dark:bg-slate-800/80 dark:text-slate-300 dark:hover:text-white dark:border-slate-700/80 dark:hover:bg-slate-700'
-            }`}
-            title={isSidebarOpen ? 'Collapse Studio Hub Drawer' : 'Expand Studio Hub Drawer'}
-            aria-label="Toggle Studio Hub Drawer"
-          >
-            <PanelRight className="w-3.5 h-3.5" />
-            <span className="hidden md:inline">Studio Hub</span>
-          </button>
+          {/* Toggle Sidebar Button (Discovery Only) */}
+          {activeView === 'discovery' && (
+            <button
+              type="button"
+              onClick={onToggleSidebar}
+              aria-pressed={isSidebarOpen}
+              className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors flex items-center gap-1.5 border cursor-pointer ${
+                isSidebarOpen
+                  ? 'bg-sky-500/15 text-sky-600 dark:text-sky-300 border-sky-500/40'
+                  : 'bg-slate-100 text-slate-700 hover:text-slate-900 border-slate-200 hover:bg-slate-200 dark:bg-slate-800/80 dark:text-slate-300 dark:hover:text-white dark:border-slate-700/80 dark:hover:bg-slate-700'
+              }`}
+              title={isSidebarOpen ? 'Collapse Studio Hub Drawer' : 'Expand Studio Hub Drawer'}
+              aria-label="Toggle Studio Hub Drawer"
+            >
+              <PanelRight className="w-3.5 h-3.5" />
+              <span className="hidden md:inline">Studio Hub</span>
+            </button>
+          )}
         </div>
       </header>
 

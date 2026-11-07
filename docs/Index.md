@@ -22,11 +22,17 @@ Selamat datang di dokumentasi teknis dan produk **Process Mining Desktop Studio*
 * 📄 **[[PRD - Iteration 2]]**
   *Dokumen Spesifikasi Produk Iterasi 2: Simulasi Token 60 FPS SVG Centering, Canvas Auto-Lock, Slicing Multi-Dimensi, Ingesti Atribut Dinamis, Persistensi Proyek (.pms Schema 2.0.0), dan Algoritma Dominant Backbone.*
 
+* 🛡️ **[[PRD - Iteration 3 Conformance Checking]]**
+  *Dokumen Spesifikasi Produk & Arsitektur Iterasi 3: Dedicated Conformance Checking Studio, Visual Declarative Rule Builder, Non-blocking Rule Validator, dan Pelacakan Kasus Pelanggar (Celonis-style).*
+
 * ⚙️ **[[Architecture & Technical Design]]**
   *Detail rekayasa perangkat lunak: arsitektur Tauri v2 + Native Rust backend, skema IPC (Tauri Commands), layouting ELK.js, serta pipeline kalkulasi data.*
 
 * 📊 **[[Data Dictionary & Sample Dataset]]**
   *Kamus data event log, struktur dataset bawaan `loan_application.csv`, dan pemetaan varian proses pinjaman kredit.*
+
+* 📋 **[[BACKLOG]]**
+  *Daftar fitur, pertimbangan logika lanjutan (conditional rules, HITL baseline synthesis, BPMN importer), dan ide yang ditunda untuk rilis mendatang.*
 
 ---
 

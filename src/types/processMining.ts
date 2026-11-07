@@ -191,6 +191,8 @@ export interface PmsProjectFile {
     selectedVariantId: number | null;
     uiVersion?: string;
   };
+  /** Iteration 3: Conformance Rules State Persistence */
+  conformanceRules?: import('./conformance').ConformanceRule[];
 }
 
 // =============================================================================
@@ -228,3 +230,9 @@ export interface EventRecord {
   resource?: string;
   attributes?: Record<string, string | number>;
 }
+
+// =============================================================================
+// 8. Iteration 3 Conformance Checking & SOP Audit Contracts
+// =============================================================================
+export * from './conformance';
+
