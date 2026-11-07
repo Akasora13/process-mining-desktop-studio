@@ -28,6 +28,7 @@ desktop-dist/
 .agents/teamwork/
 
 # Editor directories and OS files
+.codex/
 .vscode/*
 !.vscode/extensions.json
 .idea

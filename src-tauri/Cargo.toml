@@ -1,5 +1,5 @@
 [package]
-name = "app"
+name = "process-mining"
 version = "0.1.0"
 description = "Process Mining Desktop Studio"
 authors = ["you"]

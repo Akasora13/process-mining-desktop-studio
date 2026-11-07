@@ -13,24 +13,150 @@
   }
 }
 
-/* Light mode canvas – custom cursor matching OS shape, white fill with black outline */
+/* ==========================================================================
+   Process Mining Studio — Bespoke High-Precision Cursor System
+   Architecturally balanced across Light Mode and Dark Mode.
+   Features custom precision arrow, pointing hand, canvas grab & grabbing,
+   node move cross, locked canvas indicator, and high-contrast text I-beam.
+   ========================================================================== */
 
-/* --- Grab (open hand) --- */
-html:not(.dark) .react-flow__pane,
-html.light .react-flow__pane {
-  cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32' viewBox='0 0 32 32'%3E%3Cg fill='%23ffffff' stroke='%23000000' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M16 7 C16 5.9 15.1 5 14 5 C12.9 5 12 5.9 12 7 L12 17'/%3E%3Cpath d='M12 9 C12 7.9 11.1 7 10 7 C8.9 7 8 7.9 8 9 L8 18'/%3E%3Cpath d='M20 9 C20 7.9 19.1 7 18 7 C16.9 7 16 7.9 16 9 L16 7'/%3E%3Cpath d='M24 11 C24 9.9 23.1 9 22 9 C20.9 9 20 9.9 20 11 L20 9'/%3E%3Cpath d='M8 18 C8 18 7 20 7 22 C7 25.3 9.7 28 13 28 L19 28 C22.3 28 25 25.3 25 22 L25 15 C25 13.9 24.1 13 23 13 C21.9 13 21 13.9 21 15'/%3E%3C/g%3E%3C/svg%3E") 10 6, grab !important;
+/* --------------------------------------------------------------------------
+   1. LIGHT MODE CURSORS (Studio Porcelain & Obsidian Slate)
+   -------------------------------------------------------------------------- */
+
+/* Default pointer for general workspace & canvas */
+html:not(.dark),
+html.light,
+html:not(.dark) body,
+html.light body,
+html:not(.dark) .react-flow,
+html.light .react-flow {
+  cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='28' height='28' viewBox='0 0 28 28' fill='none'%3E%3Cg filter='drop-shadow(0 1.5px 2px rgba(15,23,42,0.35))'%3E%3Cpath d='M2 2 L2 21.5 L7 17 L11.2 25.5 L14.5 24 L10.2 15.5 L17.5 15.5 Z' fill='%230f172a' stroke='%23ffffff' stroke-width='1.5' stroke-linejoin='round' stroke-linecap='round'/%3E%3C/g%3E%3C/svg%3E") 2 2, default;
 }
 
-/* --- Grabbing (closed fist) --- */
+/* Interactive elements: buttons, clickable tabs, variant rows, edge badges */
+html:not(.dark) button:not(:disabled),
+html.light button:not(:disabled),
+html:not(.dark) [role="button"]:not([aria-disabled="true"]),
+html.light [role="button"]:not([aria-disabled="true"]),
+html:not(.dark) .cursor-pointer,
+html.light .cursor-pointer,
+html:not(.dark) a,
+html.light a,
+html:not(.dark) select,
+html.light select,
+html:not(.dark) input[type="range"],
+html.light input[type="range"],
+html:not(.dark) input[type="checkbox"],
+html.light input[type="checkbox"],
+html:not(.dark) .react-flow__edge,
+html.light .react-flow__edge,
+html:not(.dark) .react-flow__edge-text,
+html.light .react-flow__edge-text {
+  cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='28' height='28' viewBox='0 0 28 28' fill='none'%3E%3Cg filter='drop-shadow(0 1.5px 2px rgba(15,23,42,0.3))'%3E%3Cpath d='M8 24 C6 20 5 17 5 17 C3.5 15 2 13.5 2 12 C2 10.5 3.5 10 5 11 C6 11.8 6.5 12.8 6.5 11 L6.5 4 C6.5 2.5 8 1.8 9.5 2.5 C10 3 10 3.8 10 4.5 L10 9 C10 8.5 12.5 8.2 13.5 9.5 C13.5 10 16 9.8 17 11 C17 11.5 19.5 12 20 13.5 C20 15 19.5 18.5 18 21.5 L15 24 Z' fill='%230f172a' stroke='%23ffffff' stroke-width='1.5' stroke-linejoin='round' stroke-linecap='round'/%3E%3Cline x1='10' y1='12' x2='13.5' y2='12' stroke='%23ffffff' stroke-width='1' stroke-linecap='round' stroke-opacity='0.4'/%3E%3Cline x1='13.5' y1='13' x2='17' y2='13' stroke='%23ffffff' stroke-width='1' stroke-linecap='round' stroke-opacity='0.4'/%3E%3Cline x1='8' y1='24' x2='15' y2='24' stroke='%230284c7' stroke-width='2.5' stroke-linecap='round'/%3E%3C/g%3E%3C/svg%3E") 8 2, pointer !important;
+}
+
+/* Canvas navigation: open hand for graph panning */
+html:not(.dark) .react-flow__pane,
+html.light .react-flow__pane {
+  cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='28' height='28' viewBox='0 0 28 28' fill='none'%3E%3Cg filter='drop-shadow(0 1.5px 2px rgba(15,23,42,0.25))'%3E%3Cpath d='M10 24 C7.5 19 5.5 16 3 13 C2 11.5 3.5 10 5 11 C6.5 12.5 8.5 14 8.5 14 L8.5 5 C8.5 3.8 10 3.2 11.5 4 C11.8 4.2 12 4.6 12 5 L12 9 C12 8 13.2 7 14.5 7.5 C15.5 8 15.5 8.8 15.5 9.5 L15.5 10 C15.8 9 17 8.5 18 9 C19 9.5 19.2 10.5 19.2 11.5 L19.2 12 C19.5 11 20.8 10.8 21.5 11.5 C22.5 12.2 22.5 13.5 22.5 14.5 C22.5 17 21 20 18 24 Z' fill='%23ffffff' stroke='%230f172a' stroke-width='1.5' stroke-linejoin='round' stroke-linecap='round'/%3E%3Cline x1='12' y1='10' x2='12' y2='14' stroke='%23cbd5e1' stroke-width='1' stroke-linecap='round'/%3E%3Cline x1='15.5' y1='10.5' x2='15.5' y2='14.5' stroke='%23cbd5e1' stroke-width='1' stroke-linecap='round'/%3E%3Cline x1='10' y1='24' x2='18' y2='24' stroke='%230284c7' stroke-width='2.5' stroke-linecap='round'/%3E%3C/g%3E%3C/svg%3E") 14 14, grab !important;
+}
+
+/* Canvas panning active: closed fist */
 html:not(.dark) .react-flow__pane:active,
 html:not(.dark) .react-flow__pane.dragging,
 html.light .react-flow__pane:active,
 html.light .react-flow__pane.dragging {
-  cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32' viewBox='0 0 32 32'%3E%3Cg fill='%23ffffff' stroke='%23000000' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='7' y='14' width='18' height='10' rx='3'/%3E%3Cpath d='M10 14 L10 11 C10 9.9 10.9 9 12 9 C13.1 9 14 9.9 14 11 L14 14'/%3E%3Cpath d='M14 14 L14 10 C14 8.9 14.9 8 16 8 C17.1 8 18 8.9 18 10 L18 14'/%3E%3Cpath d='M18 14 L18 11 C18 9.9 18.9 9 20 9 C21.1 9 22 9.9 22 11 L22 14'/%3E%3Cpath d='M7 17 C7 17 5 17 5 15 C5 13 7 13 7 13'/%3E%3C/g%3E%3C/svg%3E") 10 10, grabbing !important;
+  cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='28' height='28' viewBox='0 0 28 28' fill='none'%3E%3Cg filter='drop-shadow(0 1.5px 2px rgba(15,23,42,0.3))'%3E%3Cpath d='M10 24 C8 20 6.5 16 4.5 12 C5.5 10.5 8 9.5 11 9.5 C12 9.5 14.5 9 15.5 9.5 C16.5 9.5 18.5 9.8 19.5 10.5 C20.5 11.5 22 13 22 14.5 C22 17 20.5 20.5 18 24 Z' fill='%23ffffff' stroke='%230f172a' stroke-width='1.5' stroke-linejoin='round' stroke-linecap='round'/%3E%3Cpath d='M4.5 13 C6 12 9 12.5 13.5 12.5 C15 12.5 16 13.5 16 14.5 C16 15.8 14.8 16.5 13.5 16.5 L7.5 16.5' fill='%23f1f5f9' stroke='%230f172a' stroke-width='1.5' stroke-linejoin='round' stroke-linecap='round'/%3E%3Cline x1='12' y1='9.5' x2='12' y2='12.5' stroke='%23cbd5e1' stroke-width='1' stroke-linecap='round'/%3E%3Cline x1='15.5' y1='9.5' x2='15.5' y2='12.5' stroke='%23cbd5e1' stroke-width='1' stroke-linecap='round'/%3E%3Cline x1='10' y1='24' x2='18' y2='24' stroke='%230284c7' stroke-width='2.5' stroke-linecap='round'/%3E%3C/g%3E%3C/svg%3E") 14 14, grabbing !important;
 }
 
-/* --- Default arrow cursor (white + black outline) for light canvas --- */
-html:not(.dark) .react-flow,
-html.light .react-flow {
-  cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Cpath d='M4 2 L4 20 L9 15 L14 22 L17 20 L12 13 L18 13 Z' fill='%23ffffff' stroke='%23000000' stroke-width='1.5' stroke-linejoin='round'/%3E%3C/svg%3E") 3 2, default;
+/* Draggable activity nodes */
+html:not(.dark) .react-flow__node.draggable,
+html.light .react-flow__node.draggable {
+  cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='28' height='28' viewBox='0 0 28 28' fill='none'%3E%3Cg filter='drop-shadow(0 1.5px 2px rgba(15,23,42,0.3))'%3E%3Cpath d='M14 2 L17.5 5.5 L15 5.5 L15 13 L22.5 13 L22.5 10.5 L26 14 L22.5 17.5 L22.5 15 L15 15 L15 22.5 L17.5 22.5 L14 26 L10.5 22.5 L13 22.5 L13 15 L5.5 15 L5.5 17.5 L2 14 L5.5 10.5 L5.5 13 L13 13 L13 5.5 L10.5 5.5 Z' fill='%230f172a' stroke='%23ffffff' stroke-width='1.5' stroke-linejoin='round'/%3E%3Ccircle cx='14' cy='14' r='2' fill='%230f172a' stroke='%23ffffff' stroke-width='0.75'/%3E%3C/g%3E%3C/svg%3E") 14 14, move;
+}
+html:not(.dark) .react-flow__node.draggable:active,
+html:not(.dark) .react-flow__node.draggable.dragging,
+html.light .react-flow__node.draggable:active,
+html.light .react-flow__node.draggable.dragging {
+  cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='28' height='28' viewBox='0 0 28 28' fill='none'%3E%3Cg filter='drop-shadow(0 1.5px 2px rgba(15,23,42,0.3))'%3E%3Cpath d='M10 24 C8 20 6.5 16 4.5 12 C5.5 10.5 8 9.5 11 9.5 C12 9.5 14.5 9 15.5 9.5 C16.5 9.5 18.5 9.8 19.5 10.5 C20.5 11.5 22 13 22 14.5 C22 17 20.5 20.5 18 24 Z' fill='%23ffffff' stroke='%230f172a' stroke-width='1.5' stroke-linejoin='round' stroke-linecap='round'/%3E%3Cpath d='M4.5 13 C6 12 9 12.5 13.5 12.5 C15 12.5 16 13.5 16 14.5 C16 15.8 14.8 16.5 13.5 16.5 L7.5 16.5' fill='%23f1f5f9' stroke='%230f172a' stroke-width='1.5' stroke-linejoin='round' stroke-linecap='round'/%3E%3Cline x1='12' y1='9.5' x2='12' y2='12.5' stroke='%23cbd5e1' stroke-width='1' stroke-linecap='round'/%3E%3Cline x1='15.5' y1='9.5' x2='15.5' y2='12.5' stroke='%23cbd5e1' stroke-width='1' stroke-linecap='round'/%3E%3Cline x1='10' y1='24' x2='18' y2='24' stroke='%230284c7' stroke-width='2.5' stroke-linecap='round'/%3E%3C/g%3E%3C/svg%3E") 14 14, grabbing !important;
+}
+
+/* Disabled & not-allowed controls */
+html:not(.dark) button:disabled,
+html.light button:disabled,
+html:not(.dark) [disabled],
+html.light [disabled],
+html:not(.dark) .cursor-not-allowed,
+html.light .cursor-not-allowed {
+  cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='28' height='28' viewBox='0 0 28 28' fill='none'%3E%3Cg filter='drop-shadow(0 1.5px 2px rgba(15,23,42,0.35))'%3E%3Cpath d='M2 2 L2 21.5 L7 17 L11.2 25.5 L14.5 24 L10.2 15.5 L17.5 15.5 Z' fill='%230f172a' stroke='%23ffffff' stroke-width='1.5' stroke-linejoin='round' stroke-linecap='round'/%3E%3Cg transform='translate(13, 11)'%3E%3Ccircle cx='5.5' cy='5.5' r='5' fill='%23ef4444' stroke='%23ffffff' stroke-width='1.25'/%3E%3Cline x1='2.5' y1='2.5' x2='8.5' y2='8.5' stroke='%23ffffff' stroke-width='1.5' stroke-linecap='round'/%3E%3C/g%3E%3C/g%3E%3C/svg%3E") 2 2, not-allowed !important;
+}
+
+/* Text editing & search inputs */
+html:not(.dark) input[type="text"],
+html.light input[type="text"],
+html:not(.dark) input:not([type]),
+html.light input:not([type]),
+html:not(.dark) textarea,
+html.light textarea {
+  cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none'%3E%3Cg filter='drop-shadow(0 1px 2px rgba(15,23,42,0.3))'%3E%3Cpath d='M7 4 L17 4 M12 4 L12 20 M7 20 L17 20' stroke='%23ffffff' stroke-width='3.5' stroke-linecap='round'/%3E%3Cpath d='M7 4 L17 4 M12 4 L12 20 M7 20 L17 20' stroke='%230f172a' stroke-width='1.5' stroke-linecap='round'/%3E%3C/g%3E%3C/svg%3E") 12 12, text;
+}
+
+
+/* --------------------------------------------------------------------------
+   2. DARK MODE CURSORS (Obsidian & Luminescent Cyan)
+   -------------------------------------------------------------------------- */
+
+/* Default pointer for general workspace & canvas */
+html.dark,
+html.dark body,
+html.dark .react-flow {
+  cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='28' height='28' viewBox='0 0 28 28' fill='none'%3E%3Cg filter='drop-shadow(0 1.5px 3px rgba(0,0,0,0.75))'%3E%3Cpath d='M2 2 L2 21.5 L7 17 L11.2 25.5 L14.5 24 L10.2 15.5 L17.5 15.5 Z' fill='%23f8fafc' stroke='%23020617' stroke-width='1.5' stroke-linejoin='round' stroke-linecap='round'/%3E%3C/g%3E%3C/svg%3E") 2 2, default;
+}
+
+/* Interactive elements: buttons, clickable tabs, variant rows, edge badges */
+html.dark button:not(:disabled),
+html.dark [role="button"]:not([aria-disabled="true"]),
+html.dark .cursor-pointer,
+html.dark a,
+html.dark select,
+html.dark input[type="range"],
+html.dark input[type="checkbox"],
+html.dark .react-flow__edge,
+html.dark .react-flow__edge-text {
+  cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='28' height='28' viewBox='0 0 28 28' fill='none'%3E%3Cg filter='drop-shadow(0 1.5px 3px rgba(0,0,0,0.8))'%3E%3Cpath d='M8 24 C6 20 5 17 5 17 C3.5 15 2 13.5 2 12 C2 10.5 3.5 10 5 11 C6 11.8 6.5 12.8 6.5 11 L6.5 4 C6.5 2.5 8 1.8 9.5 2.5 C10 3 10 3.8 10 4.5 L10 9 C10 8.5 12.5 8.2 13.5 9.5 C13.5 10 16 9.8 17 11 C17 11.5 19.5 12 20 13.5 C20 15 19.5 18.5 18 21.5 L15 24 Z' fill='%23f8fafc' stroke='%23020617' stroke-width='1.5' stroke-linejoin='round' stroke-linecap='round'/%3E%3Cline x1='10' y1='12' x2='13.5' y2='12' stroke='%23020617' stroke-width='1' stroke-linecap='round' stroke-opacity='0.3'/%3E%3Cline x1='13.5' y1='13' x2='17' y2='13' stroke='%23020617' stroke-width='1' stroke-linecap='round' stroke-opacity='0.3'/%3E%3Cline x1='8' y1='24' x2='15' y2='24' stroke='%2338bdf8' stroke-width='2.5' stroke-linecap='round'/%3E%3C/g%3E%3C/svg%3E") 8 2, pointer !important;
+}
+
+/* Canvas navigation: open hand for graph panning */
+html.dark .react-flow__pane {
+  cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='28' height='28' viewBox='0 0 28 28' fill='none'%3E%3Cg filter='drop-shadow(0 1.5px 3px rgba(0,0,0,0.8))'%3E%3Cpath d='M10 24 C7.5 19 5.5 16 3 13 C2 11.5 3.5 10 5 11 C6.5 12.5 8.5 14 8.5 14 L8.5 5 C8.5 3.8 10 3.2 11.5 4 C11.8 4.2 12 4.6 12 5 L12 9 C12 8 13.2 7 14.5 7.5 C15.5 8 15.5 8.8 15.5 9.5 L15.5 10 C15.8 9 17 8.5 18 9 C19 9.5 19.2 10.5 19.2 11.5 L19.2 12 C19.5 11 20.8 10.8 21.5 11.5 C22.5 12.2 22.5 13.5 22.5 14.5 C22.5 17 21 20 18 24 Z' fill='%231e293b' stroke='%23f8fafc' stroke-width='1.5' stroke-linejoin='round' stroke-linecap='round'/%3E%3Cline x1='12' y1='10' x2='12' y2='14' stroke='%2338bdf8' stroke-width='1' stroke-linecap='round' stroke-opacity='0.6'/%3E%3Cline x1='15.5' y1='10.5' x2='15.5' y2='14.5' stroke='%2338bdf8' stroke-width='1' stroke-linecap='round' stroke-opacity='0.6'/%3E%3Cline x1='10' y1='24' x2='18' y2='24' stroke='%2338bdf8' stroke-width='2.5' stroke-linecap='round'/%3E%3C/g%3E%3C/svg%3E") 14 14, grab !important;
+}
+
+/* Canvas panning active: closed fist */
+html.dark .react-flow__pane:active,
+html.dark .react-flow__pane.dragging {
+  cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='28' height='28' viewBox='0 0 28 28' fill='none'%3E%3Cg filter='drop-shadow(0 1.5px 3px rgba(0,0,0,0.8))'%3E%3Cpath d='M10 24 C8 20 6.5 16 4.5 12 C5.5 10.5 8 9.5 11 9.5 C12 9.5 14.5 9 15.5 9.5 C16.5 9.5 18.5 9.8 19.5 10.5 C20.5 11.5 22 13 22 14.5 C22 17 20.5 20.5 18 24 Z' fill='%231e293b' stroke='%23f8fafc' stroke-width='1.5' stroke-linejoin='round' stroke-linecap='round'/%3E%3Cpath d='M4.5 13 C6 12 9 12.5 13.5 12.5 C15 12.5 16 13.5 16 14.5 C16 15.8 14.8 16.5 13.5 16.5 L7.5 16.5' fill='%230f172a' stroke='%23f8fafc' stroke-width='1.5' stroke-linejoin='round' stroke-linecap='round'/%3E%3Cline x1='12' y1='9.5' x2='12' y2='12.5' stroke='%2338bdf8' stroke-width='1' stroke-linecap='round' stroke-opacity='0.6'/%3E%3Cline x1='15.5' y1='9.5' x2='15.5' y2='12.5' stroke='%2338bdf8' stroke-width='1' stroke-linecap='round' stroke-opacity='0.6'/%3E%3Cline x1='10' y1='24' x2='18' y2='24' stroke='%2338bdf8' stroke-width='2.5' stroke-linecap='round'/%3E%3C/g%3E%3C/svg%3E") 14 14, grabbing !important;
+}
+
+/* Draggable activity nodes */
+html.dark .react-flow__node.draggable {
+  cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='28' height='28' viewBox='0 0 28 28' fill='none'%3E%3Cg filter='drop-shadow(0 1.5px 3px rgba(0,0,0,0.8))'%3E%3Cpath d='M14 2 L17.5 5.5 L15 5.5 L15 13 L22.5 13 L22.5 10.5 L26 14 L22.5 17.5 L22.5 15 L15 15 L15 22.5 L17.5 22.5 L14 26 L10.5 22.5 L13 22.5 L13 15 L5.5 15 L5.5 17.5 L2 14 L5.5 10.5 L5.5 13 L13 13 L13 5.5 L10.5 5.5 Z' fill='%23f8fafc' stroke='%23020617' stroke-width='1.5' stroke-linejoin='round'/%3E%3Ccircle cx='14' cy='14' r='2' fill='%23f8fafc' stroke='%23020617' stroke-width='0.75'/%3E%3C/g%3E%3C/svg%3E") 14 14, move;
+}
+html.dark .react-flow__node.draggable:active,
+html.dark .react-flow__node.draggable.dragging {
+  cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='28' height='28' viewBox='0 0 28 28' fill='none'%3E%3Cg filter='drop-shadow(0 1.5px 3px rgba(0,0,0,0.8))'%3E%3Cpath d='M10 24 C8 20 6.5 16 4.5 12 C5.5 10.5 8 9.5 11 9.5 C12 9.5 14.5 9 15.5 9.5 C16.5 9.5 18.5 9.8 19.5 10.5 C20.5 11.5 22 13 22 14.5 C22 17 20.5 20.5 18 24 Z' fill='%231e293b' stroke='%23f8fafc' stroke-width='1.5' stroke-linejoin='round' stroke-linecap='round'/%3E%3Cpath d='M4.5 13 C6 12 9 12.5 13.5 12.5 C15 12.5 16 13.5 16 14.5 C16 15.8 14.8 16.5 13.5 16.5 L7.5 16.5' fill='%230f172a' stroke='%23f8fafc' stroke-width='1.5' stroke-linejoin='round' stroke-linecap='round'/%3E%3Cline x1='12' y1='9.5' x2='12' y2='12.5' stroke='%2338bdf8' stroke-width='1' stroke-linecap='round' stroke-opacity='0.6'/%3E%3Cline x1='15.5' y1='9.5' x2='15.5' y2='12.5' stroke='%2338bdf8' stroke-width='1' stroke-linecap='round' stroke-opacity='0.6'/%3E%3Cline x1='10' y1='24' x2='18' y2='24' stroke='%2338bdf8' stroke-width='2.5' stroke-linecap='round'/%3E%3C/g%3E%3C/svg%3E") 14 14, grabbing !important;
+}
+
+/* Disabled & not-allowed controls */
+html.dark button:disabled,
+html.dark [disabled],
+html.dark .cursor-not-allowed {
+  cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='28' height='28' viewBox='0 0 28 28' fill='none'%3E%3Cg filter='drop-shadow(0 1.5px 3px rgba(0,0,0,0.8))'%3E%3Cpath d='M2 2 L2 21.5 L7 17 L11.2 25.5 L14.5 24 L10.2 15.5 L17.5 15.5 Z' fill='%23f8fafc' stroke='%23020617' stroke-width='1.5' stroke-linejoin='round' stroke-linecap='round'/%3E%3Cg transform='translate(13, 11)'%3E%3Ccircle cx='5.5' cy='5.5' r='5' fill='%23f87171' stroke='%23020617' stroke-width='1.25'/%3E%3Cline x1='2.5' y1='2.5' x2='8.5' y2='8.5' stroke='%23020617' stroke-width='1.5' stroke-linecap='round'/%3E%3C/g%3E%3C/g%3E%3C/svg%3E") 2 2, not-allowed !important;
+}
+
+/* Text editing & search inputs */
+html.dark input[type="text"],
+html.dark input:not([type]),
+html.dark textarea {
+  cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none'%3E%3Cg filter='drop-shadow(0 1px 2px rgba(0,0,0,0.8))'%3E%3Cpath d='M7 4 L17 4 M12 4 L12 20 M7 20 L17 20' stroke='%23020617' stroke-width='3.5' stroke-linecap='round'/%3E%3Cpath d='M7 4 L17 4 M12 4 L12 20 M7 20 L17 20' stroke='%23f8fafc' stroke-width='1.5' stroke-linecap='round'/%3E%3C/g%3E%3C/svg%3E") 12 12, text;
 }
