@@ -1,10 +1,14 @@
-# ⚡ Process Mining Desktop Studio
+<p align="center">
+  <img src="docs/banner.png" alt="Kiln - Modern, Agile Process Mining Engine" width="100%" />
+</p>
+
+# 🔥 Kiln — Process Mining Desktop Studio
 
 > **Stop guessing how your business actually runs. Uncover the real truth behind your event logs in milliseconds.**
 
 Ever wondered why that purchase order took 3 weeks, where customer applications quietly get stuck, or whether your operations actually comply with official SOPs? 
 
-**Process Mining Desktop Studio** is a blazing-fast, **100% offline**, enterprise-grade process intelligence platform built with **Tauri v2, Rust, React 19, TypeScript, and ELK.js**. It turns raw, messy event logs (from ERPs, CRMs, core banking, or internal CSVs) into interactive process maps, pinpoints hidden bottlenecks using outlier-resilient median metrics, replays historical workflows with 60 FPS animated token simulations, and audits organizational compliance—all right from your desktop.
+**Kiln Process Mining Desktop Studio** is a blazing-fast, **100% offline**, enterprise-grade process intelligence platform built with **Tauri v2, Rust, React 19, TypeScript, and ELK.js**. It turns raw, messy event logs (from ERPs, CRMs, core banking, or internal CSVs) into interactive process maps, pinpoints hidden bottlenecks using outlier-resilient median metrics, replays historical workflows with 60 FPS animated token simulations, and audits organizational compliance—all right from your desktop.
 
 🔒 **100% Private & Offline**: Sensitive financial, healthcare, and audit logs never leave your machine.  
 🚀 **Zero Runtime Bloat**: Native Rust compute core. No JVM, no Python environment, no heavy database installation required.  

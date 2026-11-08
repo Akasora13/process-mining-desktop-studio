@@ -13,7 +13,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "Process Mining Studio",
+        "title": "Kiln Process Mining Studio",
         "width": 1280,
         "height": 800,
         "resizable": true,

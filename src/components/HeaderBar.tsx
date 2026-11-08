@@ -1,6 +1,5 @@
 import React from 'react';
 import {
-  Activity,
   UploadCloud,
   RotateCcw,
   PanelRight,
@@ -87,21 +86,22 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
       {/* Top Main Navigation Header Bar */}
       <header className="h-16 px-5 flex items-center justify-between gap-4">
         {/* Brand & Title */}
-        <div className="flex items-center gap-3 min-w-max">
-          <div className="w-9 h-9 rounded-xl flex items-center justify-center bg-gradient-to-tr from-blue-700 to-sky-500 shadow-lg shadow-blue-950/40">
-            <Activity className="w-5 h-5 font-bold text-white" />
+        <div className="flex items-center gap-2.5 min-w-max">
+          <div className="w-9 h-9 rounded-xl flex items-center justify-center bg-slate-100 dark:bg-slate-800/90 border border-slate-200/80 dark:border-slate-700/60 shadow-sm overflow-hidden p-1 shrink-0 transition-colors">
+            <img src="/kiln-mark.png" alt="Kiln Logo" className="w-full h-full object-contain" />
           </div>
           <div>
             <div className="flex items-center gap-2">
-              <h1 className="font-bold text-sm tracking-tight text-slate-900 dark:text-white">
-                Process Mining
+              <h1 className="font-bold text-sm tracking-tight text-slate-900 dark:text-white flex items-center gap-1.5">
+                <span className="font-extrabold tracking-normal text-slate-900 dark:text-white">Kiln</span>
+                <span className="font-medium text-slate-600 dark:text-slate-300">Process Mining</span>
               </h1>
-              <span className="text-[10px] uppercase font-semibold tracking-wider px-1.5 py-0.5 rounded border bg-sky-500/10 text-sky-400 border-sky-500/20">
+              <span className="text-[10px] uppercase font-semibold tracking-wider px-1.5 py-0.5 rounded border bg-sky-500/10 text-sky-600 dark:text-sky-400 border-sky-500/20">
                 Desktop Studio
               </span>
             </div>
             <p className="text-[11px] text-slate-500 dark:text-slate-400">
-              Directly-Follows Graph & Variant Analyzer
+              Directly-Follows Graph &amp; Variant Analyzer
             </p>
           </div>
 

@@ -1,6 +1,5 @@
 import React, { useState, useRef } from 'react';
 import {
-  Activity,
   UploadCloud,
   FolderOpen,
   Sparkles,
@@ -211,15 +210,19 @@ export const OnboardingHub: React.FC<OnboardingHubProps> = ({
 
         {/* Brand & Header Section */}
         <div className="text-center max-w-2xl mx-auto mb-10 space-y-3">
-          <div className="inline-flex items-center justify-center w-14 h-14 rounded-2xl bg-gradient-to-tr from-blue-700 to-sky-500 shadow-xl shadow-blue-950/60 mb-2">
-            <Activity className="w-8 h-8 text-white font-bold" />
+          <div className={`inline-flex items-center justify-center w-16 h-16 rounded-2xl p-2.5 shadow-xl mb-2 border transition-all ${
+            isDark
+              ? 'bg-slate-800/90 border-slate-700/80 shadow-sky-950/40 ring-1 ring-sky-500/20'
+              : 'bg-white border-slate-200/90 shadow-slate-200/80 ring-1 ring-slate-100'
+          }`}>
+            <img src="/kiln-mark.png" alt="Kiln Process Mining" className="w-full h-full object-contain" />
           </div>
           <div className="flex items-center justify-center gap-2">
             <h1 className={`text-2xl md:text-3xl font-extrabold tracking-tight ${isDark ? 'text-white' : 'text-slate-900'}`}>
-              Process Mining Desktop Studio
+              Kiln Process Mining
             </h1>
-            <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-sky-500/10 text-sky-400 border border-sky-500/20">
-              v2.2.0 Studio
+            <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-sky-500/10 text-sky-500 dark:text-sky-400 border border-sky-500/20">
+              Studio v2.2
             </span>
           </div>
           <p className={`text-xs md:text-sm leading-relaxed ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>
