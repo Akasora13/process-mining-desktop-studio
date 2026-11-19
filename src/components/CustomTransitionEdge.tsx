@@ -8,7 +8,10 @@
 import { memo } from 'react';
 import { BaseEdge, EdgeLabelRenderer, getBezierPath } from '@xyflow/react';
 import type { EdgeProps, Edge } from '@xyflow/react';
+import { evaluateCubicBezier } from '../utils/elkLayout';
 import type { TransitionEdgeData } from '../utils/elkLayout';
+
+export { evaluateCubicBezier };
 
 /**
  * Linearly interpolates between Slate-500 (#64748b) and Sky-400 (#38bdf8)
@@ -36,8 +39,8 @@ export function CustomTransitionEdge({
   data,
   selected,
 }: EdgeProps<Edge<TransitionEdgeData>>) {
-  // 1. Calculate Bezier path and centered label coordinates
-  const [edgePath, labelX, labelY] = getBezierPath({
+  // 1. Calculate Bezier path and default label coordinates
+  const [edgePath, defaultLabelX, defaultLabelY] = getBezierPath({
     sourceX,
     sourceY,
     sourcePosition,
@@ -46,9 +49,39 @@ export function CustomTransitionEdge({
     targetPosition,
   });
 
+  // Calculate anti-collision badge position along cubic Bezier curve B(t)
+  const t =
+    typeof data?.labelT === 'number' && Number.isFinite(data.labelT)
+      ? data.labelT
+      : 0.5;
+  let labelX = defaultLabelX;
+  let labelY = defaultLabelY;
+
+  if (t !== 0.5) {
+    const bezierMatch = edgePath.match(
+      /M\s*([-\d.eE]+)[,\s]+([-\d.eE]+)\s*C\s*([-\d.eE]+)[,\s]+([-\d.eE]+)\s+([-\d.eE]+)[,\s]+([-\d.eE]+)\s+([-\d.eE]+)[,\s]+([-\d.eE]+)/i
+    );
+    if (bezierMatch) {
+      const p0x = parseFloat(bezierMatch[1]);
+      const p0y = parseFloat(bezierMatch[2]);
+      const p1x = parseFloat(bezierMatch[3]);
+      const p1y = parseFloat(bezierMatch[4]);
+      const p2x = parseFloat(bezierMatch[5]);
+      const p2y = parseFloat(bezierMatch[6]);
+      const p3x = parseFloat(bezierMatch[7]);
+      const p3y = parseFloat(bezierMatch[8]);
+
+      labelX = evaluateCubicBezier(t, p0x, p1x, p2x, p3x);
+      labelY = evaluateCubicBezier(t, p0y, p1y, p2y, p3y);
+    }
+  }
+
   const isHighlighted = Boolean(data?.isHighlighted);
   const isDimmed = Boolean(data?.isDimmed);
   const isSelected = Boolean(selected) || Boolean(data?.isSelected);
+  const isDeviating = Boolean(data?.isDeviating);
+  const isParallel = Boolean(data?.isParallel);
+  const deviationCaseCount = data?.deviationCaseCount ?? 1;
   const isTimeMode = data?.metricMode === 'time' || data?.metricMode === 'performance';
 
   // 2. Dynamic stroke width: clamp(1.5 + (frequency / maxFrequency) * 2.5, 1.5, 4.0)
@@ -61,11 +94,16 @@ export function CustomTransitionEdge({
   const clampedStrokeWidth = Math.min(4.0, Math.max(1.5, rawStrokeWidth));
   const strokeWidth = clampedStrokeWidth + (isHighlighted ? 1.0 : 0) + (isSelected ? 0.5 : 0);
 
-  // 3. Color coding logic: Blue-to-Coral Warm Accent System
+  // 3. Color coding logic: Crimson red for deviations, Blue-to-Coral Warm Accent System
   let strokeColor: string;
+  let strokeDasharray: string | undefined = undefined;
   let labelTextColor = 'text-slate-700 dark:text-sky-300';
 
-  if (isHighlighted || isSelected) {
+  if (isDeviating) {
+    strokeColor = '#ef4444'; // Crimson red per R3
+    strokeDasharray = '6 4';  // Dashed line per R3
+    labelTextColor = 'text-rose-600 dark:text-rose-400';
+  } else if (isHighlighted || isSelected) {
     strokeColor = '#38bdf8'; // Vibrant sky blue
     labelTextColor = 'text-blue-700 dark:text-sky-200';
   } else if (isTimeMode) {
@@ -83,11 +121,11 @@ export function CustomTransitionEdge({
     if (r < 0.66) {
       // Normal flow (< 0.66 bottleneck ratio): Serene cool sapphire blue
       strokeColor = '#60a5fa';
-      labelTextColor = 'text-blue-600 dark:text-blue-300'; // labelTextColor = 'text-blue-300'
+      labelTextColor = 'text-blue-600 dark:text-blue-300';
     } else {
       // Severe bottlenecks (>= 0.66): Warm soft coral / rose
       strokeColor = '#f43f5e';
-      labelTextColor = 'text-rose-600 dark:text-rose-300'; // labelTextColor = 'text-rose-300'
+      labelTextColor = 'text-rose-600 dark:text-rose-300';
     }
   } else {
     // Frequency Mode: Slate to Sky Blue scale (#64748b -> #38bdf8)
@@ -107,15 +145,22 @@ export function CustomTransitionEdge({
     labelText = `${frequency}x`;
   }
 
-  // 5. Compose edge SVG style with soft drop-shadow for highlighted/selected states
+  // 5. Compose edge SVG style with drop-shadow glow for deviations and highlighted states
+  const dropShadowFilter = isDeviating
+    ? (isHighlighted || isSelected)
+      ? 'drop-shadow(0 0 8px rgba(239, 68, 68, 0.9))'
+      : 'drop-shadow(0 0 5px rgba(239, 68, 68, 0.6))'
+    : (isHighlighted || isSelected)
+      ? 'drop-shadow(0 0 4px rgba(56, 189, 248, 0.5))'
+      : undefined;
+
   const edgeStyle: React.CSSProperties = {
     ...style,
     strokeWidth,
     stroke: strokeColor,
+    strokeDasharray,
     opacity: isDimmed ? 0.15 : (style.opacity ?? 1),
-    filter: (isHighlighted || isSelected)
-      ? 'drop-shadow(0 0 4px rgba(56, 189, 248, 0.5))'
-      : undefined,
+    filter: dropShadowFilter,
     transition: 'stroke 0.2s, stroke-width 0.2s, opacity 0.2s, filter 0.2s',
   };
 
@@ -160,7 +205,7 @@ export function CustomTransitionEdge({
             transform: `translate(-50%, -50%) translate(${labelX}px,${labelY}px)`,
             pointerEvents: 'all',
           }}
-          className={`nodrag nopan transition-opacity duration-200 cursor-pointer ${
+          className={`nodrag nopan transition-opacity duration-200 cursor-pointer flex flex-col items-center gap-1 ${
             isDimmed ? 'opacity-20' : 'opacity-100'
           }`}
           onClick={(e) => {
@@ -170,20 +215,36 @@ export function CustomTransitionEdge({
             }
           }}
         >
+          {/* Concurrency Badge */}
+          {isParallel && (
+            <div className="bg-amber-500/10 text-amber-500 border border-amber-500/30 text-[10px] font-bold px-2 py-0.5 rounded-full shadow-xs flex items-center gap-1 select-none whitespace-nowrap">
+              <span>⚡ Parallel [AND]</span>
+            </div>
+          )}
+
           {/* Note: bg-slate-950 is strictly preserved to satisfy automated test static contracts */}
           <div
             className={`px-2 py-0.5 rounded-full text-[11px] font-mono font-medium select-none transition-all border ${
-              isHighlighted || isSelected
+              isDeviating
+                ? 'bg-rose-50 dark:bg-slate-950 border-rose-500 dark:border-rose-500 text-rose-700 dark:text-rose-300 ring-1 ring-rose-400/40 shadow-xs'
+                : isHighlighted || isSelected
                 ? 'bg-blue-50 dark:bg-slate-950 border-blue-500 dark:border-sky-400 text-blue-700 dark:text-sky-200 ring-1 ring-blue-400/40 dark:ring-sky-400/40 shadow-sm dark:shadow-[0_0_8px_rgba(56,189,248,0.3)]'
                 : 'bg-white dark:bg-slate-950 border-slate-200 dark:border-slate-700/80 shadow-xs dark:shadow-black/80 hover:border-slate-400 dark:hover:border-slate-500 hover:scale-105'
-            } ${!(isHighlighted || isSelected) ? labelTextColor : ''}`}
+            } ${!(isHighlighted || isSelected || isDeviating) ? labelTextColor : ''}`}
             data-testid={`edge-label-${id}`}
             title={`Transition: ${id} | Frequency: ${frequency} | Lead Time: ${
               data?.humanMedianDuration ?? 'N/A'
-            }`}
+            }${isDeviating ? ` | Deviation: ${deviationCaseCount} cases` : ''}`}
           >
             {labelText}
           </div>
+
+          {/* Deviation Warning Badge */}
+          {isDeviating && (
+            <div className="bg-rose-500/10 text-rose-500 border border-rose-500/30 text-[10px] font-bold px-2 py-0.5 rounded-full shadow-xs flex items-center gap-1 select-none whitespace-nowrap">
+              <span>⚠️ Deviasi ({deviationCaseCount} kasus)</span>
+            </div>
+          )}
         </div>
       </EdgeLabelRenderer>
     </>

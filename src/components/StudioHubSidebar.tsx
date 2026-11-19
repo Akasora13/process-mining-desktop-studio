@@ -7,7 +7,8 @@
  * 4. [Filters]: Multi-dimensional Slicing Engine (Activity Crop CONTAINS/EXCLUDES, Date Range, Case Search).
  */
 
-import React, { useMemo, useState, useRef, useCallback, useEffect } from 'react';
+import React, { useMemo, useState, useCallback } from 'react';
+import { useResizableWidth } from '../hooks/useResizableWidth';
 import {
   X,
   Layers,
@@ -18,7 +19,6 @@ import {
   Clock,
   Activity,
   Zap,
-  GitFork,
   ArrowRight,
   CheckCircle2,
   ChevronDown,
@@ -26,6 +26,7 @@ import {
   FilterX,
   Check,
   RotateCcw,
+  AlertTriangle,
 } from 'lucide-react';
 import type {
   ProcessMiningSummary,
@@ -36,7 +37,15 @@ import type {
   EdgeDetailMetrics,
   FilterCriteria,
   AttributeDistribution,
+  EventRecord,
 } from '../types/processMining';
+import { formatDuration } from '../services/tauriApi';
+import {
+  computeTemporalSummary,
+  formatShortDate,
+  type TemporalSummaryResult,
+  type TimeBucketVolume,
+} from '../utils/temporalAnalytics';
 
 export type StudioTab = 'kpi' | 'variants' | 'inspector' | 'filters';
 
@@ -59,6 +68,7 @@ export interface StudioHubSidebarProps {
   allActivities: string[];
   onFilterCases?: (type: 'node' | 'edge', id: string, caseIds?: string[]) => void;
   theme?: 'dark' | 'light';
+  events?: EventRecord[];
 }
 
 export const StudioHubSidebar: React.FC<StudioHubSidebarProps> = ({
@@ -80,43 +90,53 @@ export const StudioHubSidebar: React.FC<StudioHubSidebarProps> = ({
   allActivities,
   onFilterCases,
   theme = 'light',
+  events,
 }) => {
   const isDark = theme === 'dark';
 
-  // Draggable horizontal resizing state (320px to 720px, default 420px)
-  const [sidebarWidth, setSidebarWidth] = useState<number>(420);
-  const isResizingRef = useRef(false);
+  // Draggable horizontal resizing state with localStorage sync (320px to 720px, default 420px)
+  const { width: sidebarWidth, handleMouseDown: handleResizeStart } = useResizableWidth(
+    'pm_studio_hub_sidebar_width',
+    420,
+    320,
+    720,
+    'left'
+  );
 
-  const handleResizeStart = useCallback((e: React.MouseEvent) => {
-    e.preventDefault();
-    isResizingRef.current = true;
-    document.body.style.cursor = 'ew-resize';
-    document.body.style.userSelect = 'none';
+  // Temporal Analytics memoized aggregate for Executive Process Summary
+  const temporalData = useMemo<TemporalSummaryResult | null>(() => {
+    if (!events || events.length === 0) return null;
+    return computeTemporalSummary(events, 12);
+  }, [events]);
 
-    const handleMouseMove = (moveEvent: MouseEvent) => {
-      if (!isResizingRef.current) return;
-      const newWidth = window.innerWidth - moveEvent.clientX;
-      setSidebarWidth(Math.max(320, Math.min(720, newWidth)));
-    };
+  // Local state for interactive SVG time scrubber & bottleneck list
+  const [hoveredBucketIdx, setHoveredBucketIdx] = useState<number | null>(null);
+  const [showAllBottlenecks, setShowAllBottlenecks] = useState<boolean>(false);
 
-    const handleMouseUp = () => {
-      isResizingRef.current = false;
-      document.body.style.cursor = '';
-      document.body.style.userSelect = '';
-      window.removeEventListener('mousemove', handleMouseMove);
-      window.removeEventListener('mouseup', handleMouseUp);
-    };
+  // Time scrubber click toggle handler
+  const handleToggleBucket = useCallback(
+    (b: TimeBucketVolume) => {
+      const startSec = Math.floor(b.startTime / 1000);
+      const endSec = Math.ceil(b.endTime / 1000);
 
-    window.addEventListener('mousemove', handleMouseMove);
-    window.addEventListener('mouseup', handleMouseUp);
-  }, []);
-
-  useEffect(() => {
-    return () => {
-      document.body.style.cursor = '';
-      document.body.style.userSelect = '';
-    };
-  }, []);
+      if (
+        filterCriteria?.dateRange &&
+        filterCriteria.dateRange[0] === startSec &&
+        filterCriteria.dateRange[1] === endSec
+      ) {
+        onApplyFilterCriteria({
+          ...filterCriteria,
+          dateRange: undefined,
+        });
+      } else {
+        onApplyFilterCriteria({
+          ...filterCriteria,
+          dateRange: [startSec, endSec],
+        });
+      }
+    },
+    [filterCriteria, onApplyFilterCriteria]
+  );
 
   // Local state for expandable variant cards
   const [expandedVariants, setExpandedVariants] = useState<Record<number, boolean>>({});
@@ -473,7 +493,7 @@ export const StudioHubSidebar: React.FC<StudioHubSidebarProps> = ({
         aria-orientation="vertical"
         aria-label="Resize Sidebar"
         onMouseDown={handleResizeStart}
-        className="absolute -left-1.5 top-0 bottom-0 w-3 cursor-ew-resize group z-40 flex items-center justify-center hover:bg-sky-500/10 active:bg-sky-500/20 transition-colors"
+        className="absolute -left-1.5 top-0 bottom-0 w-3 cursor-col-resize group z-40 flex items-center justify-center hover:bg-sky-500/10 active:bg-sky-500/20 transition-colors"
         title="Drag left/right to resize sidebar (320px - 720px)"
       >
         <div className="w-1 h-8 rounded-full bg-slate-700 group-hover:bg-sky-400 group-active:bg-sky-300 transition-colors" />
@@ -606,20 +626,28 @@ export const StudioHubSidebar: React.FC<StudioHubSidebarProps> = ({
       {/* Main Tab View Content Body */}
       <div className="flex-1 overflow-y-auto p-4 space-y-4">
         {/* ===================================================================== */}
-        {/* TAB 1: KPI SUMMARY                                                    */}
+        {/* ===================================================================== */}
+        {/* TAB 1: EXECUTIVE PROCESS SUMMARY                                      */}
         {/* ===================================================================== */}
         {activeTab === 'kpi' && (
           <div className="space-y-4">
             <div>
-              <h3 className={`text-xs uppercase tracking-wider font-semibold ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>
-                Process Health & Ingestion KPIs
-              </h3>
+              <div className="flex items-center justify-between">
+                <h3 className={`text-xs uppercase tracking-wider font-semibold ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>
+                  Executive Process Summary
+                </h3>
+                <span className={`text-[10px] px-2 py-0.5 rounded-full font-medium ${
+                  isDark ? 'bg-sky-500/10 text-sky-400 border border-sky-500/20' : 'bg-blue-50 text-blue-600 border border-blue-200'
+                }`}>
+                  Temporal Infographics
+                </span>
+              </div>
               <p className="text-[11px] text-slate-500 mt-0.5">
-                Aggregated statistics across all active process cases
+                End-to-end throughput, arrival dynamics, waiting time bottlenecks & loop analysis
               </p>
             </div>
 
-            {/* 4 Primary KPI Cards */}
+            {/* 4 Primary Top-Line KPI Cards */}
             <div className="grid grid-cols-2 gap-2.5">
               <div
                 className={`p-3 rounded-xl border ${
@@ -633,7 +661,10 @@ export const StudioHubSidebar: React.FC<StudioHubSidebarProps> = ({
                   </span>
                 </div>
                 <div className={`text-xl font-bold font-mono ${isDark ? 'text-slate-100' : 'text-slate-900'}`}>
-                  {summary ? summary.total_cases.toLocaleString() : '-'}
+                  {temporalData ? temporalData.volume.totalCases.toLocaleString() : (summary?.total_cases?.toLocaleString() ?? '-')}
+                </div>
+                <div className="text-[10px] text-slate-500 mt-0.5">
+                  Active cohort instances
                 </div>
               </div>
 
@@ -649,7 +680,10 @@ export const StudioHubSidebar: React.FC<StudioHubSidebarProps> = ({
                   </span>
                 </div>
                 <div className={`text-xl font-bold font-mono ${isDark ? 'text-slate-100' : 'text-slate-900'}`}>
-                  {summary ? summary.total_events.toLocaleString() : '-'}
+                  {temporalData ? temporalData.volume.totalEvents.toLocaleString() : (summary?.total_events?.toLocaleString() ?? '-')}
+                </div>
+                <div className="text-[10px] text-slate-500 mt-0.5">
+                  Execution step volume
                 </div>
               </div>
 
@@ -665,7 +699,10 @@ export const StudioHubSidebar: React.FC<StudioHubSidebarProps> = ({
                   </span>
                 </div>
                 <div className={`text-xl font-bold font-mono ${isDark ? 'text-slate-100' : 'text-slate-900'}`}>
-                  {summary ? summary.total_activities.toLocaleString() : '-'}
+                  {allActivities.length.toLocaleString()}
+                </div>
+                <div className="text-[10px] text-slate-500 mt-0.5">
+                  Distinct workflow stages
                 </div>
               </div>
 
@@ -674,43 +711,492 @@ export const StudioHubSidebar: React.FC<StudioHubSidebarProps> = ({
                   isDark ? 'bg-slate-800/60 border-slate-700/60' : 'bg-slate-50 border-slate-200'
                 }`}
               >
-                <div className="flex items-center gap-2 text-indigo-400 mb-1">
-                  <GitFork className="w-4 h-4" />
+                <div className="flex items-center gap-2 text-emerald-400 mb-1">
+                  <Clock className="w-4 h-4" />
                   <span className="text-[10px] uppercase font-semibold tracking-wider text-slate-400">
-                    Trace Variants
+                    Median Throughput
                   </span>
                 </div>
-                <div className={`text-xl font-bold font-mono ${isDark ? 'text-slate-100' : 'text-slate-900'}`}>
-                  {summary ? summary.total_variants.toLocaleString() : '-'}
+                <div className={`text-xl font-bold font-mono ${isDark ? 'text-emerald-300' : 'text-emerald-700'}`}>
+                  {temporalData ? temporalData.leadTime.humanMedianDuration : (summary?.human_avg_case_duration ?? '0s')}
+                </div>
+                <div className="text-[10px] text-slate-500 mt-0.5">
+                  Outlier-resilient cycle
                 </div>
               </div>
             </div>
 
-            {/* Average Lead Time Card */}
+            {/* Visual Infographic 1: Interactive SVG Case Volume Histogram & Time Scrubber */}
             <div
-              className={`p-3.5 rounded-xl border shadow-lg ${
-                isDark
-                  ? 'bg-gradient-to-br from-slate-800/80 to-slate-900/80 border-slate-700/70'
-                  : 'bg-gradient-to-br from-blue-50/80 to-sky-50/80 border-blue-200'
+              className={`p-3.5 rounded-xl border ${
+                isDark ? 'bg-slate-900/80 border-slate-800' : 'bg-slate-50 border-slate-200'
               }`}
             >
-              <div className="flex items-center justify-between mb-1">
-                <div className="flex items-center gap-2 text-sky-400">
-                  <Clock className="w-4 h-4" />
-                  <span className={`text-xs font-semibold ${isDark ? 'text-slate-200' : 'text-slate-800'}`}>
-                    Average End-to-End Lead Time
-                  </span>
+              <div className="flex items-center justify-between mb-2">
+                <div>
+                  <h4 className={`text-xs font-semibold ${isDark ? 'text-slate-200' : 'text-slate-800'}`}>
+                    Case Volume & Arrival Dynamics
+                  </h4>
+                  <p className="text-[10px] text-slate-500">
+                    Click bars to scrub time interval • Amber dots mark case arrivals
+                  </p>
                 </div>
-                <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-sky-500/10 text-sky-400 border border-sky-500/20">
-                  Cycle Time
-                </span>
+                {temporalData && (
+                  <span className={`text-[10px] font-mono px-2 py-0.5 rounded-md ${
+                    isDark ? 'bg-slate-800 text-sky-400 border border-slate-700' : 'bg-white text-blue-700 border border-slate-200'
+                  }`}>
+                    Peak: {temporalData.volume.peakEventCount} events
+                  </span>
+                )}
               </div>
-              <div className={`text-2xl font-bold font-mono mt-1 ${isDark ? 'text-sky-300' : 'text-sky-600'}`}>
-                {summary && summary.human_avg_case_duration ? summary.human_avg_case_duration : '0s'}
+
+              {/* Active Scrubber Filter Indicator Banner */}
+              {filterCriteria?.dateRange && filterCriteria.dateRange.length === 2 && (
+                <div className={`mb-2 px-2.5 py-1.5 rounded-lg text-xs flex items-center justify-between ${
+                  isDark ? 'bg-sky-500/10 border border-sky-500/30 text-sky-300' : 'bg-blue-50 border border-blue-200 text-blue-800'
+                }`}>
+                  <span className="flex items-center gap-1.5 font-medium text-[11px]">
+                    <Filter className="w-3.5 h-3.5 text-sky-400" />
+                    <span>
+                      Window: {formatShortDate(filterCriteria.dateRange[0] * 1000)} – {formatShortDate(filterCriteria.dateRange[1] * 1000)}
+                    </span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => onApplyFilterCriteria({ ...filterCriteria, dateRange: undefined })}
+                    className="flex items-center gap-1 text-[10px] font-semibold hover:underline cursor-pointer"
+                    title="Clear Time Scrub Filter"
+                  >
+                    <RotateCcw className="w-3 h-3" />
+                    <span>Reset</span>
+                  </button>
+                </div>
+              )}
+
+              {/* Native SVG Histogram Chart */}
+              {temporalData && temporalData.volume.buckets.length > 0 ? (
+                <div className="w-full">
+                  <svg
+                    viewBox="0 0 340 76"
+                    className="w-full h-auto select-none overflow-visible"
+                    aria-label="Case Volume Histogram"
+                  >
+                    {/* Background baseline */}
+                    <line
+                      x1={6}
+                      y1={52}
+                      x2={334}
+                      y2={52}
+                      className={isDark ? 'stroke-slate-800' : 'stroke-slate-300'}
+                      strokeWidth={1}
+                    />
+
+                    {/* Uniform Volume Bars */}
+                    {(() => {
+                      const buckets = temporalData.volume.buckets;
+                      const bCount = buckets.length;
+                      const padLeft = 6;
+                      const padRight = 6;
+                      const chartW = 340 - padLeft - padRight;
+                      const colW = chartW / bCount;
+                      const barW = Math.max(12, colW - 5);
+                      const peakEvents = temporalData.volume.peakEventCount || 1;
+
+                      return buckets.map((b) => {
+                        const x = padLeft + b.index * colW + (colW - barW) / 2;
+                        const hEvents = peakEvents > 0 ? Math.max(3, (b.eventCount / peakEvents) * 44) : 0;
+                        const yEvents = 52 - hEvents;
+                        const isHovered = hoveredBucketIdx === b.index;
+                        const startSec = Math.floor(b.startTime / 1000);
+                        const endSec = Math.ceil(b.endTime / 1000);
+                        const isSelected =
+                          Boolean(filterCriteria?.dateRange) &&
+                          filterCriteria!.dateRange![0] === startSec &&
+                          filterCriteria!.dateRange![1] === endSec;
+
+                        return (
+                          <g
+                            key={`hist-bucket-${b.index}`}
+                            className="cursor-pointer transition-all"
+                            onClick={() => handleToggleBucket(b)}
+                            onMouseEnter={() => setHoveredBucketIdx(b.index)}
+                            onMouseLeave={() => setHoveredBucketIdx(null)}
+                          >
+                            {/* Hit area */}
+                            <rect
+                              x={padLeft + b.index * colW}
+                              y={2}
+                              width={colW}
+                              height={54}
+                              fill="transparent"
+                            />
+
+                            {/* Event volume bar */}
+                            <rect
+                              x={x}
+                              y={yEvents}
+                              width={barW}
+                              height={hEvents}
+                              rx={3}
+                              className={
+                                isSelected
+                                  ? 'fill-sky-400 stroke-2 stroke-sky-200'
+                                  : isHovered
+                                  ? isDark
+                                    ? 'fill-sky-400'
+                                    : 'fill-blue-500'
+                                  : isDark
+                                  ? 'fill-sky-500/80 hover:fill-sky-400'
+                                  : 'fill-blue-600/85 hover:fill-blue-500'
+                              }
+                            />
+
+                            {/* Case arrivals indicator dot (if new cases started in bucket) */}
+                            {b.newCasesCount > 0 && (
+                              <circle
+                                cx={x + barW / 2}
+                                cy={Math.max(6, yEvents - 4)}
+                                r={isSelected || isHovered ? 3.5 : 2.5}
+                                className={isSelected || isHovered ? 'fill-amber-300' : 'fill-amber-400'}
+                              />
+                            )}
+                          </g>
+                        );
+                      });
+                    })()}
+
+                    {/* Axis Labels */}
+                    <text
+                      x={6}
+                      y={68}
+                      className={`text-[9px] font-mono ${isDark ? 'fill-slate-500' : 'fill-slate-400'}`}
+                    >
+                      {temporalData.volume.buckets[0]?.label}
+                    </text>
+                    <text
+                      x={170}
+                      y={68}
+                      textAnchor="middle"
+                      className={`text-[9px] font-mono ${isDark ? 'fill-slate-500' : 'fill-slate-400'}`}
+                    >
+                      {temporalData.volume.buckets[Math.floor(temporalData.volume.buckets.length / 2)]?.label}
+                    </text>
+                    <text
+                      x={334}
+                      y={68}
+                      textAnchor="end"
+                      className={`text-[9px] font-mono ${isDark ? 'fill-slate-500' : 'fill-slate-400'}`}
+                    >
+                      {temporalData.volume.buckets[temporalData.volume.buckets.length - 1]?.label}
+                    </text>
+                  </svg>
+
+                  {/* Scrubber Hover Inspector */}
+                  {hoveredBucketIdx !== null && temporalData.volume.buckets[hoveredBucketIdx] && (
+                    <div
+                      className={`mt-2 p-2 rounded-lg border text-xs flex items-center justify-between ${
+                        isDark ? 'bg-slate-950 border-slate-700 text-slate-200' : 'bg-white border-slate-200 text-slate-800 shadow-sm'
+                      }`}
+                    >
+                      <div>
+                        <div className="font-semibold text-[11px] text-sky-400">
+                          {temporalData.volume.buckets[hoveredBucketIdx].formattedRange}
+                        </div>
+                        <div className="text-[10px] text-slate-400 mt-0.5">
+                          {temporalData.volume.buckets[hoveredBucketIdx].eventCount} events •{' '}
+                          {temporalData.volume.buckets[hoveredBucketIdx].newCasesCount} arrivals •{' '}
+                          {temporalData.volume.buckets[hoveredBucketIdx].activeCasesCount} active cases
+                        </div>
+                      </div>
+                      <span className="text-[10px] text-slate-500 italic">Click to filter</span>
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <div className="py-6 text-center text-xs text-slate-500">
+                  No temporal records available for discrete volume distribution.
+                </div>
+              )}
+            </div>
+
+            {/* Visual Infographic 2: SVG Lead Time Distribution Curve (5 Tiers) */}
+            <div
+              className={`p-3.5 rounded-xl border ${
+                isDark ? 'bg-slate-900/80 border-slate-800' : 'bg-slate-50 border-slate-200'
+              }`}
+            >
+              <div className="flex items-center justify-between mb-2">
+                <div>
+                  <h4 className={`text-xs font-semibold ${isDark ? 'text-slate-200' : 'text-slate-800'}`}>
+                    Case Lead Time Distribution
+                  </h4>
+                  <p className="text-[10px] text-slate-500">
+                    5-tier cycle duration breakdown across all active traces
+                  </p>
+                </div>
+                {temporalData && (
+                  <span className="text-[10px] font-mono text-slate-400">
+                    Range: {formatDuration(temporalData.leadTime.minDurationSeconds)} – {formatDuration(temporalData.leadTime.maxDurationSeconds)}
+                  </span>
+                )}
               </div>
-              <p className="text-[11px] text-slate-500 mt-1">
-                Measured from first registered activity to case completion
-              </p>
+
+              {temporalData && temporalData.leadTime.buckets.length > 0 ? (
+                <div className="space-y-2.5">
+                  {/* Segmented Distribution Bar */}
+                  <div className={`h-2.5 w-full rounded-full overflow-hidden flex ${isDark ? 'bg-slate-800' : 'bg-slate-200'}`}>
+                    {temporalData.leadTime.buckets.map((b) => {
+                      const colorMap: Record<string, string> = {
+                        very_fast: 'bg-emerald-500',
+                        fast: 'bg-sky-500',
+                        normal: 'bg-indigo-500',
+                        slow: 'bg-amber-500',
+                        outlier: 'bg-rose-500',
+                      };
+                      return (
+                        <div
+                          key={`lead-seg-${b.category}`}
+                          className={`${colorMap[b.category] || 'bg-slate-500'} transition-all`}
+                          style={{ width: `${b.percentage}%` }}
+                          title={`${b.label}: ${b.caseCount} cases (${b.percentage.toFixed(1)}%)`}
+                        />
+                      );
+                    })}
+                  </div>
+
+                  {/* 5-Tier Breakdown Rows */}
+                  <div className="space-y-1.5 pt-1">
+                    {temporalData.leadTime.buckets.map((b) => {
+                      const dotMap: Record<string, string> = {
+                        very_fast: 'bg-emerald-400',
+                        fast: 'bg-sky-400',
+                        normal: 'bg-indigo-400',
+                        slow: 'bg-amber-400',
+                        outlier: 'bg-rose-400',
+                      };
+                      return (
+                        <div
+                          key={`lead-row-${b.category}`}
+                          className={`flex items-center justify-between p-1.5 rounded-lg text-xs ${
+                            isDark ? 'bg-slate-950/40 hover:bg-slate-950/80' : 'bg-white hover:bg-slate-100 border border-slate-100'
+                          }`}
+                        >
+                          <div className="flex items-center gap-2">
+                            <span className={`w-2 h-2 rounded-full ${dotMap[b.category] || 'bg-slate-400'} shrink-0`} />
+                            <span className={`text-[11px] font-medium ${isDark ? 'text-slate-200' : 'text-slate-800'}`}>
+                              {b.label}
+                            </span>
+                            <span className="text-[10px] text-slate-500">
+                              ({b.caseCount} cases • {b.percentage.toFixed(1)}%)
+                            </span>
+                          </div>
+                          <span className={`font-mono text-[11px] font-semibold ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>
+                            {b.humanMedianDuration}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              ) : (
+                <div className="py-4 text-center text-xs text-slate-500">
+                  No duration distribution data available.
+                </div>
+              )}
+            </div>
+
+            {/* Visual Infographic 3: Activity Waiting Time Pareto & Bottlenecks */}
+            <div
+              className={`p-3.5 rounded-xl border ${
+                isDark ? 'bg-slate-900/80 border-slate-800' : 'bg-slate-50 border-slate-200'
+              }`}
+            >
+              <div className="flex items-center justify-between mb-2">
+                <div>
+                  <h4 className={`text-xs font-semibold ${isDark ? 'text-slate-200' : 'text-slate-800'}`}>
+                    Activity Waiting Time Pareto
+                  </h4>
+                  <p className="text-[10px] text-slate-500">
+                    Cumulative transition delays before activity execution (80% Critical Bottlenecks)
+                  </p>
+                </div>
+                {temporalData && (
+                  <span className="text-[10px] font-mono text-amber-400">
+                    Total: {temporalData.waitingPareto.humanTotalWaiting}
+                  </span>
+                )}
+              </div>
+
+              {/* Primary Bottleneck Alert Banner */}
+              {temporalData && temporalData.waitingPareto.topBottleneckActivity && (
+                <div
+                  className={`mb-2.5 p-2.5 rounded-lg border flex items-center gap-2.5 ${
+                    isDark ? 'bg-amber-500/10 border-amber-500/25 text-amber-200' : 'bg-amber-50 border-amber-200 text-amber-900'
+                  }`}
+                >
+                  <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
+                  <div className="text-xs min-w-0">
+                    <span className="font-semibold">Primary Bottleneck: </span>
+                    <span className="font-mono font-bold text-amber-400">
+                      {temporalData.waitingPareto.topBottleneckActivity}
+                    </span>
+                    <span className="text-[11px] block text-slate-400 mt-0.5">
+                      Median wait: {temporalData.waitingPareto.items[0]?.humanMedianWaiting} ({temporalData.waitingPareto.items[0]?.percentageOfTotalWaiting.toFixed(1)}% of all process waiting delay)
+                    </span>
+                  </div>
+                </div>
+              )}
+
+              {/* Pareto Ranked Activities List */}
+              {temporalData && temporalData.waitingPareto.items.length > 0 ? (
+                <div className="space-y-2">
+                  {(showAllBottlenecks
+                    ? temporalData.waitingPareto.items
+                    : temporalData.waitingPareto.items.slice(0, 5)
+                  ).map((item) => (
+                    <div
+                      key={`pareto-${item.activity}`}
+                      className={`p-2 rounded-lg border space-y-1.5 ${
+                        item.isPareto80
+                          ? isDark
+                            ? 'bg-amber-950/20 border-amber-500/30'
+                            : 'bg-amber-50/50 border-amber-200'
+                          : isDark
+                          ? 'bg-slate-950/40 border-slate-800/80'
+                          : 'bg-white border-slate-200'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between text-xs gap-1.5">
+                        <span className={`font-medium truncate ${isDark ? 'text-slate-200' : 'text-slate-800'}`}>
+                          {item.activity}
+                        </span>
+                        {item.isPareto80 && (
+                          <span className="text-[9px] px-1.5 py-0.5 rounded font-semibold bg-amber-500/15 text-amber-400 border border-amber-500/30 flex items-center gap-1 shrink-0">
+                            <AlertTriangle className="w-2.5 h-2.5" />
+                            <span>80% Bottleneck</span>
+                          </span>
+                        )}
+                      </div>
+
+                      {/* Delay Metric Numbers */}
+                      <div className="flex items-center justify-between text-[11px] text-slate-400">
+                        <span className="flex items-center gap-1">
+                          <span>Median delay:</span>
+                          <span className={`font-mono font-bold ${isDark ? 'text-amber-300' : 'text-amber-700'}`}>
+                            {item.humanMedianWaiting}
+                          </span>
+                        </span>
+                        <span className="font-mono text-[10px]">
+                          Total: {item.humanTotalWaiting} ({item.percentageOfTotalWaiting.toFixed(1)}%)
+                        </span>
+                      </div>
+
+                      {/* Cumulative Progress Bar */}
+                      <div className={`h-1.5 w-full rounded-full overflow-hidden ${isDark ? 'bg-slate-800' : 'bg-slate-200'}`}>
+                        <div
+                          className={`h-full rounded-full ${item.isPareto80 ? 'bg-amber-500' : 'bg-sky-500'}`}
+                          style={{ width: `${item.percentageOfTotalWaiting}%` }}
+                        />
+                      </div>
+                      <div className="text-[9px] text-slate-500 text-right font-mono">
+                        Cumulative: {item.cumulativePercentage.toFixed(1)}%
+                      </div>
+                    </div>
+                  ))}
+
+                  {/* Toggle Show All / Top 5 */}
+                  {temporalData.waitingPareto.items.length > 5 && (
+                    <button
+                      type="button"
+                      onClick={() => setShowAllBottlenecks(!showAllBottlenecks)}
+                      className={`w-full py-1.5 text-[11px] font-medium rounded-lg text-center transition-colors cursor-pointer ${
+                        isDark ? 'text-sky-400 hover:bg-slate-800' : 'text-blue-600 hover:bg-slate-100'
+                      }`}
+                    >
+                      {showAllBottlenecks
+                        ? 'Show Top 5 Bottlenecks'
+                        : `Show All ${temporalData.waitingPareto.items.length} Activities`}
+                    </button>
+                  )}
+                </div>
+              ) : (
+                <div className="py-4 text-center text-xs text-slate-500">
+                  No multi-event transitions detected to calculate waiting times.
+                </div>
+              )}
+            </div>
+
+            {/* Visual Infographic 4: Process Loops & Top Rework Activities */}
+            <div
+              className={`p-3.5 rounded-xl border ${
+                isDark ? 'bg-slate-900/80 border-slate-800' : 'bg-slate-50 border-slate-200'
+              }`}
+            >
+              <div className="flex items-center justify-between mb-2">
+                <div>
+                  <h4 className={`text-xs font-semibold ${isDark ? 'text-slate-200' : 'text-slate-800'}`}>
+                    Process Loops & Rework Analysis
+                  </h4>
+                  <p className="text-[10px] text-slate-500">
+                    Redundant activity re-executions within the same case ID
+                  </p>
+                </div>
+                {temporalData && temporalData.rework.totalReworkOccurrences > 0 && (
+                  <span className={`text-[10px] font-mono px-2 py-0.5 rounded-md ${
+                    isDark ? 'bg-amber-500/10 text-amber-400 border border-amber-500/20' : 'bg-amber-50 text-amber-800 border border-amber-200'
+                  }`}>
+                    {temporalData.rework.totalReworkOccurrences} redundant loops
+                  </span>
+                )}
+              </div>
+
+              {temporalData && temporalData.rework.activities.length > 0 ? (
+                <div className="space-y-2">
+                  <div className="text-[11px] text-slate-400">
+                    {temporalData.rework.totalCasesWithRework} cases affected ({temporalData.rework.reworkCasePercentage.toFixed(1)}% of total cohort)
+                  </div>
+
+                  {temporalData.rework.activities.map((r) => (
+                    <div
+                      key={`rework-${r.activity}`}
+                      className={`p-2 rounded-lg border ${
+                        isDark ? 'bg-slate-950/40 border-slate-800/80' : 'bg-white border-slate-200'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between text-xs gap-1.5 mb-1">
+                        <span className={`font-medium truncate ${isDark ? 'text-slate-200' : 'text-slate-800'}`}>
+                          {r.activity}
+                        </span>
+                        <span className="font-mono text-[10px] font-bold text-amber-400 bg-amber-500/10 px-1.5 py-0.5 rounded border border-amber-500/20 shrink-0">
+                          +{r.totalReworkExecutions} loops
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between text-[10px] text-slate-500">
+                        <span>
+                          {r.reworkCaseCount} cases affected ({r.reworkCasePercentage.toFixed(1)}%)
+                        </span>
+                        <span>
+                          Loop rate: {r.reworkRate.toFixed(1)}% • Max in 1 case: +{r.maxReworkInSingleCase}
+                        </span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div
+                  className={`p-3 rounded-xl border flex items-center gap-2.5 ${
+                    isDark ? 'bg-emerald-500/10 border-emerald-500/20 text-emerald-300' : 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                  }`}
+                >
+                  <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+                  <div className="text-xs">
+                    <div className="font-semibold">Zero Process Rework Detected</div>
+                    <div className="text-[10px] text-emerald-500/80 mt-0.5">
+                      All cases completed straight-through without redundant rework loops.
+                    </div>
+                  </div>
+                </div>
+              )}
             </div>
 
             {/* Ingestion & Invariant Notice */}

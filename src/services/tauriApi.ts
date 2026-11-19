@@ -1650,6 +1650,7 @@ export interface EvaluateConformanceParams {
   events?: EventRecord[];
   rules: ConformanceRule[];
   filterCriteria?: FilterCriteria;
+  whitelistedExceptions?: import('../types/conformance').WhitelistedException[];
 }
 
 /**
@@ -1703,7 +1704,9 @@ export function normalizeConformanceResult(res: ConformanceAuditResult): Conform
  */
 export async function evaluateConformance(
   paramsOrEvents: EvaluateConformanceParams | EventRecord[],
-  maybeRules?: ConformanceRule[]
+  maybeRules?: ConformanceRule[],
+  config?: Partial<EvaluateConformanceParams>,
+  maybeWhitelistedExceptions?: import('../types/conformance').WhitelistedException[]
 ): Promise<ConformanceAuditResult> {
   // 1. Resolve arguments into unified EvaluateConformanceParams
   let params: EvaluateConformanceParams;
@@ -1711,6 +1714,8 @@ export async function evaluateConformance(
     params = {
       events: paramsOrEvents,
       rules: maybeRules || [],
+      ...config,
+      whitelistedExceptions: maybeWhitelistedExceptions || config?.whitelistedExceptions,
     };
   } else {
     params = paramsOrEvents;
@@ -1726,6 +1731,7 @@ export async function evaluateConformance(
         timeCol: params.timeCol ?? 'timestamp',
         rules: params.rules,
         filterCriteria: params.filterCriteria,
+        whitelistedExceptions: params.whitelistedExceptions,
       });
       return normalizeConformanceResult(res);
     } catch (err) {
@@ -1749,7 +1755,7 @@ export async function evaluateConformance(
     events = sliceEventLog(events, params.filterCriteria);
   }
 
-  const result = evaluateConformanceFallback(events, params.rules);
+  const result = evaluateConformanceFallback(events, params.rules, params.whitelistedExceptions);
   return normalizeConformanceResult(result);
 }
 

@@ -18,18 +18,26 @@ Ever wondered why that purchase order took 3 weeks, where customer applications 
 
 ## 🌟 Key Capabilities
 
-### 1. 🛡️ Dedicated Conformance Checking & SOP Audit Studio *(New in Iteration 3)*
-* **Dedicated Audit Studio Page**: Celonis-style separate studio view accessible via a top view switcher (`[ 🗺️ Process Discovery ]` vs `[ 🛡️ Conformance Audit ]`) with zero-latency state preservation.
-* **Zero-Baseline Clean Slate**: Start auditing immediately with no pre-existing BPMN diagram required. Comes with 4 built-in industry starter presets (Banking Loan SOP, P2P Three-Way Match, Delivery SLA, and Dataset Auto-Detect).
-* **Declarative Visual Rule Builder**: Slide-over drawer supporting 5 unambiguous business rule templates:
-  * **Directly Follows**: `[A] immediately followed by [B]` (no intermediate steps allowed).
-  * **Eventually Follows**: `[A] must precede [B]` (allows intermediate steps).
-  * **Mandatory Existence**: `[A] is strictly required in every case`.
-  * **Forbidden Activity**: `[A] must never occur`.
-  * **SLA Max Duration**: Lead time between `[A]` and `[B]` must not exceed a specified threshold (seconds, minutes, hours, days).
-* **Non-Blocking Rule Validator**: Static conflict detector that catches contradictory rules (e.g. Mandatory vs. Forbidden, cyclic deadlocks) and displays an amber warning banner without preventing analysis execution.
-* **Audit KPI Strip & Case Ledger**: Real-time **Global Fitness Score** calculation ($0\% - 100\%$), compliant vs. non-compliant case breakdown, Active Rules performance matrix, and a paginated **Case Audit Roster** with multi-column sorting, violation filtering, and one-click **CSV Audit Report Export**.
-* **Step-by-Step Case Trace Inspector**: Visual timeline modal pinpointing exact event sequences and SLA breaches per individual case.
+### 1. 🛡️ Conformance Checking & SOP Audit Studio (Unified Baseline & Governance Engine)
+* **Dedicated Audit Studio Page**: Separate studio view accessible via the top view switcher (`[ 🗺️ Process Discovery ]` vs `[ 🛡️ Conformance Audit ]`) with zero-latency state preservation.
+* **3-Way Unified Reference Model**: Audit against 3 enterprise reference sources:
+  * **Option A — Declarative SOP Rules**: Visual rule builder supporting 7 rule types (Directly Follows, Eventually Follows, Mandatory Existence, Forbidden Activity, SLA Max Duration, Max Repetitions, Forbidden Transitions).
+  * **Option B — Golden Variant Discovery**: 1-click golden path discovery with interactive step-by-step route preview (`A ➔ B ➔ C ➔ D`).
+  * **Option C — Native BPMN 2.0 XML Ingestion**: Ingest standard BPMN 2.0 `.bpmn` or `.xml` process diagrams directly.
+* **Native Rust BPMN 2.0 Engine & Petri Net Token Replay**:
+  * High-performance XML parser (`quick-xml 0.37`) in `src-tauri/src/bpmn.rs` parsing tasks, sequence flows, parallel gateways (AND-split/join), and exclusive gateways (XOR-split/join) into Workflow Petri Nets.
+  * Rozinat & van der Aalst Token Replay calculating token production ($p$), consumption ($c$), missing ($m$), and remaining ($r$) tokens to compute *Trace Fitness* and *Global Fitness* $f = \frac{1}{2}(1 - m/c) + \frac{1}{2}(1 - r/p)$.
+  * Mathematically proven **Parallelism Invariance**: All valid permutations of concurrent branches (e.g., $3!, 4!, 5!$ interleavings) replay with $100\%$ fitness without false rework loops.
+* **Balanced In-Canvas Welcome Hub**: 3 equal-weight onboarding pillars with drag-and-drop BPMN upload, built-in sample loader (`loan_application_model.bpmn`), 4 industry rule presets (Banking Loan SOP, P2P Three-Way Match, Delivery SLA, Dataset Auto-Detect), and context-aware zero-log states.
+* **Human-in-the-Loop (HITL) Baseline Synthesis**: 1-click synthesis of canonical reference DAG models from 100% compliant cohort traces for official auditing.
+* **Interactive Model Editor & Visual Rule Badges**: Switch between `Audit View` and `Model Editor` with node/edge rule popovers (`NodeRulePopover.tsx`, `EdgeRulePopover.tsx`), visual status badges (`🔁 Max Nx`, `⏱️ SLA ≤ Th`, `✓ Mandatory`, `🚫 Forbidden`), anti-duplicate activity guardrails, and outward self-loop routing.
+* **Forensic Governance Suite**:
+  * **Curated Whitelist Modal**: Review, approve, and record audit justifications for compliant business exceptions without penalizing global fitness.
+  * **Baseline Version History & Rollback**: Commit frozen baseline snapshots with change descriptions and 1-click historical rollback (`VersionCommitModal.tsx`, `VersionHistoryPopover.tsx`).
+  * **Dynamic Resizable Sidebars**: High-precision horizontal drag handles (`useResizableWidth.ts`) across Studio Hub and Case Audit Roster.
+* **Automated Vector PDF Audit Report Generator**: Corporate-grade A4 portrait compliance audit report with Kiln branding, Executive KPI Matrix, evaluated rule tables, and critical deviations list via native zero-bloat `@media print` CSS.
+* **Multi-Attribute Conditional Rules & Scoped Assertions**: Vacuous truth prevention with 7 attribute comparison operators (`equals`, `not_equals`, `greater_than`, `greater_than_or_equal`, `less_than`, `less_than_or_equal`, `contains`) ensuring out-of-scope cases are excluded from compliance denominators.
+* **Step-by-Step Case Trace Inspector**: Visual timeline modal pinpointing exact chronological event sequences, resource attributions, and SLA breaches per individual case.
 
 ### 2. 🗺️ Directly-Follows Graph (DFG) Discovery
 * **Real-time Graph Generation**: Discovers sequential workflows from raw event logs with sub-second Sugiyama layout re-computation.
@@ -76,6 +84,10 @@ Ever wondered why that purchase order took 3 weeks, where customer applications 
 * **Deep Navy Dark Mode**: Soothing deep navy (`#0b1329`) canvas and slate surfaces engineered to eliminate eye fatigue during extended analytical sessions.
 * **Instant HeaderBar Theme Toggle**: Seamless Sun/Moon toggle with user preference persistence in `localStorage` under `pms-theme`.
 
+### 10. ⚡ Edge Metric Anti-Collision & Temporal Analytics Dashboard
+* **Dynamic Bezier Collision Avoidance**: Euclidean distance proximity evaluation ($d < 36\text{px}$) with dynamic parameter $t$ cubic Bezier shift ($t = 0.38$ vs $t = 0.62$), eliminating badge stacking on intersecting workflow paths.
+* **Executive Temporal Infographics**: Ultra-fast in-memory analytics engine (`temporalAnalytics.ts`) computing volume distributions, cycle time buckets, waiting time Pareto rankings, and rework frequency rankings.
+
 ---
 
 ## 🏗️ Architecture & Tech Stack
@@ -83,7 +95,7 @@ Ever wondered why that purchase order took 3 weeks, where customer applications 
 | Layer | Technologies | Responsibility |
 | :--- | :--- | :--- |
 | **Desktop Shell** | [Tauri v2](https://tauri.app/) (Rust) | Native Windows window management, IPC bridge, local file system security |
-| **Compute Core** | [Rust](https://www.rust-lang.org/) (`src-tauri/`) | High-speed CSV parsing, DFG graph computation, Dominant Backbone algorithm, median lead times, and $O(N)$ linear conformance rule evaluation |
+| **Compute Core** | [Rust](https://www.rust-lang.org/) (`src-tauri/`) | High-speed CSV parsing, DFG graph computation, Dominant Backbone algorithm, median lead times, native BPMN 2.0 XML parsing (`quick-xml 0.37`), and Petri Net token replay |
 | **Canvas & Layout** | [@xyflow/react](https://reactflow.dev/) & [ELK.js](https://github.com/kieler/elkjs) | Interactive canvas, Sugiyama hierarchical layered layout, token animations |
 | **Frontend UI** | [React 19](https://react.dev/), [TypeScript](https://www.typescriptlang.org/), [Tailwind CSS v4](https://tailwindcss.com/) | Modular studio UI, ControlToolbar, StudioHubSidebar, ConformanceStudio, Lucide icons |
 
@@ -92,30 +104,38 @@ Ever wondered why that purchase order took 3 weeks, where customer applications 
 ## 📁 Project Structure
 
 ```
-├── docs/                           # Architecture, PRDs, Vault Index & Backlog
+├── docs/                           # Architecture, PRDs & Engineering Documentation
 │   ├── PRD - Process Mining Desktop Studio.md  # Iteration 1 PRD
 │   ├── PRD - Iteration 2.md                    # Advanced Simulation & Slicing PRD
 │   ├── PRD - Iteration 3 Conformance Checking.md # Dedicated Audit Studio PRD
-│   ├── backlog/                                # Formal Product & UX Backlog
-│   │   ├── BACKLOG.md
-│   │   └── media_edge_label_overlap.png
 │   ├── Architecture & Technical Design.md
 │   ├── Data Dictionary & Sample Dataset.md
 │   └── Index.md
 ├── src/                            # React 19 Frontend
 │   ├── components/                 # UI Components
-│   │   ├── conformance/            # Conformance Studio Suite (Iteration 3)
+│   │   ├── conformance/            # Conformance Studio Suite (Iteration 3 & Phase 4)
 │   │   │   ├── ActiveRulesMatrix.tsx
 │   │   │   ├── AuditKpiStrip.tsx
+│   │   │   ├── AuditReportModal.tsx
+│   │   │   ├── BpmnReplayDashboard.tsx
 │   │   │   ├── CaseAuditRoster.tsx
 │   │   │   ├── CaseTraceInspectorModal.tsx
 │   │   │   ├── ConflictWarningBanner.tsx
+│   │   │   ├── ConformanceOnboardingModal.tsx
 │   │   │   ├── ConformanceStudio.tsx
+│   │   │   ├── EdgeRulePopover.tsx
+│   │   │   ├── NodeRulePopover.tsx
+│   │   │   ├── ReferenceModelCanvas.tsx
+│   │   │   ├── ReferenceModelSelector.tsx
 │   │   │   ├── RuleBuilderDrawer.tsx
+│   │   │   ├── VariantFlowPreviewModal.tsx
+│   │   │   ├── VersionCommitModal.tsx
+│   │   │   ├── VersionHistoryPopover.tsx
+│   │   │   ├── WhitelistCuratorModal.tsx
 │   │   │   └── ZeroBaselineCleanSlate.tsx
 │   │   ├── ControlToolbar.tsx      # Dual sliders, metric toggles & viewport lock
 │   │   ├── CustomActivityNode.tsx  # Compact activity nodes with Start/End pips
-│   │   ├── CustomTransitionEdge.tsx# Bottleneck gradient transition edges
+│   │   ├── CustomTransitionEdge.tsx# Anti-collision gradient transition edges
 │   │   ├── FloatingInspectorPopover.tsx # Instant element inspection popover
 │   │   ├── HeaderBar.tsx           # Top view switcher, project actions & filter pills
 │   │   ├── OnboardingHub.tsx       # Welcome screen & dataset selector
@@ -124,33 +144,41 @@ Ever wondered why that purchase order took 3 weeks, where customer applications 
 │   │   ├── SimulationTimelineController.tsx # Playback timeline scrubber
 │   │   ├── SimulationTokenOverlay.tsx       # 60 FPS SVG token animation overlay
 │   │   └── StudioHubSidebar.tsx    # Multi-tab drawer (KPI, Variants, Inspector, Filters)
+│   ├── hooks/                      # Custom React Hooks
+│   │   └── useResizableWidth.ts    # Precision horizontal drawer resizer
 │   ├── services/
-│   │   ├── conformanceEngine.ts    # Exact parity TypeScript audit engine
+│   │   ├── bpmnService.ts          # BPMN 2.0 replay, parsing & export service
+│   │   ├── conformanceEngine.ts    # Exact parity TypeScript audit engine & baseline synthesis
 │   │   ├── projectStorage.ts       # .pms serialization & validation (Schema 2.0.0)
 │   │   └── tauriApi.ts             # Tauri IPC bridge + In-browser engine
 │   ├── types/
-│   │   ├── conformance.ts          # Conformance rule & audit contracts
+│   │   ├── bpmn.ts                 # BPMN 2.0 layout & Petri net token replay schemas
+│   │   ├── conformance.ts          # Conformance rule, governance & audit contracts
 │   │   └── processMining.ts        # TypeScript schemas matching Rust Serde JSON
 │   ├── utils/
+│   │   ├── bpmnLayout.ts           # Hierarchical Sugiyama layout for BPMN graphs
 │   │   ├── elkLayout.ts            # ELK.js Sugiyama layout orchestrator
 │   │   ├── ruleValidator.ts        # Static contradiction & cycle validation
-│   │   └── simulationEngine.ts     # Token timeline interpolation math
+│   │   ├── simulationEngine.ts     # Token timeline interpolation math
+│   │   └── temporalAnalytics.ts    # High-performance in-memory temporal metrics
 │   ├── App.tsx                     # Main application orchestrator & view router
 │   └── main.tsx                    # React DOM entrypoint
 ├── src-tauri/                       # Native Rust Core Engine
 │   ├── src/
+│   │   ├── bpmn.rs                 # Native Rust BPMN 2.0 XML parser & Petri Net replay
 │   │   ├── conformance.rs          # Native Rust conformance checking engine
 │   │   ├── lib.rs                  # Tauri command handlers & IPC registration
 │   │   ├── main.rs                 # Tauri application entrypoint
 │   │   └── process_mining.rs       # DFG algorithms, Dominant Backbone, CSV parser
 │   ├── sample_data/                # Built-in sample datasets
 │   │   ├── loan_application.csv    # 15 cases, 130 events, rework loop & bottleneck
+│   │   ├── loan_application_model.bpmn # Standard BPMN 2.0 reference model
 │   │   └── pizza_orders.csv        # 12 cases, 80+ events, restaurant fulfillment
 │   └── tauri.conf.json             # Tauri v2 desktop configuration
-└── tests/                          # 477+ Automated Unit, Boundary, and Adversarial Tests
-    ├── conformance/                # 169 Dedicated Conformance E2E & Boundary Tests
+└── tests/                          # 649+ Automated Unit, Boundary, and Adversarial Tests
+    ├── conformance/                # Dedicated Conformance E2E & Boundary Tests
     ├── harness/                    # Reference test engines and assertion helpers
-    ├── tier1/                      # 24 core feature suites (F1 - F24)
+    ├── tier1/                      # 30 core feature suites (F1 - F30)
     ├── tier2/                      # Boundary & corner cases
     ├── tier3/                      # Pairwise interaction combinations
     ├── tier4/                      # Real-world workload scenarios
@@ -198,15 +226,15 @@ npm run tauri build
 
 ## 🧪 Testing & Quality Assurance
 
-Run the comprehensive test matrix (**477 TypeScript tests + 76 Cargo Rust tests**):
+Run the comprehensive test matrix (**649 TypeScript tests + 131 Cargo Rust tests**):
 ```bash
-# Run TypeScript Master E2E & Conformance test runner (477 tests)
+# Run TypeScript Master E2E & Conformance test runner (649 tests)
 npx tsx tests/runner.ts
 
-# Run Dedicated Conformance E2E test runner (169 tests)
+# Run Dedicated Conformance E2E test runner
 npx tsx tests/conformance/runner.ts
 
-# Run Native Rust unit, fuzzing, and empirical challenge tests (76 tests)
+# Run Native Rust unit, fuzzing, and empirical challenge tests (131 tests)
 cargo test --manifest-path src-tauri/Cargo.toml
 
 # Production typecheck & Vite build verification

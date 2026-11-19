@@ -62,6 +62,7 @@ fn test_adversarial_empty_event_log_zero_cases() {
             description: None,
             is_enabled: true,
             created_at: None,
+        ..Default::default()
         },
         ConformanceRule {
             id: "r2".to_string(),
@@ -74,6 +75,7 @@ fn test_adversarial_empty_event_log_zero_cases() {
             description: None,
             is_enabled: true,
             created_at: None,
+        ..Default::default()
         },
         ConformanceRule {
             id: "r3".to_string(),
@@ -86,6 +88,7 @@ fn test_adversarial_empty_event_log_zero_cases() {
             description: None,
             is_enabled: true,
             created_at: None,
+        ..Default::default()
         },
         ConformanceRule {
             id: "r4".to_string(),
@@ -98,6 +101,7 @@ fn test_adversarial_empty_event_log_zero_cases() {
             description: None,
             is_enabled: true,
             created_at: None,
+        ..Default::default()
         },
         ConformanceRule {
             id: "r5".to_string(),
@@ -110,6 +114,7 @@ fn test_adversarial_empty_event_log_zero_cases() {
             description: None,
             is_enabled: true,
             created_at: None,
+        ..Default::default()
         },
     ];
 
@@ -150,6 +155,7 @@ fn test_adversarial_single_event_trace_all_5_rules() {
         description: None,
         is_enabled: true,
         created_at: None,
+        ..Default::default()
     };
     let res_df = evaluate_conformance(&events, &[r_df]);
     assert_eq!(res_df.total_cases, 1);
@@ -170,6 +176,7 @@ fn test_adversarial_single_event_trace_all_5_rules() {
         description: None,
         is_enabled: true,
         created_at: None,
+        ..Default::default()
     };
     let res_ef = evaluate_conformance(&events, &[r_ef]);
     assert_eq!(res_ef.total_violations, 1);
@@ -187,6 +194,7 @@ fn test_adversarial_single_event_trace_all_5_rules() {
         description: None,
         is_enabled: true,
         created_at: None,
+        ..Default::default()
     };
     let res_mand = evaluate_conformance(&events, &[r_mand]);
     assert_eq!(res_mand.compliant_cases, 1);
@@ -205,6 +213,7 @@ fn test_adversarial_single_event_trace_all_5_rules() {
         description: None,
         is_enabled: true,
         created_at: None,
+        ..Default::default()
     };
     let res_forb = evaluate_conformance(&events, &[r_forb]);
     assert_eq!(res_forb.compliant_cases, 0);
@@ -223,6 +232,7 @@ fn test_adversarial_single_event_trace_all_5_rules() {
         description: None,
         is_enabled: true,
         created_at: None,
+        ..Default::default()
     };
     let res_sla = evaluate_conformance(&events, &[r_sla]);
     assert_eq!(res_sla.compliant_cases, 1);
@@ -250,6 +260,7 @@ fn test_adversarial_extreme_violations_clamped_strictly_to_zero() {
         description: None,
         is_enabled: true,
         created_at: None,
+        ..Default::default()
     };
 
     let res = evaluate_conformance(&events, &[rule]);
@@ -285,6 +296,7 @@ fn test_adversarial_boundary_conditions_all_5_rules() {
         description: None,
         is_enabled: true,
         created_at: None,
+        ..Default::default()
     };
     let res_loop = evaluate_conformance(&loop_events, &[r_df_ab]);
     assert_eq!(res_loop.total_violations, 0);
@@ -306,6 +318,7 @@ fn test_adversarial_boundary_conditions_all_5_rules() {
         description: None,
         is_enabled: true,
         created_at: None,
+        ..Default::default()
     };
     let res_sim = evaluate_conformance(&sim_events, &[r_sla]);
     assert_eq!(res_sim.total_violations, 0);
@@ -327,6 +340,7 @@ fn test_adversarial_boundary_conditions_all_5_rules() {
         description: None,
         is_enabled: true,
         created_at: None,
+        ..Default::default()
     };
     let res_bound = evaluate_conformance(&bound_events, &[r_sla_3600.clone()]);
     assert_eq!(res_bound.total_violations, 0, "diff == max_dur must not violate (<= limit)");
@@ -357,6 +371,7 @@ fn test_adversarial_boundary_conditions_all_5_rules() {
         description: None,
         is_enabled: true,
         created_at: None,
+        ..Default::default()
     };
     let res_mand3 = evaluate_conformance(&mand_events, &[r_mand3]);
     assert_eq!(res_mand3.total_violations, 1);
@@ -377,6 +392,7 @@ fn test_adversarial_contradiction_validator_pairwise_symmetry() {
         description: None,
         is_enabled: true,
         created_at: None,
+        ..Default::default()
     };
     let r2 = ConformanceRule {
         id: "r2".to_string(),
@@ -389,6 +405,7 @@ fn test_adversarial_contradiction_validator_pairwise_symmetry() {
         description: None,
         is_enabled: true,
         created_at: None,
+        ..Default::default()
     };
 
     // Forward order [r1, r2]
@@ -432,6 +449,7 @@ fn test_dump_adversarial_conformance_cases() {
             description: None,
             is_enabled: true,
             created_at: None,
+        ..Default::default()
         },
     ];
     scenarios.insert("S2_empty_log", evaluate_conformance(&s2_events, &s2_rules));
@@ -450,6 +468,7 @@ fn test_dump_adversarial_conformance_cases() {
             description: None,
             is_enabled: true,
             created_at: None,
+        ..Default::default()
         },
         ConformanceRule {
             id: "r2".to_string(),
@@ -462,6 +481,7 @@ fn test_dump_adversarial_conformance_cases() {
             description: None,
             is_enabled: true,
             created_at: None,
+        ..Default::default()
         },
     ];
     scenarios.insert("S3_single_event", evaluate_conformance(&s3_events, &s3_rules));
@@ -483,6 +503,7 @@ fn test_dump_adversarial_conformance_cases() {
             description: None,
             is_enabled: true,
             created_at: None,
+        ..Default::default()
         },
     ];
     scenarios.insert("S4_extreme_clamp", evaluate_conformance(&s4_events, &s4_rules));
@@ -515,6 +536,7 @@ fn test_dump_adversarial_conformance_cases() {
             description: None,
             is_enabled: true,
             created_at: None,
+        ..Default::default()
         },
         ConformanceRule {
             id: "r2".to_string(),
@@ -527,6 +549,7 @@ fn test_dump_adversarial_conformance_cases() {
             description: None,
             is_enabled: true,
             created_at: None,
+        ..Default::default()
         },
         ConformanceRule {
             id: "r3".to_string(),
@@ -539,6 +562,7 @@ fn test_dump_adversarial_conformance_cases() {
             description: None,
             is_enabled: true,
             created_at: None,
+        ..Default::default()
         },
     ];
     scenarios.insert("S5_multi_case_mixed", evaluate_conformance(&s5_events, &s5_rules));

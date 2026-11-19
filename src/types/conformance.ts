@@ -8,12 +8,31 @@ export type RuleType =
   | 'eventually_follows'
   | 'mandatory'
   | 'forbidden'
-  | 'sla_max_duration';
+  | 'sla_max_duration'
+  | 'max_repetitions'
+  | 'max_activity_occurrences'
+  | 'max_transition_repeats'
+  | 'forbidden_transition';
 
 export type ViolationSeverity = 'warning' | 'critical';
 
 // Backward-compatible alias
 export type RuleSeverity = ViolationSeverity;
+
+export type AttributeOperator =
+  | 'equals'
+  | 'not_equals'
+  | 'greater_than'
+  | 'greater_than_or_equal'
+  | 'less_than'
+  | 'less_than_or_equal'
+  | 'contains';
+
+export interface AttributeCondition {
+  attribute: string;
+  operator: AttributeOperator;
+  value: string | number;
+}
 
 /**
  * Declarative Conformance Rule Definition.
@@ -35,6 +54,14 @@ export interface ConformanceRule {
   maxDurationSeconds?: number;
   /** Minimum occurrence count for mandatory rule (default 1) */
   minOccurrences?: number;
+  /** Maximum occurrence count for max_repetitions rule (default 1) */
+  maxOccurrences?: number;
+  /** Visual canvas binding: target node ID in reference graph */
+  targetNodeId?: string;
+  /** Visual canvas binding: target transition edge source in reference graph */
+  targetEdgeSource?: string;
+  /** Visual canvas binding: target transition edge target in reference graph */
+  targetEdgeTarget?: string;
   /** Optional user or SOP description */
   description?: string;
   /** Primary toggle flag */
@@ -43,6 +70,54 @@ export interface ConformanceRule {
   isEnabled?: boolean;
   /** Creation timestamp in milliseconds */
   createdAt?: number;
+  /** Optional case-level attribute scope condition (Vacuous Truth Prevention) */
+  scopeCondition?: AttributeCondition;
+}
+
+export const VALID_RULE_TYPES = new Set<RuleType>([
+  'directly_follows',
+  'eventually_follows',
+  'mandatory',
+  'forbidden',
+  'sla_max_duration',
+  'max_repetitions',
+  'max_activity_occurrences',
+  'max_transition_repeats',
+  'forbidden_transition',
+]);
+
+/**
+ * Whitelisted Exception for Forensic Audit Exemption.
+ */
+export interface WhitelistedException {
+  id: string;
+  type: 'case' | 'rule' | 'deviation';
+  caseId?: string;
+  ruleId?: string;
+  sourceActivity?: string;
+  targetActivity?: string;
+  reason: string;
+  approvedBy: string;
+  approvedAt: string;
+}
+
+/**
+ * Frozen Baseline Version Snapshot for Model Governance.
+ */
+export interface BaselineVersionSnapshot {
+  id: string;
+  versionNumber: number;
+  name: string;
+  description: string;
+  committedAt: string;
+  committedBy: string;
+  referenceType: 'rules' | 'golden_variant' | 'bpmn' | 'synthesized_baseline';
+  modelGraph: {
+    nodes: Array<{ id: string; label: string; kind: string; x?: number; y?: number }>;
+    edges: Array<{ id: string; source: string; target: string }>;
+  };
+  rules: ConformanceRule[];
+  whitelistedExceptions: WhitelistedException[];
 }
 
 /**
@@ -59,6 +134,7 @@ export interface RuleViolation {
   activityIndex?: number;
   actualDurationSeconds?: number;
   maxDurationSeconds?: number;
+  resource?: string;
 }
 
 /**
@@ -75,6 +151,10 @@ export interface RuleEvaluationResult {
   compliantCases: number;
   nonCompliantCases: number;
   totalEvaluated: number;
+  /** Number of cases matching the scope condition (denominator) */
+  inScopeCases?: number;
+  /** Number of cases excluded by the scope condition */
+  outOfScopeCases?: number;
 }
 
 // Backward-compatible alias
@@ -93,6 +173,10 @@ export interface CaseAuditRecord {
   traceLength: number;
   durationSeconds: number;
   violations: RuleViolation[];
+  primaryResource?: string;
+  involvedResources?: string[];
+  isWhitelisted?: boolean;
+  whitelistReason?: string;
 }
 
 export type ConflictType =

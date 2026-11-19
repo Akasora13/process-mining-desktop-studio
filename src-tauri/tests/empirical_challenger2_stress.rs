@@ -29,6 +29,7 @@ fn test_rust_contradiction_mandatory_vs_forbidden() {
             description: None,
             is_enabled: true,
             created_at: None,
+        ..Default::default()
         },
         ConformanceRule {
             id: "r_forb".to_string(),
@@ -41,6 +42,7 @@ fn test_rust_contradiction_mandatory_vs_forbidden() {
             description: None,
             is_enabled: true,
             created_at: None,
+        ..Default::default()
         },
     ];
 
@@ -109,6 +111,7 @@ fn test_rust_contradiction_conflicting_successors() {
             description: None,
             is_enabled: true,
             created_at: None,
+        ..Default::default()
         },
         ConformanceRule {
             id: "r_ac".to_string(),
@@ -121,6 +124,7 @@ fn test_rust_contradiction_conflicting_successors() {
             description: None,
             is_enabled: true,
             created_at: None,
+        ..Default::default()
         },
     ];
 
@@ -167,6 +171,7 @@ fn test_rust_contradiction_mutual_cycle() {
             description: None,
             is_enabled: true,
             created_at: None,
+        ..Default::default()
         },
         ConformanceRule {
             id: "r_ba".to_string(),
@@ -179,6 +184,7 @@ fn test_rust_contradiction_mutual_cycle() {
             description: None,
             is_enabled: true,
             created_at: None,
+        ..Default::default()
         },
     ];
 
@@ -216,6 +222,7 @@ fn test_rust_contradiction_invalid_sla_parameters() {
             description: None,
             is_enabled: true,
             created_at: None,
+        ..Default::default()
         },
         ConformanceRule {
             id: "r_neg".to_string(),
@@ -228,6 +235,7 @@ fn test_rust_contradiction_invalid_sla_parameters() {
             description: None,
             is_enabled: true,
             created_at: None,
+        ..Default::default()
         },
         ConformanceRule {
             id: "r_nan".to_string(),
@@ -240,6 +248,7 @@ fn test_rust_contradiction_invalid_sla_parameters() {
             description: None,
             is_enabled: true,
             created_at: None,
+        ..Default::default()
         },
     ];
 
@@ -284,6 +293,7 @@ fn test_rust_massive_cyclic_loops_linear_performance() {
         description: None,
         is_enabled: true,
         created_at: None,
+        ..Default::default()
     };
 
     let rule_sla_pass = ConformanceRule {
@@ -297,6 +307,7 @@ fn test_rust_massive_cyclic_loops_linear_performance() {
         description: None,
         is_enabled: true,
         created_at: None,
+        ..Default::default()
     };
 
     let start = Instant::now();
@@ -321,6 +332,7 @@ fn test_rust_massive_cyclic_loops_linear_performance() {
         description: None,
         is_enabled: true,
         created_at: None,
+        ..Default::default()
     };
     let res_fail = evaluate_conformance(&loop_events, &[rule_sla_fail]);
     assert_eq!(res_fail.total_violations, 1000);
@@ -349,6 +361,7 @@ fn test_rust_deep_self_loops() {
         description: None,
         is_enabled: true,
         created_at: None,
+        ..Default::default()
     };
     let res_df = evaluate_conformance(&self_events, &[rule_df_self]);
     assert_eq!(res_df.total_violations, 1);
@@ -366,6 +379,7 @@ fn test_rust_deep_self_loops() {
         description: None,
         is_enabled: true,
         created_at: None,
+        ..Default::default()
     };
     let res_m500 = evaluate_conformance(&self_events, &[rule_mand_500]);
     assert_eq!(res_m500.compliant_cases, 1);
@@ -383,6 +397,7 @@ fn test_rust_deep_self_loops() {
         description: None,
         is_enabled: true,
         created_at: None,
+        ..Default::default()
     };
     let res_m501 = evaluate_conformance(&self_events, &[rule_mand_501]);
     assert_eq!(res_m501.total_violations, 1);
@@ -399,6 +414,7 @@ fn test_rust_deep_self_loops() {
         description: None,
         is_enabled: true,
         created_at: None,
+        ..Default::default()
     };
     let res_forb = evaluate_conformance(&self_events, &[rule_forb]);
     assert_eq!(res_forb.total_violations, 500);
@@ -427,6 +443,7 @@ fn test_rust_unordered_and_simultaneous_timestamps() {
         description: None,
         is_enabled: true,
         created_at: None,
+        ..Default::default()
     };
     let res_scramble = evaluate_conformance(&scrambled_events, &[rule_12]);
     assert_eq!(res_scramble.compliant_cases, 1);
@@ -449,6 +466,7 @@ fn test_rust_unordered_and_simultaneous_timestamps() {
         description: None,
         is_enabled: true,
         created_at: None,
+        ..Default::default()
     };
     let rule_sim_sla = ConformanceRule {
         id: "r_sim_sla".to_string(),
@@ -461,6 +479,7 @@ fn test_rust_unordered_and_simultaneous_timestamps() {
         description: None,
         is_enabled: true,
         created_at: None,
+        ..Default::default()
     };
     let res_sim = evaluate_conformance(&sim_events, &[rule_sim_df, rule_sim_sla]);
     assert_eq!(res_sim.compliant_cases, 1);
@@ -489,6 +508,7 @@ fn test_rust_fitness_harmonization_and_extreme_clamping() {
         description: None,
         is_enabled: true,
         created_at: None,
+        ..Default::default()
     };
 
     let res = evaluate_conformance(&extreme_events, &[rule_forb]);

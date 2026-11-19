@@ -12,8 +12,9 @@ import {
   Search,
   RotateCcw,
   SlidersHorizontal,
+  Filter,
 } from 'lucide-react';
-import type { ConformanceRule, RuleType } from '../../types/conformance';
+import type { ConformanceRule, RuleType, AttributeCondition, AttributeOperator } from '../../types/conformance';
 import { getRuleSource, getRuleTarget, isRuleActive } from '../../types/conformance';
 import { validateRules } from '../../utils/ruleValidator';
 
@@ -34,8 +35,10 @@ export interface RuleBuilderDrawerProps {
   initialRule?: ConformanceRule | null;
   initialTemplate?: Partial<ConformanceRule> | RuleType | null;
   preselectedTemplate?: RuleType | null;
+  preselectedActivity?: string | null;
   existingRules?: ConformanceRule[];
   allActivities: string[];
+  availableAttributes?: string[];
   theme?: 'dark' | 'light';
 }
 
@@ -198,8 +201,10 @@ export const RuleBuilderDrawer: React.FC<RuleBuilderDrawerProps> = ({
   initialRule,
   initialTemplate,
   preselectedTemplate,
+  preselectedActivity,
   existingRules = [],
   allActivities = [],
+  availableAttributes = [],
   theme = 'light',
 }) => {
   const activeEditingRule = propEditingRule || initialRule || null;
@@ -212,10 +217,17 @@ export const RuleBuilderDrawer: React.FC<RuleBuilderDrawerProps> = ({
   const [durationValue, setDurationValue] = useState<string>('24');
   const [durationUnit, setDurationUnit] = useState<TimeUnit>('hours');
   const [minOccurrences, setMinOccurrences] = useState<number>(1);
+  const [maxOccurrences, setMaxOccurrences] = useState<number>(1);
   const [customName, setCustomName] = useState<string>('');
   const [isCustomName, setIsCustomName] = useState<boolean>(false);
   const [description, setDescription] = useState<string>('');
   const [isEnabled, setIsEnabled] = useState<boolean>(true);
+
+  // Scoped assertions state (Vacuous Truth Elimination)
+  const [scopeEnabled, setScopeEnabled] = useState<boolean>(false);
+  const [scopeAttribute, setScopeAttribute] = useState<string>('');
+  const [scopeOperator, setScopeOperator] = useState<AttributeOperator>('equals');
+  const [scopeValue, setScopeValue] = useState<string>('');
 
   // Synchronize state on drawer open or editingRule change
   useEffect(() => {
@@ -226,10 +238,23 @@ export const RuleBuilderDrawer: React.FC<RuleBuilderDrawerProps> = ({
       setActivityA(getRuleSource(activeEditingRule));
       setActivityB(getRuleTarget(activeEditingRule));
       setMinOccurrences(activeEditingRule.minOccurrences || 1);
+      setMaxOccurrences(activeEditingRule.maxOccurrences || 1);
       setCustomName(activeEditingRule.name || '');
       setIsCustomName(true);
       setDescription(activeEditingRule.description || '');
       setIsEnabled(isRuleActive(activeEditingRule));
+
+      if (activeEditingRule.scopeCondition) {
+        setScopeEnabled(true);
+        setScopeAttribute(activeEditingRule.scopeCondition.attribute || '');
+        setScopeOperator(activeEditingRule.scopeCondition.operator || 'equals');
+        setScopeValue(String(activeEditingRule.scopeCondition.value ?? ''));
+      } else {
+        setScopeEnabled(false);
+        setScopeAttribute('');
+        setScopeOperator('equals');
+        setScopeValue('');
+      }
 
       // Decompose SLA max duration seconds into optimal unit
       if (activeEditingRule.ruleType === 'sla_max_duration' && activeEditingRule.maxDurationSeconds) {
@@ -267,26 +292,43 @@ export const RuleBuilderDrawer: React.FC<RuleBuilderDrawerProps> = ({
       const defaultB = allActivities[1] || allActivities[0] || '';
 
       if (initialTemplate && typeof initialTemplate === 'object') {
-        setActivityA(initialTemplate.activityA || initialTemplate.sourceActivity || defaultA);
+        setActivityA(preselectedActivity || initialTemplate.activityA || initialTemplate.sourceActivity || defaultA);
         setActivityB(initialTemplate.activityB || initialTemplate.targetActivity || defaultB);
         setMinOccurrences(initialTemplate.minOccurrences || 1);
+        setMaxOccurrences(initialTemplate.maxOccurrences || 1);
         setCustomName(initialTemplate.name || '');
         setIsCustomName(!!initialTemplate.name);
         setDescription(initialTemplate.description || '');
+        if (initialTemplate.scopeCondition) {
+          setScopeEnabled(true);
+          setScopeAttribute(initialTemplate.scopeCondition.attribute || '');
+          setScopeOperator(initialTemplate.scopeCondition.operator || 'equals');
+          setScopeValue(String(initialTemplate.scopeCondition.value ?? ''));
+        } else {
+          setScopeEnabled(false);
+          setScopeAttribute('');
+          setScopeOperator('equals');
+          setScopeValue('');
+        }
       } else {
-        setActivityA(defaultA);
+        setActivityA(preselectedActivity || defaultA);
         setActivityB(defaultB);
         setMinOccurrences(1);
+        setMaxOccurrences(1);
         setCustomName('');
         setIsCustomName(false);
         setDescription('');
+        setScopeEnabled(false);
+        setScopeAttribute('');
+        setScopeOperator('equals');
+        setScopeValue('');
       }
 
       setDurationValue('24');
       setDurationUnit('hours');
       setIsEnabled(true);
     }
-  }, [isOpen, activeEditingRule, initialTemplate, preselectedTemplate, allActivities]);
+  }, [isOpen, activeEditingRule, initialTemplate, preselectedTemplate, preselectedActivity, allActivities]);
 
   // Handle escape key
   useEffect(() => {
@@ -314,10 +356,20 @@ export const RuleBuilderDrawer: React.FC<RuleBuilderDrawerProps> = ({
         return `${actA} is strictly forbidden`;
       case 'sla_max_duration':
         return `SLA: ${actA} to ${actB} <= ${durationValue || 0} ${durationUnit}`;
+      case 'max_repetitions':
+        return `Max repetitions: ${actA} <= ${maxOccurrences || 1}x`;
+      case 'max_activity_occurrences':
+        return `Max occurrences: ${actA} <= ${maxOccurrences || 1}x`;
+      case 'max_transition_repeats':
+        return `Max repeat transition: ${actA} -> ${actB} <= ${maxOccurrences || 1}x`;
+      case 'forbidden_transition':
+        return `Forbidden transition: ${actA} -> ${actB}`;
+      default:
+        return `${actA} rule`;
     }
-  }, [ruleType, activityA, activityB, durationValue, durationUnit, minOccurrences]);
+  }, [ruleType, activityA, activityB, durationValue, durationUnit, minOccurrences, maxOccurrences]);
 
-  const resolvedName = isCustomName && customName.trim() ? customName.trim() : autoGeneratedName;
+  const resolvedName = (isCustomName && customName.trim() ? customName.trim() : autoGeneratedName) || `${activityA || 'Rule'} rule`;
 
   // Computed SLA Seconds
   const computedSlaSeconds = useMemo(() => {
@@ -351,17 +403,42 @@ export const RuleBuilderDrawer: React.FC<RuleBuilderDrawerProps> = ({
         errors.minOccurrences = 'Minimum occurrences must be an integer >= 1.';
       }
     }
+    if (ruleType === 'max_repetitions') {
+      if (!maxOccurrences || maxOccurrences < 1 || !Number.isInteger(maxOccurrences)) {
+        errors.maxOccurrences = 'Maximum occurrences must be an integer >= 1.';
+      }
+    }
+    if (scopeEnabled) {
+      if (!scopeAttribute.trim()) {
+        errors.scopeAttribute = 'Attribute name is required when scoping is enabled.';
+      }
+      if (scopeValue.trim() === '') {
+        errors.scopeValue = 'Threshold or comparison value is required.';
+      }
+    }
     if (!resolvedName.trim()) {
       errors.name = 'Rule title cannot be empty.';
     }
     return errors;
-  }, [ruleType, isBinary, activityA, activityB, durationValue, minOccurrences, resolvedName]);
+  }, [ruleType, isBinary, activityA, activityB, durationValue, minOccurrences, maxOccurrences, resolvedName, scopeEnabled, scopeAttribute, scopeValue]);
 
   const isValid = Object.keys(validationErrors).length === 0;
 
   // Tier 2: Non-blocking contradiction detection against existing rules
   const contradictionWarnings = useMemo(() => {
     if (!isValid) return [];
+
+    const scopeCondition: AttributeCondition | undefined =
+      scopeEnabled && scopeAttribute.trim()
+        ? {
+            attribute: scopeAttribute.trim(),
+            operator: scopeOperator,
+            value:
+              !Number.isNaN(Number(scopeValue)) && scopeValue.trim() !== ''
+                ? Number(scopeValue)
+                : scopeValue.trim(),
+          }
+        : undefined;
 
     const draftRule: ConformanceRule = {
       id: activeEditingRule?.id || 'draft-rule',
@@ -373,6 +450,8 @@ export const RuleBuilderDrawer: React.FC<RuleBuilderDrawerProps> = ({
       activityB: isBinary ? activityB.trim() : undefined,
       maxDurationSeconds: ruleType === 'sla_max_duration' ? computedSlaSeconds : undefined,
       minOccurrences: ruleType === 'mandatory' ? minOccurrences : undefined,
+      maxOccurrences: ruleType === 'max_repetitions' ? maxOccurrences : undefined,
+      scopeCondition,
       isEnabled: true,
       enabled: true,
     };
@@ -383,7 +462,7 @@ export const RuleBuilderDrawer: React.FC<RuleBuilderDrawerProps> = ({
     ];
 
     return validateRules(simulatedRules).filter((w) => w.ruleIds.includes(draftRule.id));
-  }, [isValid, ruleType, isBinary, activityA, activityB, computedSlaSeconds, minOccurrences, resolvedName, activeEditingRule, existingRules]);
+  }, [isValid, ruleType, isBinary, activityA, activityB, computedSlaSeconds, minOccurrences, maxOccurrences, resolvedName, activeEditingRule, existingRules, scopeEnabled, scopeAttribute, scopeOperator, scopeValue]);
 
   // Semantic Preview data
   const semanticPreview = useMemo(() => {
@@ -423,12 +502,49 @@ export const RuleBuilderDrawer: React.FC<RuleBuilderDrawerProps> = ({
           note: `Transitions taking longer than ${val} ${durationUnit} will be recorded as SLA breaches.`,
         };
       }
+      case 'max_repetitions':
+      case 'max_activity_occurrences':
+        return {
+          formula: `count(${actA}) ≤ ${maxOccurrences}x`,
+          explanation: `The activity "${actA}" must not occur more than ${maxOccurrences} time(s) within any single case trace. Any excess occurrences will be flagged as loop limit breaches.`,
+          note: `Traces where "${actA}" occurs <= ${maxOccurrences} times (including 0 times) are fully compliant.`,
+        };
+      case 'max_transition_repeats':
+        return {
+          formula: `repeats(${actA} ──▶ ${actB}) ≤ ${maxOccurrences}x`,
+          explanation: `The transition from "${actA}" directly to "${actB}" must not occur more than ${maxOccurrences} time(s) in a single trace.`,
+          note: `Traces repeating this transition within the threshold are compliant.`,
+        };
+      case 'forbidden_transition':
+        return {
+          formula: `(${actA} ──▶ ${actB}) ∉ Trace`,
+          explanation: `The transition from "${actA}" directly to "${actB}" is strictly forbidden and must never occur.`,
+          note: `Any case containing an immediate step from "${actA}" to "${actB}" will be flagged as a violation.`,
+        };
+      default:
+        return {
+          formula: `${actA} ──▶ ${actB}`,
+          explanation: `Enforces conformance rule "${ruleType}" between "${actA}" and "${actB}".`,
+          note: `Trace compliance will be evaluated against this requirement.`,
+        };
     }
-  }, [ruleType, activityA, activityB, durationValue, durationUnit, minOccurrences, computedSlaSeconds]);
+  }, [ruleType, activityA, activityB, durationValue, durationUnit, minOccurrences, maxOccurrences, computedSlaSeconds]);
 
   // Save handler
   const handleSave = useCallback(() => {
     if (!isValid) return;
+
+    const scopeCondition: AttributeCondition | undefined =
+      scopeEnabled && scopeAttribute.trim()
+        ? {
+            attribute: scopeAttribute.trim(),
+            operator: scopeOperator,
+            value:
+              !Number.isNaN(Number(scopeValue)) && scopeValue.trim() !== ''
+                ? Number(scopeValue)
+                : scopeValue.trim(),
+          }
+        : undefined;
 
     const finalRule: ConformanceRule = {
       id: activeEditingRule ? activeEditingRule.id : `rule_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
@@ -440,7 +556,9 @@ export const RuleBuilderDrawer: React.FC<RuleBuilderDrawerProps> = ({
       activityB: isBinary ? activityB.trim() : undefined,
       maxDurationSeconds: ruleType === 'sla_max_duration' ? computedSlaSeconds : undefined,
       minOccurrences: ruleType === 'mandatory' ? minOccurrences : undefined,
+      maxOccurrences: ruleType === 'max_repetitions' ? maxOccurrences : undefined,
       description: description.trim() || undefined,
+      scopeCondition,
       enabled: isEnabled,
       isEnabled: isEnabled,
       createdAt: activeEditingRule?.createdAt || Date.now(),
@@ -448,7 +566,7 @@ export const RuleBuilderDrawer: React.FC<RuleBuilderDrawerProps> = ({
 
     onSaveRule(finalRule);
     onClose();
-  }, [isValid, activeEditingRule, resolvedName, ruleType, activityA, isBinary, activityB, computedSlaSeconds, minOccurrences, description, isEnabled, onSaveRule, onClose]);
+  }, [isValid, activeEditingRule, resolvedName, ruleType, activityA, isBinary, activityB, computedSlaSeconds, minOccurrences, maxOccurrences, description, isEnabled, onSaveRule, onClose, scopeEnabled, scopeAttribute, scopeOperator, scopeValue]);
 
   return (
     <>
@@ -598,7 +716,7 @@ export const RuleBuilderDrawer: React.FC<RuleBuilderDrawerProps> = ({
               <button
                 type="button"
                 onClick={() => setRuleType('sla_max_duration')}
-                className={`col-span-2 p-2.5 rounded-xl border text-left transition-all cursor-pointer flex items-center justify-between ${
+                className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer flex flex-col justify-between ${
                   ruleType === 'sla_max_duration'
                     ? isDark
                       ? 'bg-purple-500/15 border-purple-500/40 text-purple-300 ring-1 ring-purple-500/30'
@@ -608,16 +726,34 @@ export const RuleBuilderDrawer: React.FC<RuleBuilderDrawerProps> = ({
                     : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
                 }`}
               >
-                <div className="flex items-center gap-3">
+                <div className="flex items-center justify-between w-full mb-1">
                   <Clock className="w-4 h-4 text-purple-500" />
-                  <div>
-                    <span className="text-xs font-bold block">SLA Max Duration</span>
-                    <span className="text-[10px] opacity-75">Elapsed lead time limit between steps</span>
-                  </div>
+                  <span className="text-[10px] font-mono font-bold">Δt ≤ T_max</span>
                 </div>
-                <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded border border-purple-500/30">
-                  Δt ≤ T_max
-                </span>
+                <span className="text-xs font-bold">SLA Max Duration</span>
+                <span className="text-[10px] opacity-75 mt-0.5">Transition lead time</span>
+              </button>
+
+              {/* Max Repetitions (Loop Limit) */}
+              <button
+                type="button"
+                onClick={() => setRuleType('max_repetitions')}
+                className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer flex flex-col justify-between ${
+                  ruleType === 'max_repetitions'
+                    ? isDark
+                      ? 'bg-amber-500/15 border-amber-500/40 text-amber-300 ring-1 ring-amber-500/30'
+                      : 'bg-amber-50 border-amber-400 text-amber-700 ring-1 ring-amber-300'
+                    : isDark
+                    ? 'bg-slate-800/60 border-slate-700 text-slate-300 hover:bg-slate-800'
+                    : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
+                }`}
+              >
+                <div className="flex items-center justify-between w-full mb-1">
+                  <RotateCcw className="w-4 h-4 text-amber-500" />
+                  <span className="text-[10px] font-mono font-bold">A ≤ Nx</span>
+                </div>
+                <span className="text-xs font-bold">Max Repetitions</span>
+                <span className="text-[10px] opacity-75 mt-0.5">Loop limit per case</span>
               </button>
             </div>
           </div>
@@ -732,11 +868,152 @@ export const RuleBuilderDrawer: React.FC<RuleBuilderDrawerProps> = ({
             </div>
           )}
 
-          {/* Section 4: Metadata & Rule Naming */}
+          {ruleType === 'max_repetitions' && (
+            <div className="space-y-2">
+              <label className={`block text-xs font-semibold uppercase tracking-wider ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
+                3. Maximum Allowed Occurrences (Loop Limit)
+              </label>
+              <div className="w-36">
+                <input
+                  type="number"
+                  min="1"
+                  step="1"
+                  value={maxOccurrences}
+                  onChange={(e) => setMaxOccurrences(parseInt(e.target.value, 10) || 1)}
+                  className={`w-full px-3 py-2 rounded-xl text-xs border outline-none ${
+                    validationErrors.maxOccurrences
+                      ? 'border-rose-500 bg-rose-500/10'
+                      : isDark
+                      ? 'bg-slate-800 border-slate-700 text-slate-100 focus:border-sky-500'
+                      : 'bg-white border-slate-300 text-slate-800 focus:border-blue-500'
+                  }`}
+                />
+              </div>
+              {validationErrors.maxOccurrences ? (
+                <p className="text-[11px] text-rose-500 font-medium">{validationErrors.maxOccurrences}</p>
+              ) : (
+                <p className="text-[11px] text-slate-400">
+                  Allows at most {maxOccurrences} occurrence{maxOccurrences > 1 ? 's' : ''} of '{activityA || 'Activity'}'.
+                </p>
+              )}
+            </div>
+          )}
+
+          {/* Section 4: Case Scope & Conditions */}
           <div className="space-y-3">
             <div className="flex items-center justify-between">
               <label className={`block text-xs font-semibold uppercase tracking-wider ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
-                4. Rule Title &amp; Notes
+                4. Case Scope &amp; Conditions (Optional)
+              </label>
+              <label className="flex items-center gap-2 cursor-pointer text-xs">
+                <input
+                  type="checkbox"
+                  checked={scopeEnabled}
+                  onChange={(e) => setScopeEnabled(e.target.checked)}
+                  className="rounded text-blue-600 focus:ring-blue-500 w-3.5 h-3.5 cursor-pointer"
+                />
+                <span className={`text-[11px] font-medium ${scopeEnabled ? (isDark ? 'text-sky-400' : 'text-blue-600') : 'text-slate-400'}`}>
+                  {scopeEnabled ? 'Scope Condition Active' : 'All Cases (Unscoped)'}
+                </span>
+              </label>
+            </div>
+
+            {scopeEnabled ? (
+              <div className={`p-3.5 rounded-xl border space-y-3 ${isDark ? 'bg-slate-800/50 border-slate-700/80' : 'bg-slate-50 border-slate-200'}`}>
+                <div className="text-[11px] text-slate-500 dark:text-slate-400 flex items-start gap-1.5">
+                  <Filter className="w-3.5 h-3.5 mt-0.5 text-blue-500 shrink-0" />
+                  <span>
+                    <strong className="text-slate-700 dark:text-slate-200 font-semibold">Vacuous Truth Elimination:</strong> Cases not matching this condition are excluded from the rule denominator rather than counted as compliant.
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                  <div>
+                    <label className="block text-[10px] font-semibold text-slate-500 dark:text-slate-400 uppercase mb-1">
+                      Case Attribute
+                    </label>
+                    <input
+                      type="text"
+                      list="conformance-attributes-list"
+                      value={scopeAttribute}
+                      onChange={(e) => setScopeAttribute(e.target.value)}
+                      placeholder="e.g. loan_amount"
+                      className={`w-full px-2.5 py-1.5 rounded-lg text-xs border outline-none ${
+                        validationErrors.scopeAttribute
+                          ? 'border-rose-500 bg-rose-500/10'
+                          : isDark
+                          ? 'bg-slate-800 border-slate-700 text-slate-100 focus:border-sky-500'
+                          : 'bg-white border-slate-300 text-slate-800 focus:border-blue-500'
+                      }`}
+                    />
+                    {availableAttributes && availableAttributes.length > 0 && (
+                      <datalist id="conformance-attributes-list">
+                        {availableAttributes.map((attr) => (
+                          <option key={attr} value={attr} />
+                        ))}
+                      </datalist>
+                    )}
+                    {validationErrors.scopeAttribute && (
+                      <p className="text-[10px] text-rose-500 mt-0.5">{validationErrors.scopeAttribute}</p>
+                    )}
+                  </div>
+
+                  <div>
+                    <label className="block text-[10px] font-semibold text-slate-500 dark:text-slate-400 uppercase mb-1">
+                      Operator
+                    </label>
+                    <select
+                      value={scopeOperator}
+                      onChange={(e) => setScopeOperator(e.target.value as AttributeOperator)}
+                      className={`w-full px-2 py-1.5 rounded-lg text-xs border outline-none cursor-pointer ${
+                        isDark ? 'bg-slate-800 border-slate-700 text-slate-100' : 'bg-white border-slate-300 text-slate-800'
+                      }`}
+                    >
+                      <option value="equals">= Equals</option>
+                      <option value="not_equals">≠ Not Equals</option>
+                      <option value="greater_than">&gt; Greater Than</option>
+                      <option value="greater_than_or_equal">≥ Greater Than or Equal</option>
+                      <option value="less_than">&lt; Less Than</option>
+                      <option value="less_than_or_equal">≤ Less Than or Equal</option>
+                      <option value="contains">Contains text</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-[10px] font-semibold text-slate-500 dark:text-slate-400 uppercase mb-1">
+                      Threshold / Value
+                    </label>
+                    <input
+                      type="text"
+                      value={scopeValue}
+                      onChange={(e) => setScopeValue(e.target.value)}
+                      placeholder="e.g. 100000"
+                      className={`w-full px-2.5 py-1.5 rounded-lg text-xs border outline-none ${
+                        validationErrors.scopeValue
+                          ? 'border-rose-500 bg-rose-500/10'
+                          : isDark
+                          ? 'bg-slate-800 border-slate-700 text-slate-100 focus:border-sky-500'
+                          : 'bg-white border-slate-300 text-slate-800 focus:border-blue-500'
+                      }`}
+                    />
+                    {validationErrors.scopeValue && (
+                      <p className="text-[10px] text-rose-500 mt-0.5">{validationErrors.scopeValue}</p>
+                    )}
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <p className="text-[11px] text-slate-400 italic">
+                Rule applies unconditionally across all cases in the event log.
+              </p>
+            )}
+          </div>
+
+          {/* Section 5: Metadata & Rule Naming */}
+          <div className="space-y-3">
+            <div className="flex items-center justify-between">
+              <label className={`block text-xs font-semibold uppercase tracking-wider ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
+                5. Rule Title &amp; Notes
               </label>
               {isCustomName && (
                 <button

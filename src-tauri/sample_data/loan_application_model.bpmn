@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL"
+                  xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI"
+                  xmlns:dc="http://www.omg.org/spec/DD/20100524/DC"
+                  xmlns:di="http://www.omg.org/spec/DD/20100524/DI"
+                  id="Definitions_LoanApp"
+                  targetNamespace="http://bpmn.io/schema/bpmn">
+  <bpmn:process id="LoanApplicationProcess" name="Loan Application Banking Process" isExecutable="true">
+    <bpmn:startEvent id="StartEvent_1" name="Application Received"/>
+    <bpmn:sequenceFlow id="Flow_1" sourceRef="StartEvent_1" targetRef="Task_Submit"/>
+    
+    <bpmn:task id="Task_Submit" name="Submit Application"/>
+    <bpmn:sequenceFlow id="Flow_2" sourceRef="Task_Submit" targetRef="Gateway_AND_Split"/>
+    
+    <bpmn:parallelGateway id="Gateway_AND_Split" name="Parallel Review Split" gatewayDirection="Diverging"/>
+    <bpmn:sequenceFlow id="Flow_3" sourceRef="Gateway_AND_Split" targetRef="Task_VerifyDocs"/>
+    <bpmn:sequenceFlow id="Flow_4" sourceRef="Gateway_AND_Split" targetRef="Task_CheckCredit"/>
+    
+    <bpmn:task id="Task_VerifyDocs" name="Verify Identity &amp; Documents"/>
+    <bpmn:task id="Task_CheckCredit" name="Check Credit Score"/>
+    
+    <bpmn:sequenceFlow id="Flow_5" sourceRef="Task_VerifyDocs" targetRef="Gateway_AND_Join"/>
+    <bpmn:sequenceFlow id="Flow_6" sourceRef="Task_CheckCredit" targetRef="Gateway_AND_Join"/>
+    <bpmn:parallelGateway id="Gateway_AND_Join" name="Parallel Review Join" gatewayDirection="Converging"/>
+    
+    <bpmn:sequenceFlow id="Flow_7" sourceRef="Gateway_AND_Join" targetRef="Task_AssessRisk"/>
+    <bpmn:task id="Task_AssessRisk" name="Assess Loan Risk"/>
+    
+    <bpmn:sequenceFlow id="Flow_8" sourceRef="Task_AssessRisk" targetRef="Task_ManagerApproval"/>
+    <bpmn:task id="Task_ManagerApproval" name="Manager Approval"/>
+    
+    <bpmn:sequenceFlow id="Flow_9" sourceRef="Task_ManagerApproval" targetRef="Task_ApproveLoan"/>
+    <bpmn:task id="Task_ApproveLoan" name="Approve Loan"/>
+    
+    <bpmn:sequenceFlow id="Flow_10" sourceRef="Task_ApproveLoan" targetRef="Task_SendOffer"/>
+    <bpmn:task id="Task_SendOffer" name="Send Loan Offer"/>
+    
+    <bpmn:sequenceFlow id="Flow_11" sourceRef="Task_SendOffer" targetRef="Task_AcceptOffer"/>
+    <bpmn:task id="Task_AcceptOffer" name="Customer Accepted Offer"/>
+    
+    <bpmn:sequenceFlow id="Flow_12" sourceRef="Task_AcceptOffer" targetRef="Task_Disburse"/>
+    <bpmn:task id="Task_Disburse" name="Disburse Funds"/>
+    
+    <bpmn:sequenceFlow id="Flow_13" sourceRef="Task_Disburse" targetRef="EndEvent_1"/>
+    <bpmn:endEvent id="EndEvent_1" name="Loan Completed"/>
+  </bpmn:process>
+</bpmn:definitions>

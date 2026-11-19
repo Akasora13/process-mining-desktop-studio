@@ -2,7 +2,7 @@ use std::collections::{HashMap, HashSet};
 use serde::{Deserialize, Serialize};
 use crate::process_mining::{format_duration, EventRecord};
 
-/// 5 Declarative Rule Types supported by the Conformance Studio
+/// Declarative Rule Types supported by the Conformance Studio
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum RuleType {
@@ -11,6 +11,29 @@ pub enum RuleType {
     Mandatory,
     Forbidden,
     SlaMaxDuration,
+    MaxRepetitions,
+    MaxActivityOccurrences,
+    MaxTransitionRepeats,
+    ForbiddenTransition,
+}
+
+/// Whitelisted Exception for Forensic Audit Exemption
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WhitelistedException {
+    pub id: String,
+    pub r#type: String, // "case" | "rule" | "deviation"
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub case_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rule_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_activity: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_activity: Option<String>,
+    pub reason: String,
+    pub approved_by: String,
+    pub approved_at: String,
 }
 
 /// Declarative Rule Model with resilient dual-accessor Serde deserialization
@@ -28,6 +51,14 @@ pub struct ConformanceRule {
     pub max_duration_seconds: Option<f64>,
     #[serde(default, alias = "minOccurrences", alias = "min_occurrences")]
     pub min_occurrences: Option<usize>,
+    #[serde(default, alias = "maxOccurrences", alias = "max_occurrences")]
+    pub max_occurrences: Option<usize>,
+    #[serde(default, alias = "targetNodeId", alias = "target_node_id")]
+    pub target_node_id: Option<String>,
+    #[serde(default, alias = "targetEdgeSource", alias = "target_edge_source")]
+    pub target_edge_source: Option<String>,
+    #[serde(default, alias = "targetEdgeTarget", alias = "target_edge_target")]
+    pub target_edge_target: Option<String>,
     #[serde(default)]
     pub description: Option<String>,
     #[serde(default = "default_true", alias = "enabled", alias = "isEnabled", alias = "is_enabled")]
@@ -38,6 +69,27 @@ pub struct ConformanceRule {
 
 fn default_true() -> bool {
     true
+}
+
+impl Default for ConformanceRule {
+    fn default() -> Self {
+        Self {
+            id: String::new(),
+            name: String::new(),
+            rule_type: RuleType::Mandatory,
+            activity_a: None,
+            activity_b: None,
+            max_duration_seconds: None,
+            min_occurrences: Some(1),
+            max_occurrences: None,
+            target_node_id: None,
+            target_edge_source: None,
+            target_edge_target: None,
+            description: None,
+            is_enabled: true,
+            created_at: None,
+        }
+    }
 }
 
 impl ConformanceRule {
@@ -51,6 +103,10 @@ impl ConformanceRule {
 
     pub fn get_min_occurrences(&self) -> usize {
         self.min_occurrences.unwrap_or(1).max(1)
+    }
+
+    pub fn get_max_occurrences(&self) -> usize {
+        self.max_occurrences.unwrap_or(1).max(1)
     }
 }
 
@@ -80,6 +136,8 @@ pub struct RuleViolation {
     pub actual_duration_seconds: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_duration_seconds: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resource: Option<String>,
 }
 
 /// Per-Rule Analytical Aggregate
@@ -114,6 +172,14 @@ pub struct CaseAuditRecord {
     pub trace_length: usize,
     pub duration_seconds: f64,
     pub violations: Vec<RuleViolation>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub primary_resource: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub involved_resources: Option<Vec<String>>,
+    #[serde(default)]
+    pub is_whitelisted: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub whitelist_reason: Option<String>,
 }
 
 /// Contradiction Conflict Types
@@ -307,6 +373,65 @@ pub fn validate_rule_consistency(rules: &[ConformanceRule]) -> (Vec<String>, Vec
             check_mand_forb(r1, r2);
             check_mand_forb(r2, r1);
 
+            // MaxRepetitions Pairwise Duplicate / Subsumed Check
+            if r1.rule_type == RuleType::MaxRepetitions && r2.rule_type == RuleType::MaxRepetitions && r1_src == r2_src && !r1_src.is_empty() {
+                let l1 = r1.get_max_occurrences();
+                let l2 = r2.get_max_occurrences();
+                if l1 == l2 {
+                    let msg = format!(
+                        "Redundancy: Rule '{}' and rule '{}' define identical repetition limits (<= {}x) on '{}'.",
+                        r1.name, r2.name, l1, r1_src
+                    );
+                    warning_strings.push(msg.clone());
+                    conflict_warnings.push(RuleConflictWarning {
+                        r#type: ConflictWarningType::DuplicateRule,
+                        message: msg,
+                        rule_ids: vec![r1.id.clone(), r2.id.clone()],
+                        severity: ConflictSeverity::Warning,
+                    });
+                } else {
+                    let (tighter, looser) = if l1 < l2 { (r1, r2) } else { (r2, r1) };
+                    let msg = format!(
+                        "Redundancy: Rule '{}' (Limit <= {}x) subsumes rule '{}' (Limit <= {}x) on '{}'.",
+                        tighter.name, tighter.get_max_occurrences(), looser.name, looser.get_max_occurrences(), r1_src
+                    );
+                    warning_strings.push(msg.clone());
+                    conflict_warnings.push(RuleConflictWarning {
+                        r#type: ConflictWarningType::DuplicateRule,
+                        message: msg,
+                        rule_ids: vec![tighter.id.clone(), looser.id.clone()],
+                        severity: ConflictSeverity::Warning,
+                    });
+                }
+            }
+
+            // Mandatory vs MaxRepetitions Contradiction
+            let mut check_mand_max_rep = |mand: &ConformanceRule, max_rep: &ConformanceRule| {
+                if mand.rule_type == RuleType::Mandatory && max_rep.rule_type == RuleType::MaxRepetitions {
+                    let m_act = mand.get_activity_a();
+                    let r_act = max_rep.get_activity_a();
+                    if !m_act.is_empty() && m_act == r_act {
+                        let min_req = mand.get_min_occurrences();
+                        let max_lim = max_rep.get_max_occurrences();
+                        if min_req > max_lim {
+                            let msg = format!(
+                                "Contradiction: Rule '{}' requires >= {} occurrences of '{}', but Rule '{}' restricts it to <= {}x. No trace can satisfy both.",
+                                mand.name, min_req, m_act, max_rep.name, max_lim
+                            );
+                            warning_strings.push(msg.clone());
+                            conflict_warnings.push(RuleConflictWarning {
+                                r#type: ConflictWarningType::MandatoryVsForbidden,
+                                message: msg,
+                                rule_ids: vec![mand.id.clone(), max_rep.id.clone()],
+                                severity: ConflictSeverity::Critical,
+                            });
+                        }
+                    }
+                }
+            };
+            check_mand_max_rep(r1, r2);
+            check_mand_max_rep(r2, r1);
+
             // Sequence vs Forbidden
             let mut check_seq_forb = |seq: &ConformanceRule, forb: &ConformanceRule| {
                 if (seq.rule_type == RuleType::DirectlyFollows || seq.rule_type == RuleType::EventuallyFollows)
@@ -404,6 +529,15 @@ pub fn evaluate_conformance(
     events: &[EventRecord],
     rules: &[ConformanceRule],
 ) -> ConformanceAuditResult {
+    evaluate_conformance_with_whitelist(events, rules, None)
+}
+
+/// Evaluates event log against conformance rules with whitelisted exceptions filtering.
+pub fn evaluate_conformance_with_whitelist(
+    events: &[EventRecord],
+    rules: &[ConformanceRule],
+    whitelisted_exceptions: Option<&[WhitelistedException]>,
+) -> ConformanceAuditResult {
     let (warnings, conflict_warnings) = validate_rule_consistency(rules);
     let active_rules: Vec<&ConformanceRule> = rules.iter().filter(|r| r.is_enabled).collect();
     let active_rules_count = active_rules.len();
@@ -451,12 +585,28 @@ pub fn evaluate_conformance(
             0.0
         };
 
+        // Trace resource attribution
+        let mut involved_set = HashSet::new();
+        let mut res_counts: HashMap<String, usize> = HashMap::new();
+        for ev in case_events {
+            if let Some(ref r) = ev.resource {
+                let trimmed = r.trim();
+                if !trimmed.is_empty() {
+                    involved_set.insert(trimmed.to_string());
+                    *res_counts.entry(trimmed.to_string()).or_insert(0) += 1;
+                }
+            }
+        }
+        let mut involved_resources: Vec<String> = involved_set.into_iter().collect();
+        involved_resources.sort();
+        let primary_resource = res_counts
+            .into_iter()
+            .max_by(|a, b| a.1.cmp(&b.1).then_with(|| b.0.cmp(&a.0)))
+            .map(|(r, _)| r);
+
         let mut case_violations: Vec<RuleViolation> = Vec::new();
-        let mut violated_rule_ids_set: HashSet<String> = HashSet::new();
 
         for rule in &active_rules {
-            let start_viol_count = case_violations.len();
-
             match rule.rule_type {
                 RuleType::DirectlyFollows => {
                     let act_a = rule.get_activity_a();
@@ -467,6 +617,7 @@ pub fn evaluate_conformance(
                                 if i + 1 < case_events.len() {
                                     let next_ev = case_events[i + 1];
                                     if next_ev.activity != act_b {
+                                        let resource = next_ev.resource.clone().or_else(|| ev.resource.clone());
                                         case_violations.push(RuleViolation {
                                             rule_id: rule.id.clone(),
                                             rule_name: rule.name.clone(),
@@ -481,6 +632,7 @@ pub fn evaluate_conformance(
                                             activity_index: Some(i),
                                             actual_duration_seconds: None,
                                             max_duration_seconds: None,
+                                            resource,
                                         });
                                     }
                                 } else {
@@ -499,6 +651,7 @@ pub fn evaluate_conformance(
                                         activity_index: Some(i),
                                         actual_duration_seconds: None,
                                         max_duration_seconds: None,
+                                        resource: ev.resource.clone(),
                                     });
                                 }
                             }
@@ -529,6 +682,7 @@ pub fn evaluate_conformance(
                                         activity_index: Some(k),
                                         actual_duration_seconds: None,
                                         max_duration_seconds: None,
+                                        resource: ev.resource.clone(),
                                     });
                                 }
                             }
@@ -552,6 +706,7 @@ pub fn evaluate_conformance(
                                     activity_index: Some(first_a_idx),
                                     actual_duration_seconds: None,
                                     max_duration_seconds: None,
+                                    resource: ev_a.resource.clone(),
                                 });
                             }
                         }
@@ -568,7 +723,9 @@ pub fn evaluate_conformance(
                                 "Mandatory activity '{}' missing or insufficient in case trace (found {}, expected >= {}).",
                                 act_a, count, min_req
                             );
-                            let last_ts = case_events.last().map(|e| e.timestamp.format("%Y-%m-%d %H:%M:%S").to_string());
+                            let last_ev = case_events.last();
+                            let last_ts = last_ev.map(|e| e.timestamp.format("%Y-%m-%d %H:%M:%S").to_string());
+                            let resource = last_ev.and_then(|e| e.resource.clone());
                             case_violations.push(RuleViolation {
                                 rule_id: rule.id.clone(),
                                 rule_name: rule.name.clone(),
@@ -580,6 +737,7 @@ pub fn evaluate_conformance(
                                 activity_index: None,
                                 actual_duration_seconds: None,
                                 max_duration_seconds: None,
+                                resource,
                             });
                         }
                     }
@@ -604,6 +762,7 @@ pub fn evaluate_conformance(
                                     activity_index: Some(i),
                                     actual_duration_seconds: None,
                                     max_duration_seconds: None,
+                                    resource: ev.resource.clone(),
                                 });
                             }
                         }
@@ -626,6 +785,7 @@ pub fn evaluate_conformance(
                                         let diff_ms = (ev.timestamp - src_ev.timestamp).num_milliseconds();
                                         let diff_secs = (diff_ms as f64 / 1000.0).max(0.0);
                                         if diff_secs > max_dur {
+                                            let resource = ev.resource.clone().or_else(|| src_ev.resource.clone());
                                             case_violations.push(RuleViolation {
                                                 rule_id: rule.id.clone(),
                                                 rule_name: rule.name.clone(),
@@ -642,6 +802,7 @@ pub fn evaluate_conformance(
                                                 activity_index: Some(k),
                                                 actual_duration_seconds: Some(diff_secs),
                                                 max_duration_seconds: Some(max_dur),
+                                                resource,
                                             });
                                         }
                                         active_src_ev = None;
@@ -651,7 +812,9 @@ pub fn evaluate_conformance(
                         } else {
                             // Case lead-time SLA
                             if duration_seconds > max_dur {
-                                let last_ts = case_events.last().map(|e| e.timestamp.format("%Y-%m-%d %H:%M:%S").to_string());
+                                let last_ev = case_events.last();
+                                let last_ts = last_ev.map(|e| e.timestamp.format("%Y-%m-%d %H:%M:%S").to_string());
+                                let resource = last_ev.and_then(|e| e.resource.clone());
                                 case_violations.push(RuleViolation {
                                     rule_id: rule.id.clone(),
                                     rule_name: rule.name.clone(),
@@ -667,35 +830,222 @@ pub fn evaluate_conformance(
                                     activity_index: None,
                                     actual_duration_seconds: Some(duration_seconds),
                                     max_duration_seconds: Some(max_dur),
+                                    resource,
+                                });
+                            }
+                        }
+                    }
+                }
+
+                RuleType::MaxRepetitions => {
+                    let act_a = rule.get_activity_a();
+                    let max_limit = rule.get_max_occurrences();
+                    if !act_a.is_empty() {
+                        let matching_events: Vec<(usize, &EventRecord)> = case_events
+                            .iter()
+                            .enumerate()
+                            .filter(|(_, e)| e.activity == act_a)
+                            .map(|(idx, &e)| (idx, e))
+                            .collect();
+                        let count = matching_events.len();
+                        if count > max_limit {
+                            let violating_entry = matching_events.get(max_limit);
+                            let timestamp = violating_entry
+                                .map(|(_, e)| e.timestamp.format("%Y-%m-%d %H:%M:%S").to_string());
+                            let activity_index = violating_entry.map(|(idx, _)| *idx);
+                            let resource = violating_entry.and_then(|(_, e)| e.resource.clone());
+
+                            case_violations.push(RuleViolation {
+                                rule_id: rule.id.clone(),
+                                rule_name: rule.name.clone(),
+                                rule_type: RuleType::MaxRepetitions,
+                                case_id: case_id.clone(),
+                                description: format!(
+                                    "Activity '{}' occurred {} times, exceeding maximum repetition limit of {}x.",
+                                    act_a, count, max_limit
+                                ),
+                                severity: ViolationSeverity::Warning,
+                                timestamp,
+                                activity_index,
+                                actual_duration_seconds: Some(count as f64),
+                                max_duration_seconds: Some(max_limit as f64),
+                                resource,
+                            });
+                        }
+                    }
+                }
+
+                RuleType::MaxActivityOccurrences => {
+                    let act_a = rule.get_activity_a();
+                    let max_limit = rule.get_max_occurrences();
+                    if !act_a.is_empty() {
+                        let matching_events: Vec<(usize, &EventRecord)> = case_events
+                            .iter()
+                            .enumerate()
+                            .filter(|(_, e)| e.activity == act_a)
+                            .map(|(idx, &e)| (idx, e))
+                            .collect();
+                        let count = matching_events.len();
+                        if count > max_limit {
+                            let violating_entry = matching_events.get(max_limit);
+                            let timestamp = violating_entry
+                                .map(|(_, e)| e.timestamp.format("%Y-%m-%d %H:%M:%S").to_string());
+                            let activity_index = violating_entry.map(|(idx, _)| *idx);
+                            let resource = violating_entry.and_then(|(_, e)| e.resource.clone());
+
+                            case_violations.push(RuleViolation {
+                                rule_id: rule.id.clone(),
+                                rule_name: rule.name.clone(),
+                                rule_type: RuleType::MaxActivityOccurrences,
+                                case_id: case_id.clone(),
+                                description: format!(
+                                    "Activity '{}' occurred {} times, exceeding maximum allowed occurrences of {}x.",
+                                    act_a, count, max_limit
+                                ),
+                                severity: ViolationSeverity::Warning,
+                                timestamp,
+                                activity_index,
+                                actual_duration_seconds: Some(count as f64),
+                                max_duration_seconds: Some(max_limit as f64),
+                                resource,
+                            });
+                        }
+                    }
+                }
+
+                RuleType::MaxTransitionRepeats => {
+                    let act_a = rule.get_activity_a();
+                    let act_b = rule.get_activity_b();
+                    let max_limit = rule.get_max_occurrences();
+                    if !act_a.is_empty() && !act_b.is_empty() {
+                        let mut count = 0;
+                        let mut first_breach_idx: Option<usize> = None;
+                        let mut first_breach_ev: Option<&EventRecord> = None;
+
+                        for idx in 0..case_events.len().saturating_sub(1) {
+                            if case_events[idx].activity == act_a && case_events[idx + 1].activity == act_b {
+                                count += 1;
+                                if count > max_limit && first_breach_idx.is_none() {
+                                    first_breach_idx = Some(idx + 1);
+                                    first_breach_ev = Some(case_events[idx + 1]);
+                                }
+                            }
+                        }
+
+                        if count > max_limit {
+                            let desc = if act_a == act_b {
+                                format!(
+                                    "Self-loop transition on '{}' repeated {} times, exceeding loop limit of {}x.",
+                                    act_a, count, max_limit
+                                )
+                            } else {
+                                format!(
+                                    "Transition from '{}' to '{}' repeated {} times, exceeding maximum limit of {}x.",
+                                    act_a, act_b, count, max_limit
+                                )
+                            };
+
+                            let timestamp = first_breach_ev
+                                .map(|e| e.timestamp.format("%Y-%m-%d %H:%M:%S").to_string());
+                            let resource = first_breach_ev.and_then(|e| e.resource.clone());
+
+                            case_violations.push(RuleViolation {
+                                rule_id: rule.id.clone(),
+                                rule_name: rule.name.clone(),
+                                rule_type: RuleType::MaxTransitionRepeats,
+                                case_id: case_id.clone(),
+                                description: desc,
+                                severity: ViolationSeverity::Warning,
+                                timestamp,
+                                activity_index: first_breach_idx,
+                                actual_duration_seconds: Some(count as f64),
+                                max_duration_seconds: Some(max_limit as f64),
+                                resource,
+                            });
+                        }
+                    }
+                }
+
+                RuleType::ForbiddenTransition => {
+                    let act_a = rule.get_activity_a();
+                    let act_b = rule.get_activity_b();
+                    if !act_a.is_empty() && !act_b.is_empty() {
+                        for idx in 0..case_events.len().saturating_sub(1) {
+                            if case_events[idx].activity == act_a && case_events[idx + 1].activity == act_b {
+                                let next_ev = case_events[idx + 1];
+                                let resource = next_ev.resource.clone().or_else(|| case_events[idx].resource.clone());
+                                case_violations.push(RuleViolation {
+                                    rule_id: rule.id.clone(),
+                                    rule_name: rule.name.clone(),
+                                    rule_type: RuleType::ForbiddenTransition,
+                                    case_id: case_id.clone(),
+                                    description: format!(
+                                        "Forbidden transition from '{}' to '{}' occurred at step {} -> {}.",
+                                        act_a, act_b, idx + 1, idx + 2
+                                    ),
+                                    severity: ViolationSeverity::Critical,
+                                    timestamp: Some(next_ev.timestamp.format("%Y-%m-%d %H:%M:%S").to_string()),
+                                    activity_index: Some(idx + 1),
+                                    actual_duration_seconds: None,
+                                    max_duration_seconds: None,
+                                    resource,
                                 });
                             }
                         }
                     }
                 }
             }
+        }
 
-            let added_violations = case_violations.len() - start_viol_count;
-            if added_violations > 0 {
-                violated_rule_ids_set.insert(rule.id.clone());
-                *rule_violations_map.entry(rule.id.clone()).or_insert(0) += added_violations;
-                rule_affected_cases_map.entry(rule.id.clone()).or_default().insert(case_id.clone());
+        // Whitelist Filtering:
+        let whitelist_slice = whitelisted_exceptions.unwrap_or(&[]);
+        let case_whitelist_reason = whitelist_slice.iter().find(|w| {
+            (w.r#type == "case" && w.case_id.as_deref() == Some(case_id))
+                || (w.case_id.as_deref() == Some(case_id) && w.rule_id.is_none() && w.source_activity.is_none())
+        }).map(|w| w.reason.clone());
+
+        let mut active_violations_count = 0;
+        let mut has_whitelisted_violation = case_whitelist_reason.is_some();
+        let mut active_violated_rule_ids_set = HashSet::new();
+
+        for viol in &case_violations {
+            let is_viol_whitelisted = case_whitelist_reason.is_some() || whitelist_slice.iter().any(|w| {
+                if let Some(ref w_rule) = w.rule_id {
+                    if w_rule == &viol.rule_id {
+                        return w.case_id.is_none() || w.case_id.as_deref() == Some(case_id);
+                    }
+                }
+                if let (Some(src), Some(tgt)) = (&w.source_activity, &w.target_activity) {
+                    if viol.description.contains(src) && viol.description.contains(tgt) {
+                        return w.case_id.is_none() || w.case_id.as_deref() == Some(case_id);
+                    }
+                }
+                false
+            });
+
+            if is_viol_whitelisted {
+                has_whitelisted_violation = true;
+            } else {
+                active_violations_count += 1;
+                active_violated_rule_ids_set.insert(viol.rule_id.clone());
+                *rule_violations_map.entry(viol.rule_id.clone()).or_insert(0) += 1;
+                rule_affected_cases_map.entry(viol.rule_id.clone()).or_default().insert(case_id.clone());
             }
         }
 
-        let case_viol_count = case_violations.len();
-        let is_case_compliant = case_viol_count == 0;
+        let is_case_compliant = active_violations_count == 0;
         if is_case_compliant {
             compliant_cases += 1;
         }
-        total_violations += case_viol_count;
+        total_violations += active_violations_count;
 
         let case_fitness = if active_rules_count == 0 {
             1.0
         } else {
-            (1.0 - ((case_viol_count.min(active_rules_count)) as f64 / active_rules_count as f64)).clamp(0.0, 1.0)
+            (1.0 - ((active_violations_count.min(active_rules_count)) as f64 / active_rules_count as f64)).clamp(0.0, 1.0)
         };
 
-        let mut violated_rule_ids: Vec<String> = violated_rule_ids_set.into_iter().collect();
+        let mut violated_rule_ids: Vec<String> = active_violated_rule_ids_set.into_iter().collect();
         violated_rule_ids.sort();
 
         case_audit_records.push(CaseAuditRecord {
@@ -703,11 +1053,15 @@ pub fn evaluate_conformance(
             is_compliant: is_case_compliant,
             fitness: case_fitness,
             fitness_score: (case_fitness * 1000.0).round() / 10.0,
-            total_violations: case_viol_count,
+            total_violations: active_violations_count,
             violated_rule_ids,
             trace_length,
             duration_seconds,
-            violations: case_violations,
+            violations: case_violations, // Retain full forensic violations
+            primary_resource,
+            involved_resources: if involved_resources.is_empty() { None } else { Some(involved_resources) },
+            is_whitelisted: has_whitelisted_violation,
+            whitelist_reason: case_whitelist_reason,
         });
     }
 
@@ -827,6 +1181,7 @@ mod tests {
                 description: None,
                 is_enabled: true,
                 created_at: None,
+                ..Default::default()
             }
         ];
         let res = evaluate_conformance(&events, &rules);
@@ -853,6 +1208,7 @@ mod tests {
             description: None,
             is_enabled: true,
             created_at: None,
+            ..Default::default()
         };
 
         let res = evaluate_conformance(&events, &[rule]);
@@ -888,6 +1244,7 @@ mod tests {
             description: None,
             is_enabled: true,
             created_at: None,
+            ..Default::default()
         };
 
         let res = evaluate_conformance(&events, &[rule]);
@@ -925,6 +1282,7 @@ mod tests {
             description: None,
             is_enabled: true,
             created_at: None,
+            ..Default::default()
         };
 
         let res = evaluate_conformance(&events, &[rule]);
@@ -957,6 +1315,7 @@ mod tests {
             description: None,
             is_enabled: true,
             created_at: None,
+            ..Default::default()
         };
 
         let res = evaluate_conformance(&events, &[rule]);
@@ -986,6 +1345,7 @@ mod tests {
             description: None,
             is_enabled: true,
             created_at: None,
+            ..Default::default()
         };
 
         let res = evaluate_conformance(&events, &[rule]);
@@ -1020,6 +1380,7 @@ mod tests {
             description: None,
             is_enabled: true,
             created_at: None,
+            ..Default::default()
         };
 
         let res = evaluate_conformance(&events, &[rule]);
@@ -1043,6 +1404,7 @@ mod tests {
                 description: None,
                 is_enabled: true,
                 created_at: None,
+                ..Default::default()
             },
             ConformanceRule {
                 id: "R2".to_string(),
@@ -1055,6 +1417,7 @@ mod tests {
                 description: None,
                 is_enabled: true,
                 created_at: None,
+                ..Default::default()
             },
         ];
 
@@ -1091,6 +1454,7 @@ mod tests {
             description: None,
             is_enabled: true,
             created_at: None,
+            ..Default::default()
         };
 
         let res = evaluate_conformance(&events, &[rule]);
@@ -1117,11 +1481,206 @@ mod tests {
             description: None,
             is_enabled: false,
             created_at: None,
+            ..Default::default()
         };
 
         let res = evaluate_conformance(&events, &[rule]);
         assert_eq!(res.active_rules_count, 0);
         assert_eq!(res.total_violations, 0);
         assert_eq!(res.overall_fitness, 1.0);
+    }
+
+    #[test]
+    fn test_max_repetitions_rule() {
+        let events = vec![
+            make_event("C1", "Submit", "2026-09-01 10:00:00"),
+            make_event("C1", "Review", "2026-09-01 10:10:00"),
+            make_event("C1", "Review", "2026-09-01 10:20:00"),
+            make_event("C1", "Approve", "2026-09-01 10:30:00"),
+            make_event("C2", "Submit", "2026-09-01 10:00:00"),
+            make_event("C2", "Review", "2026-09-01 10:10:00"),
+            make_event("C2", "Review", "2026-09-01 10:20:00"),
+            make_event("C2", "Review", "2026-09-01 10:30:00"),
+            make_event("C2", "Approve", "2026-09-01 10:40:00"),
+        ];
+        let rule = ConformanceRule {
+            id: "R_MAX_REP".to_string(),
+            name: "Review <= 2x".to_string(),
+            rule_type: RuleType::MaxRepetitions,
+            activity_a: Some("Review".to_string()),
+            max_occurrences: Some(2),
+            ..Default::default()
+        };
+
+        let res = evaluate_conformance(&events, &[rule]);
+        assert_eq!(res.total_cases, 2);
+        assert_eq!(res.compliant_cases, 1);
+        assert_eq!(res.non_compliant_cases, 1);
+        assert_eq!(res.total_violations, 1);
+
+        let c2 = res.case_audit_records.iter().find(|c| c.case_id == "C2").unwrap();
+        assert!(!c2.is_compliant);
+        assert_eq!(c2.violations.len(), 1);
+        assert_eq!(c2.violations[0].rule_type, RuleType::MaxRepetitions);
+        assert_eq!(c2.violations[0].actual_duration_seconds, Some(3.0));
+        assert_eq!(c2.violations[0].max_duration_seconds, Some(2.0));
+    }
+
+    fn make_event_with_res(case_id: &str, activity: &str, time_str: &str, resource: &str) -> EventRecord {
+        let timestamp = chrono::NaiveDateTime::parse_from_str(time_str, "%Y-%m-%d %H:%M:%S")
+            .unwrap_or_else(|_| panic!("Failed to parse test timestamp: {}", time_str));
+        EventRecord {
+            case_id: case_id.to_string(),
+            activity: activity.to_string(),
+            timestamp,
+            resource: Some(resource.to_string()),
+            attributes: HashMap::new(),
+        }
+    }
+
+    #[test]
+    fn test_max_activity_occurrences_rule() {
+        let events = vec![
+            make_event_with_res("C1", "Submit", "2026-09-01 10:00:00", "Alice"),
+            make_event_with_res("C1", "Review", "2026-09-01 10:10:00", "Bob"),
+            make_event_with_res("C1", "Approve", "2026-09-01 10:20:00", "Charlie"),
+            make_event_with_res("C2", "Submit", "2026-09-01 10:00:00", "Alice"),
+            make_event_with_res("C2", "Review", "2026-09-01 10:10:00", "Bob"),
+            make_event_with_res("C2", "Review", "2026-09-01 10:20:00", "Bob"),
+            make_event_with_res("C2", "Review", "2026-09-01 10:30:00", "Bob"),
+            make_event_with_res("C2", "Approve", "2026-09-01 10:40:00", "Charlie"),
+        ];
+        let rule = ConformanceRule {
+            id: "R_OCCUR".to_string(),
+            name: "Max Review 2x".to_string(),
+            rule_type: RuleType::MaxActivityOccurrences,
+            activity_a: Some("Review".to_string()),
+            max_occurrences: Some(2),
+            ..Default::default()
+        };
+
+        let res = evaluate_conformance(&events, &[rule]);
+        assert_eq!(res.total_cases, 2);
+        assert_eq!(res.compliant_cases, 1);
+        assert_eq!(res.non_compliant_cases, 1);
+        let c2 = res.case_audit_records.iter().find(|c| c.case_id == "C2").unwrap();
+        assert!(!c2.is_compliant);
+        assert_eq!(c2.violations.len(), 1);
+        assert_eq!(c2.violations[0].resource.as_deref(), Some("Bob"));
+    }
+
+    #[test]
+    fn test_max_transition_repeats_rule() {
+        let events = vec![
+            make_event_with_res("C1", "Review", "2026-09-01 10:00:00", "Bob"),
+            make_event_with_res("C1", "Review", "2026-09-01 10:10:00", "Bob"), // 1 repeat
+            make_event_with_res("C1", "Review", "2026-09-01 10:20:00", "Bob"), // 2 repeats (exceeds limit 1)
+        ];
+        let rule = ConformanceRule {
+            id: "R_LOOP".to_string(),
+            name: "Review->Review <= 1x".to_string(),
+            rule_type: RuleType::MaxTransitionRepeats,
+            activity_a: Some("Review".to_string()),
+            activity_b: Some("Review".to_string()),
+            max_occurrences: Some(1),
+            ..Default::default()
+        };
+
+        let res = evaluate_conformance(&events, &[rule]);
+        assert_eq!(res.compliant_cases, 0);
+        assert_eq!(res.total_violations, 1);
+        let c1 = &res.case_audit_records[0];
+        assert_eq!(c1.violations[0].rule_type, RuleType::MaxTransitionRepeats);
+        assert_eq!(c1.violations[0].resource.as_deref(), Some("Bob"));
+    }
+
+    #[test]
+    fn test_forbidden_transition_rule() {
+        let events = vec![
+            make_event_with_res("C1", "Submit", "2026-09-01 10:00:00", "Alice"),
+            make_event_with_res("C1", "Approve", "2026-09-01 10:10:00", "Charlie"), // Bypass Review -> Forbidden
+        ];
+        let rule = ConformanceRule {
+            id: "R_FORB_TRANS".to_string(),
+            name: "No Direct Submit->Approve".to_string(),
+            rule_type: RuleType::ForbiddenTransition,
+            activity_a: Some("Submit".to_string()),
+            activity_b: Some("Approve".to_string()),
+            ..Default::default()
+        };
+
+        let res = evaluate_conformance(&events, &[rule]);
+        assert_eq!(res.compliant_cases, 0);
+        assert_eq!(res.total_violations, 1);
+        assert_eq!(res.case_audit_records[0].violations[0].severity, ViolationSeverity::Critical);
+        assert_eq!(res.case_audit_records[0].violations[0].resource.as_deref(), Some("Charlie"));
+    }
+
+    #[test]
+    fn test_resource_attribution_and_case_record() {
+        let events = vec![
+            make_event_with_res("C1", "Submit", "2026-09-01 10:00:00", "Alice"),
+            make_event_with_res("C1", "Review", "2026-09-01 10:10:00", "Bob"),
+            make_event_with_res("C1", "Review", "2026-09-01 10:20:00", "Bob"),
+            make_event_with_res("C1", "Approve", "2026-09-01 10:30:00", "Alice"),
+        ];
+        let res = evaluate_conformance(&events, &[]);
+        let c1 = &res.case_audit_records[0];
+        assert_eq!(c1.involved_resources, Some(vec!["Alice".to_string(), "Bob".to_string()]));
+        // Alice and Bob both have 2 events. Tie-breaking sorts descending by count then ascending by name
+        assert!(c1.primary_resource.is_some());
+    }
+
+    #[test]
+    fn test_whitelisted_exceptions_filtering() {
+        let events = vec![
+            make_event_with_res("C1", "Submit", "2026-09-01 10:00:00", "Alice"),
+            make_event_with_res("C1", "Approve", "2026-09-01 10:10:00", "Charlie"),
+            make_event_with_res("C2", "Submit", "2026-09-01 10:00:00", "Alice"),
+            make_event_with_res("C2", "Approve", "2026-09-01 10:10:00", "Charlie"),
+        ];
+        let rule = ConformanceRule {
+            id: "R_FORB".to_string(),
+            name: "Forbidden Bypass".to_string(),
+            rule_type: RuleType::ForbiddenTransition,
+            activity_a: Some("Submit".to_string()),
+            activity_b: Some("Approve".to_string()),
+            ..Default::default()
+        };
+
+        // Whitelist case C1
+        let whitelist = vec![
+            WhitelistedException {
+                id: "WL1".to_string(),
+                r#type: "case".to_string(),
+                case_id: Some("C1".to_string()),
+                rule_id: None,
+                source_activity: None,
+                target_activity: None,
+                reason: "Emergency fast-track waiver".to_string(),
+                approved_by: "Risk Officer".to_string(),
+                approved_at: "2026-09-01 11:00:00".to_string(),
+            }
+        ];
+
+        let res = evaluate_conformance_with_whitelist(&events, &[rule], Some(&whitelist));
+        // C1 should be compliant because it is whitelisted!
+        let c1 = res.case_audit_records.iter().find(|c| c.case_id == "C1").unwrap();
+        assert!(c1.is_compliant);
+        assert!(c1.is_whitelisted);
+        assert_eq!(c1.fitness, 1.0);
+        assert_eq!(c1.whitelist_reason.as_deref(), Some("Emergency fast-track waiver"));
+        assert_eq!(c1.violations.len(), 1); // Full forensic violations preserved
+
+        // C2 should still be non-compliant
+        let c2 = res.case_audit_records.iter().find(|c| c.case_id == "C2").unwrap();
+        assert!(!c2.is_compliant);
+        assert!(!c2.is_whitelisted);
+        assert_eq!(c2.fitness, 0.0);
+
+        assert_eq!(res.compliant_cases, 1);
+        assert_eq!(res.non_compliant_cases, 1);
+        assert_eq!(res.total_violations, 1);
+        assert_eq!(res.overall_fitness, 0.5);
     }
 }

@@ -16,6 +16,9 @@ import {
   Clock,
   ListOrdered,
   X,
+  User,
+  ShieldCheck,
+  ShieldPlus,
 } from 'lucide-react';
 import type {
   CaseAuditRecord,
@@ -28,6 +31,7 @@ export interface CaseAuditRosterProps {
   rules?: ConformanceRule[];
   onInspectTrace?: (caseId: string) => void;
   onInspectCase?: (caseRecord: CaseAuditRecord) => void;
+  onWhitelistCase?: (caseId: string) => void;
   isLoading?: boolean;
   theme?: 'dark' | 'light';
   datasetName?: string;
@@ -48,6 +52,7 @@ export const CaseAuditRoster: React.FC<CaseAuditRosterProps> = ({
   rules = [],
   onInspectTrace,
   onInspectCase,
+  onWhitelistCase,
   isLoading = false,
   theme = 'light',
   datasetName = 'Event Log',
@@ -482,7 +487,13 @@ export const CaseAuditRoster: React.FC<CaseAuditRosterProps> = ({
                     >
                       {/* 1. Case ID */}
                       <td className="py-3 px-4 font-mono font-bold text-xs">
-                        <span className="text-blue-600 dark:text-sky-400">{record.caseId}</span>
+                        <div className="flex flex-col">
+                          <span className="text-blue-600 dark:text-sky-400">{record.caseId}</span>
+                          <span className="text-[10px] text-slate-500 dark:text-slate-400 font-sans flex items-center gap-1 mt-0.5">
+                            <User className="w-3 h-3 text-slate-400" />
+                            <span>{record.primaryResource || 'System / Unassigned'}</span>
+                          </span>
+                        </div>
                       </td>
 
                       {/* 2. Trace Length */}
@@ -514,7 +525,15 @@ export const CaseAuditRoster: React.FC<CaseAuditRosterProps> = ({
 
                       {/* 5. Status Badge */}
                       <td className="py-3 px-3 whitespace-nowrap">
-                        {record.isCompliant ? (
+                        {record.isWhitelisted ? (
+                          <span
+                            className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-amber-500/10 text-amber-500 border border-amber-500/30 inline-flex items-center gap-1"
+                            title={`Whitelisted: ${record.whitelistReason || 'Exempted from penalty'}`}
+                          >
+                            <ShieldCheck className="w-3 h-3 text-amber-500" />
+                            <span>Whitelisted</span>
+                          </span>
+                        ) : record.isCompliant ? (
                           <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-500/10 text-emerald-500 dark:text-emerald-400 border border-emerald-500/20 inline-flex items-center gap-1">
                             <CheckCircle2 className="w-3 h-3 text-emerald-500" />
                             <span>Compliant</span>
@@ -580,7 +599,7 @@ export const CaseAuditRoster: React.FC<CaseAuditRosterProps> = ({
                                 {/* Popover for additional violated rules */}
                                 {isExpanded && (
                                   <div
-                                    className={`absolute left-0 top-full mt-1 z-40 w-64 p-2 rounded-xl border shadow-2xl text-[11px] space-y-1 animate-in fade-in zoom-in-95 ${
+                                    className={`absolute left-0 top-full mt-1 z-40 w-72 p-2 rounded-xl border shadow-2xl text-[11px] space-y-1 animate-in fade-in zoom-in-95 ${
                                       isDark
                                         ? 'bg-slate-900 border-slate-700 text-slate-100'
                                         : 'bg-white border-slate-300 text-slate-800'
@@ -596,12 +615,25 @@ export const CaseAuditRoster: React.FC<CaseAuditRosterProps> = ({
                                         <X className="w-3 h-3" />
                                       </button>
                                     </div>
-                                    <ul className="space-y-1 pt-1">
-                                      {violatedIds.map((id) => (
-                                        <li key={id} className="text-rose-500 dark:text-rose-400 truncate">
-                                          • {ruleNameMap.get(id) || id}
-                                        </li>
-                                      ))}
+                                    <ul className="space-y-1 pt-1 max-h-48 overflow-y-auto">
+                                      {record.violations && record.violations.length > 0 ? (
+                                        record.violations.map((v, i) => (
+                                          <li key={i} className="text-rose-500 dark:text-rose-400 truncate flex items-center justify-between gap-1 text-[10px]">
+                                            <span className="truncate">• {ruleNameMap.get(v.ruleId) || v.ruleName || v.ruleId}</span>
+                                            {v.resource && (
+                                              <span className="text-[9px] font-mono px-1 py-0.2 rounded bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 shrink-0">
+                                                👤 {v.resource}
+                                              </span>
+                                            )}
+                                          </li>
+                                        ))
+                                      ) : (
+                                        violatedIds.map((id) => (
+                                          <li key={id} className="text-rose-500 dark:text-rose-400 truncate">
+                                            • {ruleNameMap.get(id) || id}
+                                          </li>
+                                        ))
+                                      )}
                                     </ul>
                                   </div>
                                 )}
@@ -611,20 +643,33 @@ export const CaseAuditRoster: React.FC<CaseAuditRosterProps> = ({
                         )}
                       </td>
 
-                      {/* 8. Inspect Action */}
+                      {/* 8. Inspect Action & Whitelist Action */}
                       <td className="py-3 px-4 text-right whitespace-nowrap">
-                        <button
-                          type="button"
-                          onClick={() => handleInspect(record)}
-                          className={`px-3 py-1 rounded-lg text-xs font-semibold border flex items-center gap-1.5 transition-colors cursor-pointer ml-auto ${
-                            isDark
-                              ? 'bg-slate-800 hover:bg-slate-700 text-sky-400 border-slate-700'
-                              : 'bg-slate-100 hover:bg-slate-200 text-blue-700 border-slate-200 shadow-2xs'
-                          }`}
-                        >
-                          <FileSearch className="w-3.5 h-3.5" />
-                          <span>Inspect Trace</span>
-                        </button>
+                        <div className="flex items-center justify-end gap-1.5 ml-auto">
+                          {!record.isCompliant && !record.isWhitelisted && onWhitelistCase && (
+                            <button
+                              type="button"
+                              onClick={() => onWhitelistCase(record.caseId)}
+                              className="px-2 py-1 rounded-lg text-xs font-semibold border border-amber-500/30 text-amber-600 dark:text-amber-400 hover:bg-amber-500/10 flex items-center gap-1 transition-colors cursor-pointer"
+                              title="Add case to forensic whitelist"
+                            >
+                              <ShieldPlus className="w-3.5 h-3.5" />
+                              <span>Whitelist</span>
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => handleInspect(record)}
+                            className={`px-3 py-1 rounded-lg text-xs font-semibold border flex items-center gap-1.5 transition-colors cursor-pointer ${
+                              isDark
+                                ? 'bg-slate-800 hover:bg-slate-700 text-sky-400 border-slate-700'
+                                : 'bg-slate-100 hover:bg-slate-200 text-blue-700 border-slate-200 shadow-2xs'
+                            }`}
+                          >
+                            <FileSearch className="w-3.5 h-3.5" />
+                            <span>Inspect Trace</span>
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   );

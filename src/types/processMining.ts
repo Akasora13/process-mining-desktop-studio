@@ -167,6 +167,29 @@ export interface SimulationPlaybackState {
 // 5. Iteration 2 Project State Persistence (.pms Schema)
 // =============================================================================
 
+export interface PmsActiveReferenceModel {
+  type: 'rules' | 'golden_variant' | 'bpmn' | 'synthesized_baseline';
+  modelName?: string;
+  bpmnXml?: string;
+  variantActivities?: string[];
+  graph?: {
+    nodes: Array<{
+      id: string;
+      label: string;
+      kind: 'task' | 'gateway' | 'event';
+      eventSubKind?: 'start' | 'end' | 'intermediate';
+      gatewaySubKind?: 'parallel' | 'exclusive' | 'inclusive';
+      stepIndex?: number;
+      position?: { x: number; y: number };
+    }>;
+    edges: Array<{
+      id: string;
+      source: string;
+      target: string;
+    }>;
+  };
+}
+
 export interface PmsProjectFile {
   version: '2.0.0';
   name: string;
@@ -193,6 +216,12 @@ export interface PmsProjectFile {
   };
   /** Iteration 3: Conformance Rules State Persistence */
   conformanceRules?: import('./conformance').ConformanceRule[];
+  /** Feature 28: Conformance Studio Active Reference Model Persistence */
+  activeReferenceModel?: PmsActiveReferenceModel;
+  /** Item #15: Whitelisted Exceptions Persistence */
+  whitelistedExceptions?: import('./conformance').WhitelistedException[];
+  /** Item #15: Baseline Version Snapshots History */
+  baselineVersions?: import('./conformance').BaselineVersionSnapshot[];
 }
 
 // =============================================================================

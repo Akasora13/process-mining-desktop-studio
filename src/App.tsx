@@ -7,7 +7,7 @@ import {
   useEdgesState,
   useReactFlow,
 } from '@xyflow/react';
-import type { Node, Edge } from '@xyflow/react';
+import type { Node, Edge, OnNodeDrag } from '@xyflow/react';
 import { Loader2, AlertTriangle, X } from 'lucide-react';
 
 import type {
@@ -38,6 +38,7 @@ import {
   calculateSimulationBounds,
   advanceSimulationTime,
   getActiveTokensAtTime,
+  enrichConcurrentSimulationTokens,
 } from './utils/simulationEngine';
 
 import CustomActivityNode from './components/CustomActivityNode';
@@ -55,6 +56,7 @@ import SaveProjectModal from './components/SaveProjectModal';
 import RawDataViewerModal from './components/RawDataViewerModal';
 import type { AppViewMode } from './components/HeaderBar';
 import type { ConformanceRule, ConformanceAuditResult } from './types/conformance';
+import type { BpmnReplayResult } from './types/bpmn';
 import { evaluateConformance } from './services/tauriApi';
 import ConformanceStudio from './components/conformance/ConformanceStudio';
 
@@ -189,6 +191,7 @@ function ProcessMiningStudio() {
   const [conformanceRules, setConformanceRules] = useState<ConformanceRule[]>([]);
   const [conformanceResult, setConformanceResult] = useState<ConformanceAuditResult | null>(null);
   const [isConformanceLoading, setIsConformanceLoading] = useState<boolean>(false);
+  const [bpmnReplayResult, setBpmnReplayResult] = useState<BpmnReplayResult | null>(null);
 
   // Effective canvas lock: locked if manually locked OR when simulation is open
   const isEffectiveCanvasLocked = isCanvasLocked || isSimulationOpen;
@@ -196,6 +199,15 @@ function ProcessMiningStudio() {
   // React Flow graph states
   const [nodes, setNodes, onNodesChange] = useNodesState<Node<ActivityNodeData>>([]);
   const [edges, setEdges, onEdgesChange] = useEdgesState<Edge<TransitionEdgeData>>([]);
+
+  // Manual node position caching & layout state preservation (Milestone 1, #9)
+  const manualNodePositionsRef = useRef<Record<string, { x: number; y: number }>>({});
+  const [layoutNonce, setLayoutNonce] = useState<number>(0);
+  const shouldFitViewOnLayoutRef = useRef<boolean>(false);
+  const selectedElementRef = useRef(selectedElement);
+  selectedElementRef.current = selectedElement;
+  const selectedEdgeIdRef = useRef(selectedEdgeId);
+  selectedEdgeIdRef.current = selectedEdgeId;
 
   // Stable node and edge type registrations
   const nodeTypes = useMemo(
@@ -253,11 +265,12 @@ function ProcessMiningStudio() {
     return filtered;
   }, [rawEvents, filterCriteria, selectedVariantId, model]);
 
-  // Simulation bounds calculation from tokens
+  // Simulation bounds calculation from tokens (with multi-particle splitting for concurrency pairs)
   const simBounds = useMemo(() => {
-    const tokens = model?.simulationTokens || model?.simulation_tokens || [];
+    const rawTokens = model?.simulationTokens || model?.simulation_tokens || [];
+    const tokens = enrichConcurrentSimulationTokens(rawTokens, bpmnReplayResult?.concurrencyPairs);
     return calculateSimulationBounds(tokens);
-  }, [model]);
+  }, [model, bpmnReplayResult]);
 
   // Adjust simulation time when model bounds change
   const [prevMinTime, setPrevMinTime] = useState(simBounds.minTime);
@@ -268,11 +281,12 @@ function ProcessMiningStudio() {
     }
   }
 
-  // Active tokens at current simulated time
+  // Active tokens at current simulated time (concurrent branches split into simultaneous particles)
   const activeTokens = useMemo(() => {
-    const tokens = model?.simulationTokens || model?.simulation_tokens || [];
+    const rawTokens = model?.simulationTokens || model?.simulation_tokens || [];
+    const tokens = enrichConcurrentSimulationTokens(rawTokens, bpmnReplayResult?.concurrencyPairs);
     return getActiveTokensAtTime(tokens, simulationTime);
-  }, [model, simulationTime]);
+  }, [model, bpmnReplayResult, simulationTime]);
 
   // Simulation Animation Frame Loop
   const lastFrameTimeRef = useRef<number | null>(null);
@@ -386,6 +400,32 @@ function ProcessMiningStudio() {
     }
   }, []);
 
+  // Interactive Focus Canvas on Deviating Edge (Milestone 3 Deliverable #4)
+  const handleFocusDeviatingEdge = useCallback(
+    (source: string, target: string) => {
+      setActiveView('discovery');
+      const edgeKey = `${source}->${target}`;
+      const matchedEdge = edges.find(
+        (e) =>
+          (e.source === source && e.target === target) ||
+          e.id === edgeKey ||
+          e.id === `${source}-${target}`
+      );
+      if (matchedEdge) {
+        setSelectedEdgeId(matchedEdge.id);
+        setSelectedElement({ type: 'edge', id: matchedEdge.id });
+      }
+      requestAnimationFrame(() => {
+        fitView({
+          nodes: [{ id: source }, { id: target }],
+          padding: 0.35,
+          duration: 500,
+        });
+      });
+    },
+    [edges, fitView]
+  );
+
   const handleEdgeClick = useCallback(
     (event: React.MouseEvent, edge: Edge) => {
       handleSelectEdge(edge.id, event);
@@ -405,6 +445,26 @@ function ProcessMiningStudio() {
     setPopoverPosition(null);
     setSelectedElement(null);
     setSelectedEdgeId(null);
+  }, []);
+
+  // Cache manual node drag positions (Milestone 1, #9)
+  const handleNodeDragStop: OnNodeDrag<Node<ActivityNodeData>> = useCallback(
+    (_event, node, allNodes) => {
+      const targets = allNodes && allNodes.length > 0 ? allNodes : [node];
+      for (const n of targets) {
+        if (n.id && n.position) {
+          manualNodePositionsRef.current[n.id] = { x: n.position.x, y: n.position.y };
+        }
+      }
+    },
+    []
+  );
+
+  // Reset layout to automated ELK hierarchy (Milestone 1, #9)
+  const handleResetLayout = useCallback(() => {
+    manualNodePositionsRef.current = {};
+    shouldFitViewOnLayoutRef.current = true;
+    setLayoutNonce((n) => n + 1);
   }, []);
 
   const handleViewInSidebar = useCallback((type: 'node' | 'edge', id: string) => {
@@ -545,6 +605,7 @@ function ProcessMiningStudio() {
         smartSliders: true,
       });
 
+      manualNodePositionsRef.current = {};
       setRawEvents(events);
       setFilterCriteria(undefined);
       setSelectedVariantId(null);
@@ -605,6 +666,7 @@ function ProcessMiningStudio() {
         });
 
         const name = initialUploadFile?.name || 'Custom Dataset';
+        manualNodePositionsRef.current = {};
         setRawEvents(events);
         setFilterCriteria(undefined);
         setSelectedVariantId(null);
@@ -657,6 +719,7 @@ function ProcessMiningStudio() {
 
       const { model: loadedModel } = await loadProjectModel(project);
 
+      manualNodePositionsRef.current = {};
       setRawEvents(events);
       setFilterCriteria(project.filters);
       setActivityPct(project.uiState.activityPct);
@@ -754,6 +817,7 @@ function ProcessMiningStudio() {
 
   // Reset sample dataset handler
   const handleReset = useCallback(async () => {
+    manualNodePositionsRef.current = {};
     await handleSelectSampleDataset('loan');
   }, [handleSelectSampleDataset]);
 
@@ -843,26 +907,43 @@ function ProcessMiningStudio() {
           durationMetric,
           selectedVariantActivities,
           arrowheadSize: 8,
+          manualNodePositions: manualNodePositionsRef.current,
+          deviatingEdges: bpmnReplayResult?.deviatingEdges,
+          concurrencyPairs: bpmnReplayResult?.concurrencyPairs,
         });
 
         if (!isCancelled) {
+          const selEl = selectedElementRef.current;
+          const selEdge = selectedEdgeIdRef.current;
+
           setNodes(
-            layout.nodes.map((node) => ({
-              ...node,
-              selected: selectedElement?.type === 'node' && selectedElement.id === node.id,
-            }))
+            layout.nodes.map((node) => {
+              const manual = manualNodePositionsRef.current[node.id];
+              return {
+                ...node,
+                position: manual ? { ...manual } : node.position,
+                selected: selEl?.type === 'node' && selEl.id === node.id,
+              };
+            })
           );
           setEdges(
             layout.edges.map((edge) => ({
               ...edge,
-              selected: edge.id === selectedEdgeId,
+              selected: edge.id === selEdge,
               data: {
                 ...edge.data,
-                isSelected: edge.id === selectedEdgeId,
+                isSelected: edge.id === selEdge,
                 onSelectEdge: handleSelectEdge,
               } as TransitionEdgeData,
             }))
           );
+
+          if (shouldFitViewOnLayoutRef.current) {
+            shouldFitViewOnLayoutRef.current = false;
+            requestAnimationFrame(() => {
+              fitView({ padding: 0.2, duration: 400 });
+            });
+          }
         }
       } catch (err) {
         console.error('Failed to compute ELK layout:', err);
@@ -879,12 +960,111 @@ function ProcessMiningStudio() {
     selectedVariantId,
     metricMode,
     durationMetric,
-    selectedEdgeId,
-    selectedElement,
+    layoutNonce,
     handleSelectEdge,
     setNodes,
     setEdges,
+    fitView,
+    bpmnReplayResult,
   ]);
+
+  // Sync node selection without touching layout positions or triggering ELK
+  useEffect(() => {
+    setNodes((prevNodes) => {
+      let changed = false;
+      const next = prevNodes.map((node) => {
+        const isSel = selectedElement?.type === 'node' && selectedElement.id === node.id;
+        if (node.selected !== isSel) {
+          changed = true;
+          return { ...node, selected: isSel };
+        }
+        return node;
+      });
+      return changed ? next : prevNodes;
+    });
+  }, [selectedElement, setNodes]);
+
+  // Sync edge selection without touching layout positions or triggering ELK
+  useEffect(() => {
+    setEdges((prevEdges) => {
+      let changed = false;
+      const next = prevEdges.map((edge) => {
+        const isSel = edge.id === selectedEdgeId;
+        if (edge.selected !== isSel || edge.data?.isSelected !== isSel) {
+          changed = true;
+          return {
+            ...edge,
+            selected: isSel,
+            data: {
+              ...edge.data,
+              isSelected: isSel,
+              onSelectEdge: handleSelectEdge,
+            } as TransitionEdgeData,
+          };
+        }
+        return edge;
+      });
+      return changed ? next : prevEdges;
+    });
+  }, [selectedEdgeId, handleSelectEdge, setEdges]);
+
+  // Sync edge deviation and parallel concurrency annotations whenever bpmnReplayResult changes
+  useEffect(() => {
+    const deviatingMap = new Map<string, number>();
+    if (bpmnReplayResult?.deviatingEdges) {
+      for (const dev of bpmnReplayResult.deviatingEdges) {
+        deviatingMap.set(`${dev.source}->${dev.target}`, dev.caseCount ?? 1);
+        deviatingMap.set(`${dev.source}-${dev.target}`, dev.caseCount ?? 1);
+      }
+    }
+
+    const parallelSet = new Set<string>();
+    if (bpmnReplayResult?.concurrencyPairs) {
+      for (const pair of bpmnReplayResult.concurrencyPairs) {
+        if (pair.activityA && pair.activityB) {
+          parallelSet.add(`${pair.activityA}->${pair.activityB}`);
+          parallelSet.add(`${pair.activityB}->${pair.activityA}`);
+          parallelSet.add(`${pair.activityA}-${pair.activityB}`);
+          parallelSet.add(`${pair.activityB}-${pair.activityA}`);
+        }
+      }
+    }
+
+    setEdges((prevEdges) => {
+      let changed = false;
+      const next = prevEdges.map((edge) => {
+        const edgeKey = `${edge.source}->${edge.target}`;
+        const devCount =
+          deviatingMap.get(edgeKey) ??
+          deviatingMap.get(`${edge.source}-${edge.target}`) ??
+          deviatingMap.get(edge.id);
+        const isDeviating = devCount !== undefined && devCount > 0;
+        const isParallel =
+          parallelSet.has(edgeKey) ||
+          parallelSet.has(`${edge.source}-${edge.target}`) ||
+          parallelSet.has(edge.id);
+
+        if (
+          Boolean(edge.data?.isDeviating) !== isDeviating ||
+          edge.data?.deviationCaseCount !== devCount ||
+          Boolean(edge.data?.isParallel) !== isParallel
+        ) {
+          changed = true;
+          return {
+            ...edge,
+            data: {
+              ...edge.data,
+              isDeviating,
+              deviationCaseCount: devCount,
+              isParallel,
+            } as TransitionEdgeData,
+          };
+        }
+        return edge;
+      });
+      return changed ? next : prevEdges;
+    });
+  }, [bpmnReplayResult, setEdges]);
 
   // Selected element lookups for Inspector Popover & Sidebar
   const selectedEdgeDetail = useMemo(() => {
@@ -1013,6 +1193,7 @@ function ProcessMiningStudio() {
               onZoomIn={handleZoomIn}
               onZoomOut={handleZoomOut}
               onToggleLock={handleToggleLock}
+              onResetLayout={handleResetLayout}
             />
           </div>
 
@@ -1103,6 +1284,7 @@ function ProcessMiningStudio() {
             edges={edges}
             onNodesChange={onNodesChange}
             onEdgesChange={onEdgesChange}
+            onNodeDragStop={handleNodeDragStop}
             onEdgeClick={handleEdgeClick}
             onNodeClick={handleNodeClick}
             onPaneClick={handlePaneClick}
@@ -1153,6 +1335,7 @@ function ProcessMiningStudio() {
           allActivities={allActivities}
           onFilterCases={handleFilterByElement}
           theme={theme}
+          events={slicedEvents}
         />
       </div>
 
@@ -1177,6 +1360,14 @@ function ProcessMiningStudio() {
           theme={theme}
           onOpenUpload={() => setIsUploadOpen(true)}
           onLoadSample={handleSelectSampleDataset}
+          rawCsvContent={currentDataset?.rawCsv}
+          caseCol={currentDataset?.caseCol}
+          activityCol={currentDataset?.activityCol}
+          timeCol={currentDataset?.timeCol}
+          filterCriteria={filterCriteria}
+          variants={model?.variants ?? []}
+          onBpmnReplayResult={setBpmnReplayResult}
+          onFocusDeviatingEdge={handleFocusDeviatingEdge}
         />
       </div>
     </div>

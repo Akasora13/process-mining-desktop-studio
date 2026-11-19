@@ -1,39 +1,61 @@
-import React from 'react';
+import React, { useState, useRef } from 'react';
 import {
   ShieldCheck,
   PlusCircle,
-  ArrowRight,
   Sparkles,
+  Zap,
   Landmark,
   ShoppingCart,
-  Clock,
-  Ban,
-  CheckCircle2,
-  FileCheck2,
-  Timer,
-  Zap,
   Pizza,
+  FileSpreadsheet,
+  FileCode,
+  Upload,
+  Layers,
+  ArrowRight,
+  ChevronRight,
+  FileText,
 } from 'lucide-react';
 import type { ConformanceRule, RuleType } from '../../types/conformance';
+import type { TraceVariant } from '../../types/processMining';
+import type { GoldenVariantReference } from '../../types/bpmn';
+import { VariantFlowPreviewModal } from './VariantFlowPreviewModal';
 
 export interface ZeroBaselineCleanSlateProps {
   allActivities?: string[];
+  eventsCount?: number;
+  variants?: TraceVariant[];
   onOpenRuleBuilder?: (preselectedTemplate?: RuleType) => void;
   onCreateRule?: (preselectedTemplate?: RuleType) => void;
   onApplyStarterRules?: (rules: ConformanceRule[]) => void;
   onSelectStarter?: (rules: ConformanceRule[]) => void;
+  onSelectGoldenVariant?: (variant: GoldenVariantReference) => void;
+  onUploadBpmnXml?: (xmlContent: string, fileName: string) => void;
+  onLoadSampleBpmn?: () => void;
+  onOpenUpload?: () => void;
+  onLoadSample?: (sampleId: 'loan' | 'pizza') => void;
   theme?: 'dark' | 'light';
 }
 
 export const ZeroBaselineCleanSlate: React.FC<ZeroBaselineCleanSlateProps> = ({
   allActivities = [],
+  eventsCount = 0,
+  variants = [],
   onOpenRuleBuilder,
   onCreateRule,
   onApplyStarterRules,
   onSelectStarter,
+  onSelectGoldenVariant,
+  onUploadBpmnXml,
+  onLoadSampleBpmn,
+  onOpenUpload,
+  onLoadSample,
   theme = 'light',
 }) => {
   const isDark = theme === 'dark';
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [isDragging, setIsDragging] = useState(false);
+  const [selectedPreviewVariant, setSelectedPreviewVariant] = useState<TraceVariant | null>(null);
+  const [isPreviewOpen, setIsPreviewOpen] = useState(false);
 
   const triggerOpenRuleBuilder = (template?: RuleType) => {
     if (onCreateRule) onCreateRule(template);
@@ -43,6 +65,61 @@ export const ZeroBaselineCleanSlate: React.FC<ZeroBaselineCleanSlateProps> = ({
   const triggerApplyStarter = (rules: ConformanceRule[]) => {
     if (onSelectStarter) onSelectStarter(rules);
     else if (onApplyStarterRules) onApplyStarterRules(rules);
+  };
+
+  const formatVariantPercentage = (percentage?: number): string => {
+    if (typeof percentage !== 'number' || !Number.isFinite(percentage)) return '0%';
+    const scaled = percentage > 0 && percentage <= 1.0 ? percentage * 100 : percentage;
+    return `${scaled.toFixed(0)}%`;
+  };
+
+  const handleFileInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = (event) => {
+      const content = event.target?.result;
+      if (typeof content === 'string' && onUploadBpmnXml) {
+        onUploadBpmnXml(content, file.name);
+      }
+    };
+    reader.onerror = (err) => {
+      console.error('Failed reading BPMN file:', err);
+    };
+    reader.readAsText(file);
+    e.target.value = '';
+  };
+
+  const handleDragOver = (e: React.DragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setIsDragging(true);
+  };
+
+  const handleDragLeave = (e: React.DragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (e.currentTarget.contains(e.relatedTarget as Node)) return;
+    setIsDragging(false);
+  };
+
+  const handleDrop = (e: React.DragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setIsDragging(false);
+    const file = e.dataTransfer.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = (event) => {
+      const content = event.target?.result;
+      if (typeof content === 'string' && onUploadBpmnXml) {
+        onUploadBpmnXml(content, file.name);
+      }
+    };
+    reader.onerror = (err) => {
+      console.error('Failed reading BPMN file:', err);
+    };
+    reader.readAsText(file);
   };
 
   // -------------------------------------------------------------------------
@@ -59,6 +136,7 @@ export const ZeroBaselineCleanSlate: React.FC<ZeroBaselineCleanSlateProps> = ({
         minOccurrences: 1,
         enabled: true,
         isEnabled: true,
+        createdAt: Date.now(),
         description: 'Every loan application must undergo formal credit risk assessment.',
       },
       {
@@ -71,6 +149,7 @@ export const ZeroBaselineCleanSlate: React.FC<ZeroBaselineCleanSlateProps> = ({
         activityB: 'Generate Loan Agreement',
         enabled: true,
         isEnabled: true,
+        createdAt: Date.now(),
         description: 'Agreement generation must immediately succeed loan approval.',
       },
       {
@@ -83,6 +162,7 @@ export const ZeroBaselineCleanSlate: React.FC<ZeroBaselineCleanSlateProps> = ({
         activityB: 'Disburse Funds',
         enabled: true,
         isEnabled: true,
+        createdAt: Date.now(),
         description: 'Identity verification is a non-negotiable prerequisite to disbursement.',
       },
       {
@@ -93,6 +173,7 @@ export const ZeroBaselineCleanSlate: React.FC<ZeroBaselineCleanSlateProps> = ({
         activityA: 'Manual Underwriting Bypass',
         enabled: true,
         isEnabled: true,
+        createdAt: Date.now(),
         description: 'Zero-tolerance policy against unvetted manual officer overrides.',
       },
       {
@@ -106,6 +187,7 @@ export const ZeroBaselineCleanSlate: React.FC<ZeroBaselineCleanSlateProps> = ({
         maxDurationSeconds: 172800, // 48h
         enabled: true,
         isEnabled: true,
+        createdAt: Date.now(),
         description: 'End-to-end turnaround time SLA guarantee for retail customers.',
       },
     ];
@@ -126,6 +208,7 @@ export const ZeroBaselineCleanSlate: React.FC<ZeroBaselineCleanSlateProps> = ({
         minOccurrences: 1,
         enabled: true,
         isEnabled: true,
+        createdAt: Date.now(),
         description: 'Vendors must be vetted prior to issuance of procurement contracts.',
       },
       {
@@ -138,6 +221,7 @@ export const ZeroBaselineCleanSlate: React.FC<ZeroBaselineCleanSlateProps> = ({
         activityB: 'Perform 3-Way Match',
         enabled: true,
         isEnabled: true,
+        createdAt: Date.now(),
         description: 'Three-way matching must be performed immediately upon physical goods receipt.',
       },
       {
@@ -150,6 +234,7 @@ export const ZeroBaselineCleanSlate: React.FC<ZeroBaselineCleanSlateProps> = ({
         activityB: 'Receive Goods',
         enabled: true,
         isEnabled: true,
+        createdAt: Date.now(),
         description: 'Enforce no-PO no-pay compliance across all enterprise business units.',
       },
       {
@@ -160,6 +245,7 @@ export const ZeroBaselineCleanSlate: React.FC<ZeroBaselineCleanSlateProps> = ({
         activityA: 'Maverick Off-Contract Purchase',
         enabled: true,
         isEnabled: true,
+        createdAt: Date.now(),
         description: 'Off-catalog unauthorized spending is strictly prohibited.',
       },
       {
@@ -173,6 +259,7 @@ export const ZeroBaselineCleanSlate: React.FC<ZeroBaselineCleanSlateProps> = ({
         maxDurationSeconds: 1209600, // 14d
         enabled: true,
         isEnabled: true,
+        createdAt: Date.now(),
         description: 'Payment terms compliance SLA to capture early supplier discounts.',
       },
     ];
@@ -193,6 +280,7 @@ export const ZeroBaselineCleanSlate: React.FC<ZeroBaselineCleanSlateProps> = ({
         minOccurrences: 1,
         enabled: true,
         isEnabled: true,
+        createdAt: Date.now(),
         description: 'Order confirmation is mandatory for all retail orders.',
       },
       {
@@ -205,6 +293,7 @@ export const ZeroBaselineCleanSlate: React.FC<ZeroBaselineCleanSlateProps> = ({
         activityB: 'Quality Inspection',
         enabled: true,
         isEnabled: true,
+        createdAt: Date.now(),
         description: 'Quality check must immediately succeed baking before packaging.',
       },
       {
@@ -217,6 +306,7 @@ export const ZeroBaselineCleanSlate: React.FC<ZeroBaselineCleanSlateProps> = ({
         activityB: 'Order Delivered',
         enabled: true,
         isEnabled: true,
+        createdAt: Date.now(),
         description: 'Standard lifecycle ordering from creation to fulfillment.',
       },
       {
@@ -227,6 +317,7 @@ export const ZeroBaselineCleanSlate: React.FC<ZeroBaselineCleanSlateProps> = ({
         activityA: 'Driver Delivery Failure',
         enabled: true,
         isEnabled: true,
+        createdAt: Date.now(),
         description: 'Zero delivery failure tolerance policy.',
       },
       {
@@ -240,6 +331,7 @@ export const ZeroBaselineCleanSlate: React.FC<ZeroBaselineCleanSlateProps> = ({
         maxDurationSeconds: 2700, // 45m
         enabled: true,
         isEnabled: true,
+        createdAt: Date.now(),
         description: 'Hot and fresh delivery guarantee SLA.',
       },
     ];
@@ -268,6 +360,7 @@ export const ZeroBaselineCleanSlate: React.FC<ZeroBaselineCleanSlateProps> = ({
         minOccurrences: 1,
         enabled: true,
         isEnabled: true,
+        createdAt: Date.now(),
         description: `Baseline existence constraint auto-configured for ${firstAct}.`,
       },
       {
@@ -280,6 +373,7 @@ export const ZeroBaselineCleanSlate: React.FC<ZeroBaselineCleanSlateProps> = ({
         activityB: lastAct,
         enabled: true,
         isEnabled: true,
+        createdAt: Date.now(),
         description: `Chronological lifecycle precedence from start to terminal activity.`,
       },
       {
@@ -292,6 +386,7 @@ export const ZeroBaselineCleanSlate: React.FC<ZeroBaselineCleanSlateProps> = ({
         activityB: secondAct,
         enabled: true,
         isEnabled: true,
+        createdAt: Date.now(),
         description: `Strict initial sequence check between initial operational steps.`,
       },
       {
@@ -305,6 +400,7 @@ export const ZeroBaselineCleanSlate: React.FC<ZeroBaselineCleanSlateProps> = ({
         maxDurationSeconds: 86400, // 24h
         enabled: true,
         isEnabled: true,
+        createdAt: Date.now(),
         description: `Benchmark case throughput SLA derived from discovered log boundaries.`,
       },
     ];
@@ -312,528 +408,441 @@ export const ZeroBaselineCleanSlate: React.FC<ZeroBaselineCleanSlateProps> = ({
   };
 
   return (
-    <div className="max-w-5xl mx-auto py-8 px-4 sm:px-6 space-y-10 animate-fade-in">
-      {/* Hero Value Proposition Section */}
-      <div className="text-center max-w-3xl mx-auto space-y-4">
-        <div className="inline-flex items-center justify-center p-3 rounded-2xl bg-gradient-to-tr from-cyan-500/20 to-blue-600/20 text-cyan-500 dark:text-cyan-400 border border-cyan-500/30 shadow-lg shadow-cyan-950/20">
-          <ShieldCheck className="w-9 h-9" />
+    <div className="max-w-7xl mx-auto py-8 px-4 sm:px-6 space-y-8 animate-fade-in">
+      {/* Hero Header Section */}
+      <div className="text-center max-w-3xl mx-auto space-y-3">
+        <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold uppercase tracking-wider bg-blue-500/10 text-blue-500 dark:text-blue-400 border border-blue-500/20">
+          <Sparkles className="w-3.5 h-3.5" />
+          In-Canvas Conformance Studio
         </div>
 
-        <div className="space-y-2">
-          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold uppercase tracking-wider bg-sky-500/10 text-sky-500 dark:text-sky-400 border border-sky-500/20">
-            <Sparkles className="w-3.5 h-3.5" />
-            Zero-Baseline Conformance Checking
+        <h1
+          className={`text-2xl sm:text-3xl font-extrabold tracking-tight ${
+            isDark ? 'text-white' : 'text-slate-900'
+          }`}
+        >
+          Pilih Metode Acuan Proses Bisnis Anda
+        </h1>
+
+        <p
+          className={`text-xs sm:text-sm leading-relaxed max-w-2xl mx-auto ${
+            isDark ? 'text-slate-400' : 'text-slate-600'
+          }`}
+        >
+          Bandingkan alur aktual terhadap SOP deklaratif, varian empiris dominan, atau model proses formal BPMN 2.0.
+        </p>
+      </div>
+
+      {/* Context-Aware Zero-Log State Banner */}
+      {eventsCount === 0 && (
+        <div
+          role="region"
+          aria-label="Zero Log Dataset Notice"
+          className={`p-4 rounded-2xl border flex flex-col sm:flex-row items-center justify-between gap-4 transition-all ${
+            isDark
+              ? 'bg-amber-950/25 border-amber-800/50 text-amber-200'
+              : 'bg-amber-50/90 border-amber-200 text-amber-900 shadow-xs'
+          }`}
+        >
+          <div className="flex items-center gap-3">
+            <div className="p-2.5 rounded-xl bg-amber-500/15 text-amber-500 shrink-0">
+              <Sparkles className="w-5 h-5" />
+            </div>
+            <div>
+              <h4 className="text-sm font-bold">Belum Ada Dataset Log Peristiwa yang Aktif</h4>
+              <p className={`text-xs mt-0.5 ${isDark ? 'text-amber-300/80' : 'text-amber-800/80'}`}>
+                Impor file CSV log proses Anda atau muat dataset perbankan sampel untuk langsung menjelajahi varian dan mengaudit kepatuhan.
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2.5 shrink-0 w-full sm:w-auto justify-end">
+            {onOpenUpload && (
+              <button
+                type="button"
+                onClick={onOpenUpload}
+                className={`px-3.5 py-2 rounded-xl text-xs font-semibold border transition-all flex items-center gap-1.5 cursor-pointer active:scale-98 ${
+                  isDark
+                    ? 'bg-slate-900 hover:bg-slate-800 text-slate-200 border-slate-700'
+                    : 'bg-white hover:bg-slate-50 text-slate-800 border-slate-300 shadow-xs'
+                }`}
+              >
+                <FileSpreadsheet className="w-4 h-4 text-emerald-500" />
+                <span>📁 Import Custom CSV</span>
+              </button>
+            )}
+            {onLoadSample && (
+              <button
+                type="button"
+                onClick={() => onLoadSample('loan')}
+                className="px-3.5 py-2 rounded-xl text-xs font-semibold text-white bg-blue-600 hover:bg-blue-500 active:scale-98 shadow-sm transition-all flex items-center gap-1.5 cursor-pointer"
+              >
+                <Zap className="w-4 h-4 text-amber-300" />
+                <span>⚡ Muat Sampel Banking Loan</span>
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Balanced 3-Pillar Layout */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-stretch">
+        {/* ── Pillar 1: SOP Declarative Rules ──────────────────────────── */}
+        <div
+          data-testid="pillar-sop-rules"
+          className={`p-6 rounded-2xl border flex flex-col justify-between transition-all ${
+            isDark
+              ? 'bg-slate-900/90 border-slate-800 hover:border-slate-700 shadow-xl'
+              : 'bg-white border-slate-200 hover:border-slate-300 shadow-sm'
+          }`}
+        >
+          <div className="space-y-4">
+            <div className="flex items-center justify-between">
+              <span className="p-2.5 rounded-xl bg-blue-500/10 text-blue-500 border border-blue-500/20">
+                <ShieldCheck className="w-5 h-5" />
+              </span>
+              <span className="text-[10px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-full bg-blue-500/10 text-blue-500 border border-blue-500/20">
+                Zero-Graph Setup
+              </span>
+            </div>
+
+            <div>
+              <h3 className={`text-base font-bold ${isDark ? 'text-white' : 'text-slate-900'}`}>
+                Aturan SOP Deklaratif
+              </h3>
+              <p className={`text-xs mt-1 leading-relaxed ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>
+                Audit batas operasional, larangan langkah, dan batas waktu SLA langsung terhadap log tanpa model grafis.
+              </p>
+            </div>
+
+            {/* Quick Presets Section */}
+            <div className="space-y-2 pt-1">
+              <div className={`text-[11px] font-semibold uppercase tracking-wider ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
+                Paket Preset 1-Klik
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={handleApplyBankingLoanSop}
+                  className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer hover:scale-[1.02] ${
+                    isDark ? 'bg-slate-950/60 border-slate-800 hover:border-blue-500/50' : 'bg-slate-50 border-slate-200 hover:border-blue-400'
+                  }`}
+                >
+                  <div className="flex items-center gap-1.5 font-bold text-xs text-blue-500">
+                    <Landmark className="w-3.5 h-3.5" />
+                    <span>Banking Loan</span>
+                  </div>
+                  <p className={`text-[10px] mt-1 ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
+                    5 aturan: KYC, Risk, 48h SLA
+                  </p>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleApplyP2pSop}
+                  className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer hover:scale-[1.02] ${
+                    isDark ? 'bg-slate-950/60 border-slate-800 hover:border-emerald-500/50' : 'bg-slate-50 border-slate-200 hover:border-emerald-400'
+                  }`}
+                >
+                  <div className="flex items-center gap-1.5 font-bold text-xs text-emerald-500">
+                    <ShoppingCart className="w-3.5 h-3.5" />
+                    <span>P2P 3-Way</span>
+                  </div>
+                  <p className={`text-[10px] mt-1 ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
+                    5 aturan: PO, Match, 14d SLA
+                  </p>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleApplyPizzaSop}
+                  className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer hover:scale-[1.02] ${
+                    isDark ? 'bg-slate-950/60 border-slate-800 hover:border-amber-500/50' : 'bg-slate-50 border-slate-200 hover:border-amber-400'
+                  }`}
+                >
+                  <div className="flex items-center gap-1.5 font-bold text-xs text-amber-500">
+                    <Pizza className="w-3.5 h-3.5" />
+                    <span>Order-to-Delivery</span>
+                  </div>
+                  <p className={`text-[10px] mt-1 ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
+                    5 aturan: QA, 45m SLA
+                  </p>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleApplyAdaptiveAutoPreset}
+                  className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer hover:scale-[1.02] ${
+                    isDark ? 'bg-slate-950/60 border-slate-800 hover:border-purple-500/50' : 'bg-slate-50 border-slate-200 hover:border-purple-400'
+                  }`}
+                >
+                  <div className="flex items-center gap-1.5 font-bold text-xs text-purple-500">
+                    <Sparkles className="w-3.5 h-3.5" />
+                    <span>Auto-Preset</span>
+                  </div>
+                  <p className={`text-[10px] mt-1 ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
+                    {allActivities.length > 0 ? `${allActivities.length} aktivitas` : 'Adaptif dari log'}
+                  </p>
+                </button>
+              </div>
+            </div>
           </div>
 
-          <h1
-            className={`text-2xl sm:text-3xl font-extrabold tracking-tight ${
-              isDark ? 'text-white' : 'text-slate-900'
-            }`}
-          >
-            Declarative SOP &amp; Business Rule Auditing
-          </h1>
-
-          <p
-            className={`text-sm sm:text-base font-medium leading-relaxed ${
-              isDark ? 'text-slate-300' : 'text-slate-700'
-            }`}
-          >
-            Audit trace execution against declarative standard operating procedures (SOPs)
-            without requiring external BPMN models.
-          </p>
-
-          <p
-            className={`text-xs sm:text-sm leading-relaxed max-w-2xl mx-auto ${
-              isDark ? 'text-slate-400' : 'text-slate-500'
-            }`}
-          >
-            Traditional conformance tools require uploading rigid BPMN 2.0 XML or Petri net models that
-            drift from reality. With declarative rules, you audit exact operational boundaries,
-            forbidden actions, and turnaround SLAs directly against your discovered event log.
-          </p>
-        </div>
-
-        {/* Primary CTA Buttons */}
-        <div className="pt-2 flex flex-wrap items-center justify-center gap-3">
+          {/* Primary CTA */}
           <button
             type="button"
             onClick={() => triggerOpenRuleBuilder()}
-            className="px-6 py-3 rounded-xl font-semibold text-sm text-white bg-blue-600 hover:bg-blue-500 active:scale-[0.98] shadow-lg shadow-blue-600/25 transition-all flex items-center gap-2 cursor-pointer"
+            className="w-full mt-6 py-3 rounded-xl font-semibold text-xs text-white bg-blue-600 hover:bg-blue-500 active:scale-[0.98] shadow-md shadow-blue-600/20 transition-all flex items-center justify-center gap-2 cursor-pointer"
           >
-            <PlusCircle className="w-5 h-5" />
-            + Define First Rule
-          </button>
-
-          <button
-            type="button"
-            onClick={handleApplyBankingLoanSop}
-            className={`px-5 py-3 rounded-xl font-semibold text-sm border transition-all flex items-center gap-2 cursor-pointer ${
-              isDark
-                ? 'bg-slate-900 hover:bg-slate-800 text-slate-200 border-slate-700'
-                : 'bg-white hover:bg-slate-50 text-slate-800 border-slate-300 shadow-sm'
-            }`}
-          >
-            <Zap className="w-4 h-4 text-amber-400" />
-            1-Click Loan SOP Preset
+            <PlusCircle className="w-4 h-4" />
+            <span>+ Buat Aturan Baru</span>
           </button>
         </div>
-      </div>
 
-      {/* 5 Educational Rule Cards Section */}
-      <div className="space-y-4">
-        <div className="flex items-center justify-between">
-          <div>
-            <h2
-              className={`text-base font-bold tracking-tight ${
-                isDark ? 'text-white' : 'text-slate-900'
-              }`}
-            >
-              5 Core Declarative Rule Templates
-            </h2>
-            <p className={`text-xs ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
-              Combine positive requirements, strict sequences, negative constraints, and SLA boundaries.
-            </p>
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {/* Card 1: Directly Follows */}
-          <div
-            className={`p-5 rounded-2xl border flex flex-col justify-between transition-all hover:scale-[1.01] ${
-              isDark
-                ? 'bg-slate-900/90 border-slate-800 hover:border-slate-700 shadow-lg'
-                : 'bg-white border-slate-200 hover:border-slate-300 shadow-sm'
-            }`}
-          >
-            <div className="space-y-3">
-              <div className="flex items-center justify-between">
-                <span className="p-2 rounded-xl bg-cyan-500/10 text-cyan-400 border border-cyan-500/20">
-                  <ArrowRight className="w-4 h-4" />
-                </span>
-                <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-cyan-500/10 text-cyan-400 border border-cyan-500/20">
-                  Strict Succession
-                </span>
-              </div>
-
-              <div>
-                <h3 className={`text-sm font-bold ${isDark ? 'text-white' : 'text-slate-900'}`}>
-                  Directly Follows (A → B)
-                </h3>
-                <p className={`text-xs mt-1 leading-relaxed ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>
-                  Activity B must immediately follow Activity A with zero intervening steps.
-                </p>
-              </div>
-
-              {/* Graphical Diagram */}
-              <div
-                className={`p-3 rounded-xl border flex items-center justify-center gap-2 text-xs font-mono ${
-                  isDark ? 'bg-slate-950/60 border-slate-800' : 'bg-slate-50 border-slate-200'
-                }`}
-              >
-                <span className="px-2 py-1 rounded bg-blue-500/20 text-blue-400 border border-blue-500/30 text-[11px]">
-                  [ A ]
-                </span>
-                <span className="text-cyan-400 font-bold">──▶</span>
-                <span className="px-2 py-1 rounded bg-blue-500/20 text-blue-400 border border-blue-500/30 text-[11px]">
-                  [ B ]
-                </span>
-              </div>
-
-              <div className={`text-[11px] leading-relaxed ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
-                <strong className={isDark ? 'text-slate-200' : 'text-slate-700'}>Example:</strong>{' '}
-                "Approve Application" directly followed by "Generate Loan Agreement".
-              </div>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => triggerOpenRuleBuilder('directly_follows')}
-              className={`mt-4 pt-3 border-t text-xs font-semibold flex items-center justify-between transition-colors cursor-pointer ${
-                isDark
-                  ? 'border-slate-800 text-cyan-400 hover:text-cyan-300'
-                  : 'border-slate-100 text-blue-600 hover:text-blue-700'
-              }`}
-            >
-              <span>+ Use Template</span>
-              <ArrowRight className="w-3.5 h-3.5" />
-            </button>
-          </div>
-
-          {/* Card 2: Eventually Follows */}
-          <div
-            className={`p-5 rounded-2xl border flex flex-col justify-between transition-all hover:scale-[1.01] ${
-              isDark
-                ? 'bg-slate-900/90 border-slate-800 hover:border-slate-700 shadow-lg'
-                : 'bg-white border-slate-200 hover:border-slate-300 shadow-sm'
-            }`}
-          >
-            <div className="space-y-3">
-              <div className="flex items-center justify-between">
-                <span className="p-2 rounded-xl bg-blue-500/10 text-blue-400 border border-blue-500/20">
-                  <FileCheck2 className="w-4 h-4" />
-                </span>
-                <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-blue-500/10 text-blue-400 border border-blue-500/20">
-                  Precedence
-                </span>
-              </div>
-
-              <div>
-                <h3 className={`text-sm font-bold ${isDark ? 'text-white' : 'text-slate-900'}`}>
-                  Eventually Follows (A ┄┄▶ B)
-                </h3>
-                <p className={`text-xs mt-1 leading-relaxed ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>
-                  Activity A must occur prior to Activity B. Intervening steps are fully permitted.
-                </p>
-              </div>
-
-              {/* Graphical Diagram */}
-              <div
-                className={`p-3 rounded-xl border flex items-center justify-center gap-1.5 text-xs font-mono ${
-                  isDark ? 'bg-slate-950/60 border-slate-800' : 'bg-slate-50 border-slate-200'
-                }`}
-              >
-                <span className="px-2 py-1 rounded bg-blue-500/20 text-blue-400 border border-blue-500/30 text-[11px]">
-                  [ A ]
-                </span>
-                <span className="text-blue-400 text-[10px]">┄(···)┄▶</span>
-                <span className="px-2 py-1 rounded bg-blue-500/20 text-blue-400 border border-blue-500/30 text-[11px]">
-                  [ B ]
-                </span>
-              </div>
-
-              <div className={`text-[11px] leading-relaxed ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
-                <strong className={isDark ? 'text-slate-200' : 'text-slate-700'}>Example:</strong>{' '}
-                "Verify Identity & Documents" must precede "Disburse Funds".
-              </div>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => triggerOpenRuleBuilder('eventually_follows')}
-              className={`mt-4 pt-3 border-t text-xs font-semibold flex items-center justify-between transition-colors cursor-pointer ${
-                isDark
-                  ? 'border-slate-800 text-blue-400 hover:text-blue-300'
-                  : 'border-slate-100 text-blue-600 hover:text-blue-700'
-              }`}
-            >
-              <span>+ Use Template</span>
-              <ArrowRight className="w-3.5 h-3.5" />
-            </button>
-          </div>
-
-          {/* Card 3: Mandatory Existence */}
-          <div
-            className={`p-5 rounded-2xl border flex flex-col justify-between transition-all hover:scale-[1.01] ${
-              isDark
-                ? 'bg-slate-900/90 border-slate-800 hover:border-slate-700 shadow-lg'
-                : 'bg-white border-slate-200 hover:border-slate-300 shadow-sm'
-            }`}
-          >
-            <div className="space-y-3">
-              <div className="flex items-center justify-between">
-                <span className="p-2 rounded-xl bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
-                  <CheckCircle2 className="w-4 h-4" />
-                </span>
-                <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
-                  Mandatory Step
-                </span>
-              </div>
-
-              <div>
-                <h3 className={`text-sm font-bold ${isDark ? 'text-white' : 'text-slate-900'}`}>
-                  Mandatory Existence (A ∈ T)
-                </h3>
-                <p className={`text-xs mt-1 leading-relaxed ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>
-                  Activity A must be executed at least once (or N times) in every compliant trace.
-                </p>
-              </div>
-
-              {/* Graphical Diagram */}
-              <div
-                className={`p-3 rounded-xl border flex items-center justify-center gap-2 text-xs font-mono ${
-                  isDark ? 'bg-slate-950/60 border-slate-800' : 'bg-slate-50 border-slate-200'
-                }`}
-              >
-                <div className="flex items-center gap-1.5 px-3 py-1 rounded bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 text-[11px]">
-                  <CheckCircle2 className="w-3.5 h-3.5" />
-                  <span>Activity A Required (≥ 1)</span>
-                </div>
-              </div>
-
-              <div className={`text-[11px] leading-relaxed ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
-                <strong className={isDark ? 'text-slate-200' : 'text-slate-700'}>Example:</strong>{' '}
-                "Credit Assessment" mandatory in all loan applications.
-              </div>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => triggerOpenRuleBuilder('mandatory')}
-              className={`mt-4 pt-3 border-t text-xs font-semibold flex items-center justify-between transition-colors cursor-pointer ${
-                isDark
-                  ? 'border-slate-800 text-emerald-400 hover:text-emerald-300'
-                  : 'border-slate-100 text-emerald-600 hover:text-emerald-700'
-              }`}
-            >
-              <span>+ Use Template</span>
-              <ArrowRight className="w-3.5 h-3.5" />
-            </button>
-          </div>
-
-          {/* Card 4: Forbidden Activity */}
-          <div
-            className={`p-5 rounded-2xl border flex flex-col justify-between transition-all hover:scale-[1.01] ${
-              isDark
-                ? 'bg-slate-900/90 border-slate-800 hover:border-slate-700 shadow-lg'
-                : 'bg-white border-slate-200 hover:border-slate-300 shadow-sm'
-            }`}
-          >
-            <div className="space-y-3">
-              <div className="flex items-center justify-between">
-                <span className="p-2 rounded-xl bg-rose-500/10 text-rose-400 border border-rose-500/20">
-                  <Ban className="w-4 h-4" />
-                </span>
-                <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-rose-500/10 text-rose-400 border border-rose-500/20">
-                  Zero Tolerance
-                </span>
-              </div>
-
-              <div>
-                <h3 className={`text-sm font-bold ${isDark ? 'text-white' : 'text-slate-900'}`}>
-                  Forbidden Activity (A ∉ T)
-                </h3>
-                <p className={`text-xs mt-1 leading-relaxed ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>
-                  Activity A must never occur in any case trace. Every occurrence triggers a violation.
-                </p>
-              </div>
-
-              {/* Graphical Diagram */}
-              <div
-                className={`p-3 rounded-xl border flex items-center justify-center gap-2 text-xs font-mono ${
-                  isDark ? 'bg-slate-950/60 border-slate-800' : 'bg-slate-50 border-slate-200'
-                }`}
-              >
-                <div className="flex items-center gap-1.5 px-3 py-1 rounded bg-rose-500/20 text-rose-400 border border-rose-500/30 text-[11px]">
-                  <Ban className="w-3.5 h-3.5" />
-                  <span>Activity A Prohibited</span>
-                </div>
-              </div>
-
-              <div className={`text-[11px] leading-relaxed ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
-                <strong className={isDark ? 'text-slate-200' : 'text-slate-700'}>Example:</strong>{' '}
-                "Manual Underwriting Bypass" is strictly forbidden.
-              </div>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => triggerOpenRuleBuilder('forbidden')}
-              className={`mt-4 pt-3 border-t text-xs font-semibold flex items-center justify-between transition-colors cursor-pointer ${
-                isDark
-                  ? 'border-slate-800 text-rose-400 hover:text-rose-300'
-                  : 'border-slate-100 text-rose-600 hover:text-rose-700'
-              }`}
-            >
-              <span>+ Use Template</span>
-              <ArrowRight className="w-3.5 h-3.5" />
-            </button>
-          </div>
-
-          {/* Card 5: SLA Max Duration */}
-          <div
-            className={`p-5 rounded-2xl border flex flex-col justify-between transition-all hover:scale-[1.01] md:col-span-2 lg:col-span-2 ${
-              isDark
-                ? 'bg-slate-900/90 border-slate-800 hover:border-slate-700 shadow-lg'
-                : 'bg-white border-slate-200 hover:border-slate-300 shadow-sm'
-            }`}
-          >
-            <div className="space-y-3">
-              <div className="flex items-center justify-between">
-                <span className="p-2 rounded-xl bg-purple-500/10 text-purple-400 border border-purple-500/20">
-                  <Timer className="w-4 h-4" />
-                </span>
-                <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-purple-500/10 text-purple-400 border border-purple-500/20">
-                  Turnaround SLA
-                </span>
-              </div>
-
-              <div>
-                <h3 className={`text-sm font-bold ${isDark ? 'text-white' : 'text-slate-900'}`}>
-                  SLA Max Duration (Δt(A, B) ≤ T_max)
-                </h3>
-                <p className={`text-xs mt-1 leading-relaxed ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>
-                  The elapsed stage duration between Activity A and subsequent Activity B must not exceed
-                  a specified time threshold.
-                </p>
-              </div>
-
-              {/* Graphical Diagram */}
-              <div
-                className={`p-3 rounded-xl border flex items-center justify-center gap-2 text-xs font-mono ${
-                  isDark ? 'bg-slate-950/60 border-slate-800' : 'bg-slate-50 border-slate-200'
-                }`}
-              >
-                <span className="px-2 py-1 rounded bg-purple-500/20 text-purple-400 border border-purple-500/30 text-[11px]">
-                  [ A ]
-                </span>
-                <div className="flex items-center gap-1 text-purple-400 text-[11px]">
-                  <span>──</span>
-                  <Clock className="w-3 h-3" />
-                  <span className="font-bold">≤ T_max</span>
-                  <span>──▶</span>
-                </div>
-                <span className="px-2 py-1 rounded bg-purple-500/20 text-purple-400 border border-purple-500/30 text-[11px]">
-                  [ B ]
-                </span>
-              </div>
-
-              <div className={`text-[11px] leading-relaxed ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
-                <strong className={isDark ? 'text-slate-200' : 'text-slate-700'}>Example:</strong>{' '}
-                "Submit Application" to "Disburse Funds" turnaround time must not exceed 48 Hours.
-              </div>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => triggerOpenRuleBuilder('sla_max_duration')}
-              className={`mt-4 pt-3 border-t text-xs font-semibold flex items-center justify-between transition-colors cursor-pointer ${
-                isDark
-                  ? 'border-slate-800 text-purple-400 hover:text-purple-300'
-                  : 'border-slate-100 text-purple-600 hover:text-purple-700'
-              }`}
-            >
-              <span>+ Use Template</span>
-              <ArrowRight className="w-3.5 h-3.5" />
-            </button>
-          </div>
-        </div>
-      </div>
-
-      {/* 1-Click Starter Template Presets */}
-      <div className="space-y-4 pt-2">
-        <div>
-          <h2
-            className={`text-base font-bold tracking-tight ${
-              isDark ? 'text-white' : 'text-slate-900'
-            }`}
-          >
-            1-Click Starter SOP Packages
-          </h2>
-          <p className={`text-xs ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
-            Load realistic, battle-tested standard operating procedure bundles into your workspace.
-          </p>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          {/* Preset 1: Loan */}
-          <div
-            onClick={handleApplyBankingLoanSop}
-            className={`p-4 rounded-xl border transition-all cursor-pointer hover:scale-[1.01] ${
-              isDark
-                ? 'bg-slate-900/60 border-slate-800 hover:border-blue-500/50'
-                : 'bg-white border-slate-200 hover:border-blue-400 shadow-sm'
-            }`}
-          >
-            <div className="flex items-center gap-3">
-              <div className="p-2.5 rounded-lg bg-blue-500/10 text-blue-400 border border-blue-500/20">
-                <Landmark className="w-5 h-5" />
-              </div>
-              <div>
-                <h4 className={`text-xs font-bold ${isDark ? 'text-white' : 'text-slate-900'}`}>
-                  Banking Loan SOP
-                </h4>
-                <p className={`text-[11px] ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
-                  5 rules: KYC, Credit Risk, 48h SLA
-                </p>
-              </div>
-            </div>
-            <p className={`text-[11px] mt-3 leading-relaxed ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>
-              Full retail banking audit bundle matching credit assessment, underwriting approvals, and disbursement lead times.
-            </p>
-          </div>
-
-          {/* Preset 2: P2P */}
-          <div
-            onClick={handleApplyP2pSop}
-            className={`p-4 rounded-xl border transition-all cursor-pointer hover:scale-[1.01] ${
-              isDark
-                ? 'bg-slate-900/60 border-slate-800 hover:border-blue-500/50'
-                : 'bg-white border-slate-200 hover:border-blue-400 shadow-sm'
-            }`}
-          >
-            <div className="flex items-center gap-3">
-              <div className="p-2.5 rounded-lg bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
-                <ShoppingCart className="w-5 h-5" />
-              </div>
-              <div>
-                <h4 className={`text-xs font-bold ${isDark ? 'text-white' : 'text-slate-900'}`}>
-                  P2P 3-Way Match
-                </h4>
-                <p className={`text-[11px] ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
-                  5 rules: Vendor KYC, PO, 14d SLA
-                </p>
-              </div>
-            </div>
-            <p className={`text-[11px] mt-3 leading-relaxed ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>
-              Procure-to-Pay compliance auditing PO authorization, 3-way matching, and payment terms SLA.
-            </p>
-          </div>
-
-          {/* Preset 3: QSR */}
-          <div
-            onClick={handleApplyPizzaSop}
-            className={`p-4 rounded-xl border transition-all cursor-pointer hover:scale-[1.01] ${
-              isDark
-                ? 'bg-slate-900/60 border-slate-800 hover:border-blue-500/50'
-                : 'bg-white border-slate-200 hover:border-blue-400 shadow-sm'
-            }`}
-          >
-            <div className="flex items-center gap-3">
-              <div className="p-2.5 rounded-lg bg-amber-500/10 text-amber-400 border border-amber-500/20">
-                <Pizza className="w-5 h-5" />
-              </div>
-              <div>
-                <h4 className={`text-xs font-bold ${isDark ? 'text-white' : 'text-slate-900'}`}>
-                  Order-to-Delivery
-                </h4>
-                <p className={`text-[11px] ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
-                  5 rules: Kitchen, QA, 45m SLA
-                </p>
-              </div>
-            </div>
-            <p className={`text-[11px] mt-3 leading-relaxed ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>
-              Food service order fulfillment auditing stone oven baking, QA inspection, and customer delivery lead time.
-            </p>
-          </div>
-
-          {/* Preset 4: Adaptive Auto-Preset */}
-          <div
-            onClick={handleApplyAdaptiveAutoPreset}
-            className={`p-4 rounded-xl border transition-all cursor-pointer hover:scale-[1.01] ${
-              isDark
-                ? 'bg-slate-900/60 border-slate-800 hover:border-purple-500/50'
-                : 'bg-white border-slate-200 hover:border-purple-400 shadow-sm'
-            }`}
-          >
-            <div className="flex items-center gap-3">
-              <div className="p-2.5 rounded-lg bg-purple-500/10 text-purple-400 border border-purple-500/20">
+        {/* ── Pillar 2: Golden Variant Baseline ────────────────────────── */}
+        <div
+          data-testid="pillar-golden-variant"
+          className={`p-6 rounded-2xl border flex flex-col justify-between transition-all ${
+            isDark
+              ? 'bg-slate-900/90 border-slate-800 hover:border-slate-700 shadow-xl'
+              : 'bg-white border-slate-200 hover:border-slate-300 shadow-sm'
+          }`}
+        >
+          <div className="space-y-4">
+            <div className="flex items-center justify-between">
+              <span className="p-2.5 rounded-xl bg-amber-500/10 text-amber-500 border border-amber-500/20">
                 <Sparkles className="w-5 h-5" />
+              </span>
+              <span className="text-[10px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-full bg-amber-500/10 text-amber-500 border border-amber-500/20">
+                Empiris &amp; Tercepat
+              </span>
+            </div>
+
+            <div>
+              <h3 className={`text-base font-bold ${isDark ? 'text-white' : 'text-slate-900'}`}>
+                Varian Acuan Emas
+              </h3>
+              <p className={`text-xs mt-1 leading-relaxed ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>
+                Jadikan varian alur aktual paling dominan sebagai acuan standar tanpa perlu merancang model manual.
+              </p>
+            </div>
+
+            {/* Discovered Variants List */}
+            {variants && variants.length > 0 ? (
+              <div className="space-y-2.5 pt-1">
+                <div className={`text-[11px] font-semibold uppercase tracking-wider ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
+                  Top 3 Varian Terdeteksi ({variants.length} total)
+                </div>
+                {variants.slice(0, 3).map((v, idx) => (
+                  <div
+                    key={v.id}
+                    className={`p-3 rounded-xl border text-xs transition-all ${
+                      isDark ? 'bg-slate-950/60 border-slate-800 hover:border-slate-700' : 'bg-slate-50 border-slate-200 hover:border-slate-300'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between mb-1.5">
+                      <div className="flex items-center gap-1.5">
+                        <span className="px-1.5 py-0.5 rounded font-mono font-bold text-[10px] bg-amber-500/15 text-amber-500 border border-amber-500/25">
+                          #{idx + 1} Varian {v.id}
+                        </span>
+                        <span className={`font-semibold text-[11px] ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>
+                          {v.case_count.toLocaleString()} kasus · {formatVariantPercentage(v.percentage)}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedPreviewVariant(v);
+                          setIsPreviewOpen(true);
+                        }}
+                        className="text-[11px] text-blue-500 hover:text-blue-400 font-medium cursor-pointer underline flex items-center gap-0.5"
+                      >
+                        <span>Pratinjau Alur</span>
+                        <ChevronRight className="w-3 h-3" />
+                      </button>
+                    </div>
+
+                    {/* Step flow breadcrumbs */}
+                    <div
+                      className={`text-[11px] font-mono truncate py-1 px-2 rounded mb-2 ${
+                        isDark ? 'bg-slate-900 text-slate-300' : 'bg-white text-slate-700 border border-slate-200'
+                      }`}
+                      title={v.activities?.join(' ➔ ') || ''}
+                    >
+                      {v.activities && v.activities.length > 0 ? v.activities.join(' ➔ ') : '(Aktivitas Kosong)'}
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onSelectGoldenVariant?.({
+                          variantId: v.id,
+                          variantName: `Golden Variant #${v.id}`,
+                          activities: v.activities || [],
+                          caseCount: v.case_count,
+                          percentage: v.percentage,
+                        })
+                      }
+                      className="w-full py-1.5 rounded-lg text-xs font-semibold bg-amber-500/15 hover:bg-amber-500/25 text-amber-600 dark:text-amber-400 border border-amber-500/30 transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      <span>Gunakan Acuan</span>
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                ))}
               </div>
-              <div>
-                <h4 className={`text-xs font-bold ${isDark ? 'text-white' : 'text-slate-900'}`}>
-                  Dataset Auto-Preset
-                </h4>
-                <p className={`text-[11px] ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
-                  {allActivities.length > 0 ? `${allActivities.length} activities discovered` : 'Adaptive log baseline'}
+            ) : (
+              <div
+                className={`p-6 rounded-xl border border-dashed flex flex-col items-center justify-center text-center space-y-2 ${
+                  isDark ? 'border-slate-800 bg-slate-950/30 text-slate-400' : 'border-slate-200 bg-slate-50/50 text-slate-500'
+                }`}
+              >
+                <Layers className="w-8 h-8 opacity-40 mb-1" />
+                <p className="text-xs font-medium">Belum ada varian terdeteksi</p>
+                <p className="text-[11px] max-w-[200px] leading-relaxed opacity-75">
+                  Muat dataset log peristiwa untuk mengekstrak jalur proses aktual dominan secara otomatis.
                 </p>
+                {onLoadSample && eventsCount === 0 && (
+                  <button
+                    type="button"
+                    onClick={() => onLoadSample('loan')}
+                    className="mt-2 px-3 py-1.5 rounded-lg text-xs font-semibold text-white bg-blue-600 hover:bg-blue-500 cursor-pointer shadow-xs"
+                  >
+                    Muat Sampel Banking
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* ── Pillar 3: BPMN 2.0 Ingestion ─────────────────────────────── */}
+        <div
+          data-testid="pillar-bpmn-ingestion"
+          className={`p-6 rounded-2xl border flex flex-col justify-between transition-all ${
+            isDark
+              ? 'bg-slate-900/90 border-slate-800 hover:border-slate-700 shadow-xl'
+              : 'bg-white border-slate-200 hover:border-slate-300 shadow-sm'
+          }`}
+        >
+          <div className="space-y-4">
+            <div className="flex items-center justify-between">
+              <span className="p-2.5 rounded-xl bg-purple-500/10 text-purple-400 border border-purple-500/20">
+                <FileCode className="w-5 h-5" />
+              </span>
+              <span className="text-[10px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-full bg-purple-500/10 text-purple-400 border border-purple-500/20">
+                Standar Formal
+              </span>
+            </div>
+
+            <div>
+              <h3 className={`text-base font-bold ${isDark ? 'text-white' : 'text-slate-900'}`}>
+                Ingest Model BPMN 2.0
+              </h3>
+              <p className={`text-xs mt-1 leading-relaxed ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>
+                Muat diagram BPMN standar industri (.bpmn / .xml) dan lakukan replay Petri net untuk mendeteksi deviasi alur secara matematis.
+              </p>
+            </div>
+
+            {/* Hidden File Input */}
+            <input
+              type="file"
+              ref={fileInputRef}
+              accept=".bpmn,.xml"
+              className="hidden"
+              onChange={handleFileInputChange}
+            />
+
+            {/* Drop Zone / Upload Button */}
+            <div
+              role="button"
+              tabIndex={0}
+              aria-label="Unggah File BPMN 2.0 (.bpmn, .xml)"
+              onClick={() => fileInputRef.current?.click()}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  fileInputRef.current?.click();
+                }
+              }}
+              onDragOver={handleDragOver}
+              onDragLeave={handleDragLeave}
+              onDrop={handleDrop}
+              className={`p-4 rounded-xl border border-dashed text-center cursor-pointer transition-all hover:scale-[1.01] flex flex-col items-center justify-center gap-1.5 focus:outline-none focus:ring-2 focus:ring-purple-500 ${
+                isDragging
+                  ? isDark
+                    ? 'border-purple-400 bg-purple-900/40 scale-[1.02]'
+                    : 'border-purple-500 bg-purple-100 scale-[1.02]'
+                  : isDark
+                  ? 'border-purple-500/30 bg-purple-950/10 hover:border-purple-400/50'
+                  : 'border-purple-300 bg-purple-50/50 hover:border-purple-400'
+              }`}
+            >
+              <Upload className={`w-6 h-6 transition-colors ${isDragging ? 'text-purple-400 scale-110' : 'text-purple-500'}`} />
+              <div className="text-xs font-bold text-purple-600 dark:text-purple-400">
+                {isDragging ? 'Lepaskan file untuk mengunggah...' : 'Unggah File BPMN 2.0 (.bpmn, .xml)'}
+              </div>
+              <p className={`text-[10px] ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
+                Camunda, Signavio, atau format BPMN 2.0 XML standar
+              </p>
+            </div>
+
+            {/* Built-in Sample Model Button */}
+            {onLoadSampleBpmn && (
+              <button
+                type="button"
+                onClick={onLoadSampleBpmn}
+                className={`w-full py-2.5 px-3 rounded-xl border text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer transition-all ${
+                  isDark
+                    ? 'border-slate-800 bg-slate-800/60 hover:bg-slate-800 text-slate-200 hover:border-slate-700'
+                    : 'border-slate-200 bg-slate-100/80 hover:bg-slate-200/80 text-slate-800'
+                }`}
+              >
+                <FileText className="w-4 h-4 text-purple-500" />
+                <span>📄 Muat Model Sampel (loan_model.bpmn)</span>
+              </button>
+            )}
+
+            {/* Feature Tags */}
+            <div className="pt-2">
+              <div className={`text-[10px] font-semibold uppercase tracking-wider mb-2 ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
+                Kemampuan Replay Petri Net
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {['Parallel Gateways [AND]', 'Petri Net Replay', 'Deviasi Otomatis'].map((tag) => (
+                  <span
+                    key={tag}
+                    className={`text-[10px] font-medium px-2 py-0.5 rounded-md border ${
+                      isDark
+                        ? 'bg-slate-800/50 text-slate-300 border-slate-700'
+                        : 'bg-slate-100 text-slate-700 border-slate-200'
+                    }`}
+                  >
+                    {tag}
+                  </span>
+                ))}
               </div>
             </div>
-            <p className={`text-[11px] mt-3 leading-relaxed ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>
-              Automatically infers mandatory start activity, lifecycle precedence, and 24h lead time from active log.
-            </p>
           </div>
         </div>
       </div>
+
+      {/* Variant Flow Preview Modal */}
+      {selectedPreviewVariant && (
+        <VariantFlowPreviewModal
+          isOpen={isPreviewOpen}
+          onClose={() => {
+            setIsPreviewOpen(false);
+            setSelectedPreviewVariant(null);
+          }}
+          variant={selectedPreviewVariant}
+          onAdopt={(gv) => {
+            onSelectGoldenVariant?.(gv);
+            setIsPreviewOpen(false);
+            setSelectedPreviewVariant(null);
+          }}
+          theme={theme}
+        />
+      )}
     </div>
   );
 };

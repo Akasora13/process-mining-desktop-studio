@@ -15,6 +15,7 @@ import {
   Trash2,
   X,
   SlidersHorizontal,
+  RotateCcw,
 } from 'lucide-react';
 import type {
   ConformanceRule,
@@ -178,6 +179,22 @@ export const ActiveRulesMatrix: React.FC<ActiveRulesMatrixProps> = ({
             ? 'bg-purple-500/10 text-purple-400 border-purple-500/20'
             : 'bg-purple-50 text-purple-700 border-purple-200',
         };
+      case 'max_repetitions':
+        return {
+          label: 'Max Repetitions',
+          icon: RotateCcw,
+          colorClass: isDark
+            ? 'bg-amber-500/10 text-amber-400 border-amber-500/20'
+            : 'bg-amber-50 text-amber-700 border-amber-200',
+        };
+      default:
+        return {
+          label: 'Custom Rule',
+          icon: CheckCircle2,
+          colorClass: isDark
+            ? 'bg-slate-500/10 text-slate-400 border-slate-500/20'
+            : 'bg-slate-50 text-slate-700 border-slate-200',
+        };
     }
   };
 
@@ -250,33 +267,8 @@ export const ActiveRulesMatrix: React.FC<ActiveRulesMatrixProps> = ({
         </div>
       </div>
 
-      {/* Filter & Search Bar */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-2.5">
-        {/* Search */}
-        <div className="relative flex-1 max-w-sm">
-          <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2.5" />
-          <input
-            type="text"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search rules by name or activity..."
-            className={`w-full pl-8 pr-3 py-1.5 rounded-xl text-xs border outline-none transition-colors ${
-              isDark
-                ? 'bg-slate-900 border-slate-800 text-slate-100 focus:border-sky-500'
-                : 'bg-white border-slate-300 text-slate-800 focus:border-blue-500'
-            }`}
-          />
-          {search && (
-            <button
-              type="button"
-              onClick={() => setSearch('')}
-              className="absolute right-2.5 top-2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
-            >
-              <X className="w-3 h-3" />
-            </button>
-          )}
-        </div>
-
+      {/* Filter & Search Bar - Stacked (Filter Chips on top, Search Bar underneath) */}
+      <div className="flex flex-col gap-2.5">
         {/* Filter Chips */}
         <div className="flex items-center gap-1.5 overflow-x-auto pb-1 text-xs">
           {[
@@ -311,6 +303,31 @@ export const ActiveRulesMatrix: React.FC<ActiveRulesMatrixProps> = ({
             );
           })}
         </div>
+
+        {/* Search Bar (Underneath Filter Chips) */}
+        <div className="relative w-full">
+          <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2.5" />
+          <input
+            type="text"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search rules by name or activity..."
+            className={`w-full pl-8 pr-8 py-1.5 rounded-xl text-xs border outline-none transition-colors ${
+              isDark
+                ? 'bg-slate-900 border-slate-800 text-slate-100 focus:border-sky-500'
+                : 'bg-white border-slate-300 text-slate-800 focus:border-blue-500'
+            }`}
+          />
+          {search && (
+            <button
+              type="button"
+              onClick={() => setSearch('')}
+              className="absolute right-2.5 top-2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Rules Content: Grid or List */}
@@ -340,8 +357,8 @@ export const ActiveRulesMatrix: React.FC<ActiveRulesMatrixProps> = ({
         <div
           className={
             viewMode === 'grid'
-              ? 'grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5'
-              : 'flex flex-col gap-2.5'
+              ? 'grid grid-cols-[repeat(auto-fill,minmax(280px,1fr))] gap-3.5'
+              : 'flex flex-col gap-3'
           }
         >
           {filteredRules.map((rule) => {
@@ -375,7 +392,7 @@ export const ActiveRulesMatrix: React.FC<ActiveRulesMatrixProps> = ({
             return (
               <div
                 key={rule.id}
-                className={`relative rounded-xl border p-4 flex flex-col justify-between transition-all duration-200 ${
+                className={`relative rounded-2xl border p-4 sm:p-4.5 flex flex-col justify-between transition-all duration-200 min-w-0 ${
                   isActive
                     ? isDark
                       ? 'bg-slate-900/80 border-slate-800 hover:border-slate-700 shadow-sm'
@@ -386,12 +403,12 @@ export const ActiveRulesMatrix: React.FC<ActiveRulesMatrixProps> = ({
                 }`}
               >
                 {/* Top Section */}
-                <div className="space-y-2">
+                <div className="space-y-2.5">
                   {/* Card Header: Type Badge, Conflict Chip, Active Toggle */}
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-1.5 flex-wrap">
+                  <div className="flex items-start justify-between gap-2.5">
+                    <div className="flex items-center gap-1.5 flex-wrap min-w-0">
                       <span
-                        className={`text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full border flex items-center gap-1 ${badgeMeta.colorClass}`}
+                        className={`text-[10px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full border flex items-center gap-1 shrink-0 ${badgeMeta.colorClass}`}
                       >
                         <BadgeIcon className="w-3 h-3" />
                         <span>{badgeMeta.label}</span>
@@ -407,7 +424,7 @@ export const ActiveRulesMatrix: React.FC<ActiveRulesMatrixProps> = ({
                                 activeConflictRuleId === rule.id ? null : rule.id
                               )
                             }
-                            className="text-[10px] font-bold px-2 py-0.5 rounded-full border bg-amber-500/10 text-amber-500 dark:text-amber-400 border-amber-500/30 flex items-center gap-1 cursor-pointer hover:bg-amber-500/20"
+                            className="text-[10px] font-bold px-2 py-0.5 rounded-full border bg-amber-500/10 text-amber-500 dark:text-amber-400 border-amber-500/30 flex items-center gap-1 cursor-pointer hover:bg-amber-500/20 shrink-0"
                             title="Click to view contradiction details"
                           >
                             <AlertTriangle className="w-3 h-3 text-amber-500" />
@@ -471,21 +488,21 @@ export const ActiveRulesMatrix: React.FC<ActiveRulesMatrixProps> = ({
                   </div>
 
                   {/* Rule Name & Semantic Formula */}
-                  <div>
+                  <div className="space-y-1">
                     <h4
-                      className="text-xs font-bold leading-tight line-clamp-2"
+                      className="text-xs sm:text-sm font-bold leading-snug break-words"
                       title={rule.name}
                     >
                       {rule.name}
                     </h4>
-                    <div className="font-mono text-[11px] text-sky-600 dark:text-sky-400 mt-1 truncate">
+                    <div className="font-mono text-[11px] text-sky-600 dark:text-sky-400 break-words leading-relaxed">
                       {getRuleFormula(rule)}
                     </div>
                   </div>
 
                   {/* SOP Description */}
                   {rule.description && (
-                    <p className="text-[11px] text-slate-500 dark:text-slate-400 line-clamp-2 italic">
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed italic break-words">
                       "{rule.description}"
                     </p>
                   )}
@@ -514,7 +531,7 @@ export const ActiveRulesMatrix: React.FC<ActiveRulesMatrixProps> = ({
 
                   {/* Progress Bar Container */}
                   <div
-                    className={`h-1.5 w-full rounded-full overflow-hidden ${
+                    className={`h-2 w-full rounded-full overflow-hidden ${
                       isDark ? 'bg-slate-800' : 'bg-slate-200'
                     }`}
                   >
@@ -533,14 +550,14 @@ export const ActiveRulesMatrix: React.FC<ActiveRulesMatrixProps> = ({
                   </div>
 
                   {/* Case Breakdown */}
-                  <div className="flex items-center justify-between text-[10px] text-slate-400">
+                  <div className="flex items-center justify-between text-[11px] text-slate-400 font-medium pt-0.5">
                     <span>
                       {isActive
                         ? `${compliantCases.toLocaleString()} / ${totalEval.toLocaleString()} cases`
                         : 'Rule is disabled'}
                     </span>
                     {isActive && (
-                      <span className={violationCount > 0 ? 'text-rose-400 font-semibold' : 'text-emerald-400'}>
+                      <span className={violationCount > 0 ? 'text-rose-400 font-semibold' : 'text-emerald-400 font-semibold'}>
                         {violationCount === 0 ? '0 defects' : `${violationCount} violations`}
                       </span>
                     )}
@@ -553,13 +570,13 @@ export const ActiveRulesMatrix: React.FC<ActiveRulesMatrixProps> = ({
                     isDark ? 'border-slate-800/80' : 'border-slate-100'
                   }`}
                 >
-                  <span className="text-[10px] text-slate-400">
+                  <span className="text-[10px] text-slate-400 truncate max-w-[130px]">
                     {rule.ruleType === 'sla_max_duration' && rule.maxDurationSeconds
                       ? `Limit: ${formatDuration(rule.maxDurationSeconds)}`
                       : 'Declarative SOP'}
                   </span>
 
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex items-center gap-1.5 shrink-0">
                     {/* Duplicate Action */}
                     {onDuplicateRule && (
                       <button

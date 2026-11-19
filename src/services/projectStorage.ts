@@ -6,12 +6,18 @@
 
 import type {
   PmsProjectFile,
+  PmsActiveReferenceModel,
   FilterCriteria,
   MetricMode,
   DurationMetric,
   ProcessModelResult,
 } from '../types/processMining';
-import type { ConformanceRule, RuleType } from '../types/conformance';
+import type {
+  ConformanceRule,
+  RuleType,
+  WhitelistedException,
+  BaselineVersionSnapshot,
+} from '../types/conformance';
 import { parseAndComputeDfg } from './tauriApi';
 
 export const PMS_SCHEMA_VERSION = '2.0.0' as const;
@@ -22,6 +28,10 @@ export const VALID_RULE_TYPES = new Set<RuleType>([
   'mandatory',
   'forbidden',
   'sla_max_duration',
+  'max_repetitions',
+  'max_activity_occurrences',
+  'max_transition_repeats',
+  'forbidden_transition',
 ]);
 
 /**
@@ -79,6 +89,28 @@ export function sanitizeConformanceRules(rules: unknown): ConformanceRule[] {
         ? Math.floor(ruleObj.minOccurrences)
         : undefined;
 
+    const maxOccurrences =
+      typeof ruleObj.maxOccurrences === 'number' &&
+      Number.isFinite(ruleObj.maxOccurrences) &&
+      ruleObj.maxOccurrences >= 1
+        ? Math.floor(ruleObj.maxOccurrences)
+        : undefined;
+
+    const targetNodeId =
+      typeof ruleObj.targetNodeId === 'string' && ruleObj.targetNodeId.trim()
+        ? ruleObj.targetNodeId.trim()
+        : undefined;
+
+    const targetEdgeSource =
+      typeof ruleObj.targetEdgeSource === 'string' && ruleObj.targetEdgeSource.trim()
+        ? ruleObj.targetEdgeSource.trim()
+        : undefined;
+
+    const targetEdgeTarget =
+      typeof ruleObj.targetEdgeTarget === 'string' && ruleObj.targetEdgeTarget.trim()
+        ? ruleObj.targetEdgeTarget.trim()
+        : undefined;
+
     const isEnabled =
       ruleObj.isEnabled !== undefined
         ? Boolean(ruleObj.isEnabled)
@@ -106,6 +138,10 @@ export function sanitizeConformanceRules(rules: unknown): ConformanceRule[] {
       activityB: target,
       maxDurationSeconds,
       minOccurrences,
+      maxOccurrences,
+      targetNodeId,
+      targetEdgeSource,
+      targetEdgeTarget,
       description,
       enabled: isEnabled,
       isEnabled,
@@ -113,6 +149,202 @@ export function sanitizeConformanceRules(rules: unknown): ConformanceRule[] {
     });
   }
 
+  return sanitized;
+}
+
+/**
+ * Sanitizes and normalizes active reference model state for .pms serialization/deserialization.
+ */
+export function sanitizeActiveReferenceModel(raw: unknown): PmsActiveReferenceModel | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const obj = raw as Record<string, any>;
+
+  const validTypes = new Set(['rules', 'golden_variant', 'bpmn', 'synthesized_baseline']);
+  if (!validTypes.has(obj.type)) return undefined;
+
+  const type = obj.type as PmsActiveReferenceModel['type'];
+  const modelName =
+    typeof obj.modelName === 'string' && obj.modelName.trim() ? obj.modelName.trim() : undefined;
+  const bpmnXml =
+    typeof obj.bpmnXml === 'string' && obj.bpmnXml.trim() ? obj.bpmnXml : undefined;
+  const variantActivities = Array.isArray(obj.variantActivities)
+    ? obj.variantActivities.filter((a: unknown): a is string => typeof a === 'string' && Boolean(a.trim()))
+    : undefined;
+
+  let graph: PmsActiveReferenceModel['graph'] = undefined;
+  if (obj.graph && typeof obj.graph === 'object') {
+    const rawNodes = Array.isArray(obj.graph.nodes) ? obj.graph.nodes : [];
+    const rawEdges = Array.isArray(obj.graph.edges) ? obj.graph.edges : [];
+
+    const nodes = rawNodes
+      .filter((n: any) => n && typeof n === 'object' && typeof n.id === 'string' && n.id.trim())
+      .map((n: any) => ({
+        id: String(n.id).trim(),
+        label: typeof n.label === 'string' ? n.label.trim() : String(n.id).trim(),
+        kind: n.kind === 'event' || n.kind === 'gateway' ? n.kind : 'task',
+        eventSubKind: n.eventSubKind,
+        gatewaySubKind: n.gatewaySubKind,
+        stepIndex: typeof n.stepIndex === 'number' ? n.stepIndex : undefined,
+        position:
+          n.position &&
+          typeof n.position === 'object' &&
+          typeof n.position.x === 'number' &&
+          typeof n.position.y === 'number'
+            ? { x: n.position.x, y: n.position.y }
+            : undefined,
+      }));
+
+    const nodeIds = new Set(nodes.map((n: { id: string }) => n.id));
+    const edges = rawEdges
+      .filter(
+        (e: any) =>
+          e &&
+          typeof e === 'object' &&
+          typeof e.id === 'string' &&
+          e.id.trim() &&
+          nodeIds.has(e.source) &&
+          nodeIds.has(e.target)
+      )
+      .map((e: any) => ({
+        id: String(e.id).trim(),
+        source: String(e.source).trim(),
+        target: String(e.target).trim(),
+      }));
+
+    if (nodes.length > 0) {
+      graph = { nodes, edges };
+    }
+  }
+
+  return {
+    type,
+    ...(modelName ? { modelName } : {}),
+    ...(bpmnXml ? { bpmnXml } : {}),
+    ...(variantActivities && variantActivities.length > 0 ? { variantActivities } : {}),
+    ...(graph ? { graph } : {}),
+  };
+}
+
+/**
+ * Sanitizes and normalizes whitelisted audit exceptions for .pms serialization/deserialization.
+ */
+export function sanitizeWhitelistedExceptions(raw: unknown): WhitelistedException[] {
+  if (!Array.isArray(raw)) return [];
+  const sanitized: WhitelistedException[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const obj = item as Record<string, any>;
+    const id =
+      typeof obj.id === 'string' && obj.id.trim()
+        ? obj.id.trim()
+        : `wl_${Math.random().toString(36).slice(2, 9)}`;
+    const type = obj.type === 'rule' || obj.type === 'deviation' ? obj.type : 'case';
+    const reason =
+      typeof obj.reason === 'string' && obj.reason.trim()
+        ? obj.reason.trim()
+        : 'Approved exception';
+    const approvedBy =
+      typeof obj.approvedBy === 'string' && obj.approvedBy.trim()
+        ? obj.approvedBy.trim()
+        : 'Auditor';
+    const approvedAt =
+      typeof obj.approvedAt === 'string' && obj.approvedAt.trim()
+        ? obj.approvedAt.trim()
+        : new Date().toISOString();
+
+    sanitized.push({
+      id,
+      type,
+      caseId: typeof obj.caseId === 'string' && obj.caseId.trim() ? obj.caseId.trim() : undefined,
+      ruleId: typeof obj.ruleId === 'string' && obj.ruleId.trim() ? obj.ruleId.trim() : undefined,
+      sourceActivity:
+        typeof obj.sourceActivity === 'string' && obj.sourceActivity.trim()
+          ? obj.sourceActivity.trim()
+          : undefined,
+      targetActivity:
+        typeof obj.targetActivity === 'string' && obj.targetActivity.trim()
+          ? obj.targetActivity.trim()
+          : undefined,
+      reason,
+      approvedBy,
+      approvedAt,
+    });
+  }
+  return sanitized;
+}
+
+/**
+ * Sanitizes and normalizes baseline version snapshots for .pms serialization/deserialization.
+ */
+export function sanitizeBaselineVersions(raw: unknown): BaselineVersionSnapshot[] {
+  if (!Array.isArray(raw)) return [];
+  const sanitized: BaselineVersionSnapshot[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const obj = item as Record<string, any>;
+    const id =
+      typeof obj.id === 'string' && obj.id.trim()
+        ? obj.id.trim()
+        : `v_${Math.random().toString(36).slice(2, 9)}`;
+    const versionNumber =
+      typeof obj.versionNumber === 'number' && Number.isFinite(obj.versionNumber)
+        ? obj.versionNumber
+        : 1;
+    const name = typeof obj.name === 'string' && obj.name.trim() ? obj.name.trim() : `v${versionNumber}`;
+    const description = typeof obj.description === 'string' ? obj.description.trim() : '';
+    const committedAt =
+      typeof obj.committedAt === 'string' && obj.committedAt.trim()
+        ? obj.committedAt.trim()
+        : new Date().toISOString();
+    const committedBy =
+      typeof obj.committedBy === 'string' && obj.committedBy.trim()
+        ? obj.committedBy.trim()
+        : 'Lead Auditor';
+    const referenceType = ['rules', 'golden_variant', 'bpmn', 'synthesized_baseline'].includes(
+      obj.referenceType
+    )
+      ? obj.referenceType
+      : 'rules';
+
+    const rawGraph =
+      obj.modelGraph && typeof obj.modelGraph === 'object' ? obj.modelGraph : { nodes: [], edges: [] };
+    const nodes = Array.isArray(rawGraph.nodes)
+      ? rawGraph.nodes
+          .filter((n: any) => n && typeof n === 'object' && typeof n.id === 'string' && n.id.trim())
+          .map((n: any) => ({
+            id: String(n.id).trim(),
+            label: typeof n.label === 'string' ? n.label.trim() : String(n.id).trim(),
+            kind: typeof n.kind === 'string' ? n.kind : 'task',
+            x: typeof n.x === 'number' ? n.x : undefined,
+            y: typeof n.y === 'number' ? n.y : undefined,
+          }))
+      : [];
+    const edges = Array.isArray(rawGraph.edges)
+      ? rawGraph.edges
+          .filter((e: any) => e && typeof e === 'object' && typeof e.id === 'string' && e.id.trim() && e.source && e.target)
+          .map((e: any) => ({
+            id: String(e.id).trim(),
+            source: String(e.source).trim(),
+            target: String(e.target).trim(),
+          }))
+      : [];
+
+    const rules = sanitizeConformanceRules(obj.rules);
+    const whitelistedExceptions = sanitizeWhitelistedExceptions(obj.whitelistedExceptions);
+
+    sanitized.push({
+      id,
+      versionNumber,
+      name,
+      description,
+      committedAt,
+      committedBy,
+      referenceType,
+      modelGraph: { nodes, edges },
+      rules,
+      whitelistedExceptions,
+    });
+  }
   return sanitized;
 }
 
@@ -138,6 +370,12 @@ export interface SerializeProjectParams {
   };
   /** Iteration 3: Conformance Rules State Persistence */
   conformanceRules?: ConformanceRule[];
+  /** Feature 28: Conformance Studio Active Reference Model Persistence */
+  activeReferenceModel?: PmsActiveReferenceModel;
+  /** Item #15: Whitelisted Exceptions Persistence */
+  whitelistedExceptions?: WhitelistedException[];
+  /** Item #15: Baseline Version Snapshots History */
+  baselineVersions?: BaselineVersionSnapshot[];
 }
 
 /**
@@ -253,6 +491,21 @@ export function validatePmsProject(data: unknown): PmsProjectFile {
     }
   }
 
+  let sanitizedRefModel: PmsActiveReferenceModel | undefined = undefined;
+  if (obj.activeReferenceModel !== undefined && obj.activeReferenceModel !== null) {
+    sanitizedRefModel = sanitizeActiveReferenceModel(obj.activeReferenceModel);
+  }
+
+  let sanitizedWhitelist: WhitelistedException[] | undefined = undefined;
+  if (obj.whitelistedExceptions !== undefined && obj.whitelistedExceptions !== null) {
+    sanitizedWhitelist = sanitizeWhitelistedExceptions(obj.whitelistedExceptions);
+  }
+
+  let sanitizedVersions: BaselineVersionSnapshot[] | undefined = undefined;
+  if (obj.baselineVersions !== undefined && obj.baselineVersions !== null) {
+    sanitizedVersions = sanitizeBaselineVersions(obj.baselineVersions);
+  }
+
   const project: PmsProjectFile = {
     version: PMS_SCHEMA_VERSION,
     name: typeof obj.name === 'string' && obj.name.trim() ? obj.name.trim() : 'Process Mining Project',
@@ -286,6 +539,13 @@ export function validatePmsProject(data: unknown): PmsProjectFile {
     uiState: sanitizedUiState,
     ...(sanitizedRules !== undefined && sanitizedRules.length > 0
       ? { conformanceRules: sanitizedRules }
+      : {}),
+    ...(sanitizedRefModel ? { activeReferenceModel: sanitizedRefModel } : {}),
+    ...(sanitizedWhitelist !== undefined && sanitizedWhitelist.length > 0
+      ? { whitelistedExceptions: sanitizedWhitelist }
+      : {}),
+    ...(sanitizedVersions !== undefined && sanitizedVersions.length > 0
+      ? { baselineVersions: sanitizedVersions }
       : {}),
   };
 
@@ -328,6 +588,15 @@ export function serializeProject(params: SerializeProjectParams): string {
     uiState,
     ...(params.conformanceRules && params.conformanceRules.length > 0
       ? { conformanceRules: sanitizeConformanceRules(params.conformanceRules) }
+      : {}),
+    ...(params.activeReferenceModel
+      ? { activeReferenceModel: sanitizeActiveReferenceModel(params.activeReferenceModel) }
+      : {}),
+    ...(params.whitelistedExceptions && params.whitelistedExceptions.length > 0
+      ? { whitelistedExceptions: sanitizeWhitelistedExceptions(params.whitelistedExceptions) }
+      : {}),
+    ...(params.baselineVersions && params.baselineVersions.length > 0
+      ? { baselineVersions: sanitizeBaselineVersions(params.baselineVersions) }
       : {}),
   };
 

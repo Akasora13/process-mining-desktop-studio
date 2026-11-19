@@ -13,6 +13,7 @@ import {
   Lock,
   Unlock,
   SlidersHorizontal,
+  RotateCcw,
 } from 'lucide-react';
 import type { MetricMode, DurationMetric } from '../types/processMining';
 
@@ -32,6 +33,7 @@ export interface ControlToolbarProps {
   onZoomIn: () => void;
   onZoomOut: () => void;
   onToggleLock?: () => void;
+  onResetLayout?: () => void;
 }
 
 export const ControlToolbar: React.FC<ControlToolbarProps> = ({
@@ -50,6 +52,7 @@ export const ControlToolbar: React.FC<ControlToolbarProps> = ({
   onZoomIn,
   onZoomOut,
   onToggleLock,
+  onResetLayout,
 }) => {
   const [isDropdownOpen, setIsDropdownOpen] = useState<boolean>(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
@@ -343,6 +346,28 @@ export const ControlToolbar: React.FC<ControlToolbarProps> = ({
                 <span>Fit to View</span>
               </div>
               <span className={`text-[10px] font-mono ${isDark ? 'text-slate-500' : 'text-slate-400'}`}>Auto-fit</span>
+            </button>
+
+            {/* Reset Layout */}
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                onResetLayout?.();
+                setIsDropdownOpen(false);
+              }}
+              className={`w-full px-2.5 py-1.5 rounded-lg text-left flex items-center justify-between transition-colors cursor-pointer group ${
+                isDark
+                  ? 'text-slate-300 hover:text-white hover:bg-slate-800/80'
+                  : 'text-slate-700 hover:text-slate-900 hover:bg-slate-100'
+              }`}
+              aria-label="Reset Layout"
+            >
+              <div className="flex items-center gap-2">
+                <RotateCcw className="w-3.5 h-3.5 text-slate-400 group-hover:text-sky-400 transition-colors" />
+                <span>Reset Layout</span>
+              </div>
+              <span className={`text-[10px] font-mono ${isDark ? 'text-slate-500' : 'text-slate-400'}`}>Auto-layout</span>
             </button>
 
             <div className={`h-px my-1 ${isDark ? 'bg-slate-800' : 'bg-slate-200'}`} />

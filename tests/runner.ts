@@ -25,6 +25,12 @@ import './tier1/test_f21_dominant_backbone.js';
 import './tier1/test_f22_simulation_svg_centering.js';
 import './tier1/test_f23_dynamic_attributes_and_distributions.js';
 import './tier1/test_f24_guardrails_and_licensing.js';
+import './tier1/test_f25_backlog_milestone.js';
+import './tier1/test_f26_bpmn_petri_net_replay.js';
+import './tier1/test_f27_reference_model_ux.js';
+import './tier1/test_f28_unified_conformance_hitl.js';
+import './tier1/test_f29_conformance_refinement_governance.js';
+import './tier1/test_f30_welcome_hub_clean_slate.js';
 
 // Tier 2 imports
 import './tier2/test_tier2_boundaries.js';
@@ -40,6 +46,7 @@ import './tier5_adversarial_1.js';
 import './tier5_adversarial_2.js';
 import './tier5_adversarial_dominant_backbone.js';
 import './tier5_adversarial_dynamic_attributes.js';
+import './tier5_adversarial_bpmn.js';
 
 // Iteration 3: Conformance Checking & SOP Audit Studio Imports
 import './conformance/test_conformance_engine_parity.js';

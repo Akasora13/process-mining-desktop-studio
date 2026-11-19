@@ -4,15 +4,19 @@
  */
 
 import type {
+  AttributeCondition,
+  AttributeOperator,
   CaseAuditRecord,
   ConformanceAuditResult,
   ConformanceRule,
   RuleConflictWarning,
   RuleEvaluationResult,
   RuleViolation,
+  WhitelistedException,
 } from '../types/conformance';
 import { getRuleSource, getRuleTarget, isRuleActive } from '../types/conformance';
 import type { EventRecord, FilterCriteria } from '../types/processMining';
+import type { BpmnLayoutNode, BpmnLayoutEdge } from '../utils/bpmnLayout';
 import { formatDuration, parseCsvToEvents, sliceEventLog } from './tauriApi';
 
 export interface EvaluateConformanceParams {
@@ -23,6 +27,7 @@ export interface EvaluateConformanceParams {
   events?: EventRecord[];
   rules: ConformanceRule[];
   filterCriteria?: FilterCriteria;
+  whitelistedExceptions?: WhitelistedException[];
 }
 
 /**
@@ -144,6 +149,55 @@ export function validateRules(rules: ConformanceRule[]): RuleConflictWarning[] {
       checkSeqForbidden(r1, r2);
       checkSeqForbidden(r2, r1);
 
+      // Check Mandatory vs MaxRepetitions
+      const checkMandatoryMaxRep = (mand: ConformanceRule, maxRep: ConformanceRule) => {
+        if (mand.ruleType === 'mandatory' && maxRep.ruleType === 'max_repetitions') {
+          const mAct = getRuleSource(mand);
+          const rAct = getRuleSource(maxRep);
+          if (mAct && rAct && mAct === rAct) {
+            const minReq = mand.minOccurrences ?? 1;
+            const maxLim = maxRep.maxOccurrences ?? 1;
+            if (minReq > maxLim) {
+              warnings.push({
+                type: 'mandatory_vs_forbidden',
+                severity: 'critical',
+                ruleIds: [mand.id, maxRep.id],
+                message: `Contradiction: Rule '${mand.name}' requires >= ${minReq} occurrences of '${mAct}', but Rule '${maxRep.name}' restricts it to <= ${maxLim}x. No trace can satisfy both.`,
+              });
+            }
+          }
+        }
+      };
+      checkMandatoryMaxRep(r1, r2);
+      checkMandatoryMaxRep(r2, r1);
+
+      // Check MaxRepetitions Pairwise Duplicate / Subsumed
+      if (
+        r1.ruleType === 'max_repetitions' &&
+        r2.ruleType === 'max_repetitions' &&
+        r1Src &&
+        r1Src === r2Src
+      ) {
+        const l1 = r1.maxOccurrences ?? 1;
+        const l2 = r2.maxOccurrences ?? 1;
+        if (l1 === l2) {
+          warnings.push({
+            type: 'duplicate_rule',
+            severity: 'warning',
+            ruleIds: [r1.id, r2.id],
+            message: `Redundancy: Rule '${r1.name}' and rule '${r2.name}' define identical repetition limits (<= ${l1}x) on '${r1Src}'.`,
+          });
+        } else {
+          const [tighter, looser] = l1 < l2 ? [r1, r2] : [r2, r1];
+          warnings.push({
+            type: 'duplicate_rule',
+            severity: 'warning',
+            ruleIds: [tighter.id, looser.id],
+            message: `Redundancy: Rule '${tighter.name}' (Limit <= ${tighter.maxOccurrences ?? 1}x) subsumes rule '${looser.name}' (Limit <= ${looser.maxOccurrences ?? 1}x) on '${r1Src}'.`,
+          });
+        }
+      }
+
       // Check Conflicting Successors
       if (
         r1.ruleType === 'directly_follows' &&
@@ -194,13 +248,18 @@ export function validateRuleConsistency(rules: ConformanceRule[]): string[] {
   return validateRules(rules).map(w => w.message);
 }
 
-interface GenericEvent {
+export interface GenericEvent {
   caseId: string;
   activity: string;
   timestamp: Date;
+  resource?: string;
+  attributes?: Record<string, string | number>;
+  [key: string]: any;
 }
 
-function normalizeEvent(raw: any): GenericEvent {
+export type ConformanceEvent = GenericEvent;
+
+export function normalizeEvent(raw: any): GenericEvent {
   const caseId = String(raw.case_id ?? raw.caseId ?? '');
   const activity = String(raw.activity ?? '');
   const rawTs = raw.timestamp;
@@ -212,7 +271,446 @@ function normalizeEvent(raw: any): GenericEvent {
   } else {
     timestamp = new Date();
   }
-  return { caseId, activity, timestamp };
+
+  // Preserve attributes dictionary and top-level custom properties
+  const attributes: Record<string, string | number> = { ...(raw.attributes || {}) };
+  for (const [k, v] of Object.entries(raw)) {
+    if (!['case_id', 'caseId', 'activity', 'timestamp', 'attributes', 'resource'].includes(k)) {
+      if (typeof v === 'string' || typeof v === 'number') {
+        attributes[k] = v;
+      }
+    }
+  }
+
+  return {
+    ...raw,
+    caseId,
+    activity,
+    timestamp,
+    resource: raw.resource ? String(raw.resource) : undefined,
+    attributes: Object.keys(attributes).length > 0 ? attributes : undefined,
+  };
+}
+
+export function compareAttributeValue(
+  actual: string | number,
+  operator: AttributeOperator,
+  target: string | number
+): boolean {
+  const numActual = typeof actual === 'number' ? actual : Number(actual);
+  const numTarget = typeof target === 'number' ? target : Number(target);
+  const isNumeric =
+    !Number.isNaN(numActual) &&
+    !Number.isNaN(numTarget) &&
+    String(actual).trim() !== '' &&
+    String(target).trim() !== '';
+
+  switch (operator) {
+    case 'equals':
+      if (isNumeric) return numActual === numTarget;
+      return String(actual).trim().toLowerCase() === String(target).trim().toLowerCase();
+    case 'not_equals':
+      if (isNumeric) return numActual !== numTarget;
+      return String(actual).trim().toLowerCase() !== String(target).trim().toLowerCase();
+    case 'greater_than':
+      return isNumeric ? numActual > numTarget : false;
+    case 'greater_than_or_equal':
+      return isNumeric ? numActual >= numTarget : false;
+    case 'less_than':
+      return isNumeric ? numActual < numTarget : false;
+    case 'less_than_or_equal':
+      return isNumeric ? numActual <= numTarget : false;
+    case 'contains':
+      return String(actual).toLowerCase().includes(String(target).toLowerCase());
+    default:
+      return true;
+  }
+}
+
+export function matchesScopeCondition(
+  caseEvents: GenericEvent[],
+  condition?: AttributeCondition
+): boolean {
+  if (!condition || !condition.attribute || !condition.operator) {
+    return true; // Unscoped rule applies to all cases
+  }
+
+  const values: (string | number)[] = [];
+  for (const ev of caseEvents) {
+    const v = ev.attributes?.[condition.attribute] ?? (ev as any)[condition.attribute];
+    if (v !== undefined && v !== null && v !== '') {
+      values.push(v);
+    }
+  }
+
+  // If attribute is missing completely from all events, case is out of scope
+  if (values.length === 0) {
+    return false;
+  }
+
+  if (condition.operator === 'not_equals') {
+    return values.every((v) => compareAttributeValue(v, 'not_equals', condition.value));
+  } else {
+    return values.some((v) => compareAttributeValue(v, condition.operator, condition.value));
+  }
+}
+
+/**
+ * Filters rule violations against active whitelisted exceptions.
+ */
+export function filterWhitelistedViolations(
+  violations: RuleViolation[],
+  whitelist?: WhitelistedException[],
+  caseId?: string
+): { activeViolations: RuleViolation[]; whitelistedViolations: RuleViolation[] } {
+  if (!whitelist || whitelist.length === 0) {
+    return { activeViolations: [...violations], whitelistedViolations: [] };
+  }
+
+  const activeViolations: RuleViolation[] = [];
+  const whitelistedViolations: RuleViolation[] = [];
+
+  for (const v of violations) {
+    const isWhitelisted = whitelist.some((w) => {
+      // 1. Case-level exemption
+      if (w.type === 'case' && ((w.caseId && w.caseId === v.caseId) || (caseId && w.caseId === caseId))) return true;
+      if (w.caseId && (w.caseId === v.caseId || (caseId && w.caseId === caseId)) && !w.ruleId && !w.sourceActivity) return true;
+      // 2. Rule-level exemption
+      if (w.ruleId && w.ruleId === v.ruleId) {
+        if (!w.caseId || w.caseId === v.caseId) return true;
+      }
+      // 3. Deviation-level exemption
+      if (w.sourceActivity && w.targetActivity) {
+        if (v.description.includes(w.sourceActivity) && v.description.includes(w.targetActivity)) {
+          if (!w.caseId || w.caseId === v.caseId) return true;
+        }
+      }
+      return false;
+    });
+
+    if (isWhitelisted) {
+      whitelistedViolations.push(v);
+    } else {
+      activeViolations.push(v);
+    }
+  }
+
+  return { activeViolations, whitelistedViolations };
+}
+
+export function evaluateRuleOnCase(
+  trace: GenericEvent[],
+  rule: ConformanceRule,
+  caseId: string = ''
+): { inScope: boolean; violations: RuleViolation[] } {
+  if (!matchesScopeCondition(trace, rule.scopeCondition)) {
+    return { inScope: false, violations: [] };
+  }
+
+  const src = getRuleSource(rule);
+  const tgt = getRuleTarget(rule);
+  const violations: RuleViolation[] = [];
+  const traceLength = trace.length;
+  const durationSeconds =
+    traceLength > 1
+      ? Math.max(0, (trace[traceLength - 1].timestamp.getTime() - trace[0].timestamp.getTime()) / 1000)
+      : 0;
+
+  switch (rule.ruleType) {
+    case 'mandatory': {
+      const minOccurrences = rule.minOccurrences ?? 1;
+      const count = trace.filter(e => e.activity === src).length;
+      if (count < minOccurrences) {
+        const lastEv = trace.length > 0 ? trace[trace.length - 1] : undefined;
+        violations.push({
+          ruleId: rule.id,
+          ruleName: rule.name,
+          ruleType: rule.ruleType,
+          caseId,
+          description: `Mandatory activity '${src}' missing or insufficient in case trace (found ${count}, expected >= ${minOccurrences}).`,
+          severity: 'critical',
+          timestamp: lastEv?.timestamp.toISOString(),
+          resource: lastEv?.resource,
+        });
+      }
+      break;
+    }
+
+    case 'forbidden': {
+      for (let idx = 0; idx < trace.length; idx++) {
+        const ev = trace[idx];
+        if (ev.activity === src) {
+          violations.push({
+            ruleId: rule.id,
+            ruleName: rule.name,
+            ruleType: rule.ruleType,
+            caseId,
+            description: `Forbidden activity '${src}' occurred at step ${idx + 1} (${ev.timestamp.toISOString()}).`,
+            severity: 'critical',
+            timestamp: ev.timestamp.toISOString(),
+            activityIndex: idx,
+            resource: ev.resource,
+          });
+        }
+      }
+      break;
+    }
+
+    case 'directly_follows': {
+      for (let idx = 0; idx < trace.length; idx++) {
+        const ev = trace[idx];
+        if (ev.activity === src) {
+          if (idx + 1 < trace.length) {
+            const nextEv = trace[idx + 1];
+            if (nextEv.activity !== tgt) {
+              violations.push({
+                ruleId: rule.id,
+                ruleName: rule.name,
+                ruleType: rule.ruleType,
+                caseId,
+                description: `Activity '${src}' at step ${idx + 1} was directly followed by '${nextEv.activity}', expected '${tgt}'.`,
+                severity: 'critical',
+                timestamp: ev.timestamp.toISOString(),
+                activityIndex: idx,
+                resource: nextEv.resource || ev.resource,
+              });
+            }
+          } else {
+            // Terminal event without successor
+            violations.push({
+              ruleId: rule.id,
+              ruleName: rule.name,
+              ruleType: rule.ruleType,
+              caseId,
+              description: `Activity '${src}' at terminal step ${idx + 1} has no following activity, expected '${tgt}'.`,
+              severity: 'critical',
+              timestamp: ev.timestamp.toISOString(),
+              activityIndex: idx,
+              resource: ev.resource,
+            });
+          }
+        }
+      }
+      break;
+    }
+
+    case 'eventually_follows': {
+      // Precedence check: B must be preceded by A
+      for (let idx = 0; idx < trace.length; idx++) {
+        const ev = trace[idx];
+        if (ev.activity === tgt) {
+          const hasPrior = trace.slice(0, idx).some(prior => prior.activity === src);
+          if (!hasPrior) {
+            violations.push({
+              ruleId: rule.id,
+              ruleName: rule.name,
+              ruleType: rule.ruleType,
+              caseId,
+              description: `Activity '${tgt}' at step ${idx + 1} occurred without prior '${src}'.`,
+              severity: 'critical',
+              timestamp: ev.timestamp.toISOString(),
+              activityIndex: idx,
+              resource: ev.resource,
+            });
+          }
+        }
+      }
+
+      // Forward expectation: if A occurs, B must eventually occur after A
+      const firstAIdx = trace.findIndex(e => e.activity === src);
+      if (firstAIdx !== -1) {
+        const hasSubsequentB = trace.slice(firstAIdx + 1).some(sub => sub.activity === tgt);
+        if (!hasSubsequentB) {
+          violations.push({
+            ruleId: rule.id,
+            ruleName: rule.name,
+            ruleType: rule.ruleType,
+            caseId,
+            description: `Activity '${src}' occurred at step ${firstAIdx + 1} but was never followed by '${tgt}'.`,
+            severity: 'critical',
+            timestamp: trace[firstAIdx].timestamp.toISOString(),
+            activityIndex: firstAIdx,
+            resource: trace[firstAIdx].resource,
+          });
+        }
+      }
+      break;
+    }
+
+    case 'sla_max_duration': {
+      const maxDur = rule.maxDurationSeconds ?? 0;
+      if (maxDur > 0) {
+        if (src && tgt) {
+          // Activity-to-activity SLA transition
+          let activeSrc: GenericEvent | null = null;
+          for (let idx = 0; idx < trace.length; idx++) {
+            const ev = trace[idx];
+            if (ev.activity === src && !activeSrc) {
+              activeSrc = ev;
+            } else if (ev.activity === tgt && activeSrc) {
+              const deltaSec = Math.max(0, (ev.timestamp.getTime() - activeSrc.timestamp.getTime()) / 1000);
+              if (deltaSec > maxDur) {
+                violations.push({
+                  ruleId: rule.id,
+                  ruleName: rule.name,
+                  ruleType: rule.ruleType,
+                  caseId,
+                  description: `SLA exceeded between '${src}' and '${tgt}': ${formatDuration(deltaSec)} (${deltaSec.toFixed(1)}s) > limit ${formatDuration(maxDur)} (${maxDur}s).`,
+                  severity: 'warning',
+                  timestamp: ev.timestamp.toISOString(),
+                  activityIndex: idx,
+                  actualDurationSeconds: deltaSec,
+                  maxDurationSeconds: maxDur,
+                  resource: ev.resource || activeSrc.resource,
+                });
+              }
+              activeSrc = null; // Reset pairing window
+            }
+          }
+        } else {
+          // Total case lead-time SLA
+          if (durationSeconds > maxDur) {
+            const lastEv = trace[trace.length - 1];
+            violations.push({
+              ruleId: rule.id,
+              ruleName: rule.name,
+              ruleType: rule.ruleType,
+              caseId,
+              description: `Case lead time of ${formatDuration(durationSeconds)} exceeded SLA threshold ${formatDuration(maxDur)}.`,
+              severity: 'warning',
+              timestamp: lastEv?.timestamp.toISOString(),
+              actualDurationSeconds: durationSeconds,
+              maxDurationSeconds: maxDur,
+              resource: lastEv?.resource,
+            });
+          }
+        }
+      }
+      break;
+    }
+
+    case 'max_repetitions': {
+      if (!src) break;
+      const maxLimit =
+        rule.maxOccurrences !== undefined && rule.maxOccurrences > 0
+          ? Math.floor(rule.maxOccurrences)
+          : 1;
+      const matchingEvents = trace.filter((ev) => ev.activity === src);
+      const count = matchingEvents.length;
+      if (count > maxLimit) {
+        const violatingEv = matchingEvents[maxLimit];
+        const activityIndex = trace.indexOf(violatingEv);
+        violations.push({
+          ruleId: rule.id,
+          ruleName: rule.name,
+          ruleType: rule.ruleType,
+          caseId,
+          description: `Activity '${src}' occurred ${count} times, exceeding maximum repetition limit of ${maxLimit}x.`,
+          severity: 'warning',
+          timestamp: violatingEv?.timestamp ? violatingEv.timestamp.toISOString() : undefined,
+          activityIndex: activityIndex >= 0 ? activityIndex : undefined,
+          actualDurationSeconds: count,
+          maxDurationSeconds: maxLimit,
+          resource: violatingEv?.resource,
+        });
+      }
+      break;
+    }
+
+    case 'max_activity_occurrences': {
+      if (!src) break;
+      const maxLimit =
+        rule.maxOccurrences !== undefined && rule.maxOccurrences > 0
+          ? Math.floor(rule.maxOccurrences)
+          : 1;
+      const matchingEvents = trace.filter((ev) => ev.activity === src);
+      const count = matchingEvents.length;
+      if (count > maxLimit) {
+        const violatingEv = matchingEvents[maxLimit];
+        const activityIndex = trace.indexOf(violatingEv);
+        violations.push({
+          ruleId: rule.id,
+          ruleName: rule.name,
+          ruleType: rule.ruleType,
+          caseId,
+          description: `Activity '${src}' occurred ${count} times, exceeding maximum allowed occurrences of ${maxLimit}x.`,
+          severity: 'warning',
+          timestamp: violatingEv?.timestamp ? violatingEv.timestamp.toISOString() : undefined,
+          activityIndex: activityIndex >= 0 ? activityIndex : undefined,
+          actualDurationSeconds: count,
+          maxDurationSeconds: maxLimit,
+          resource: violatingEv?.resource,
+        });
+      }
+      break;
+    }
+
+    case 'max_transition_repeats': {
+      if (!src || !tgt) break;
+      const maxLimit =
+        rule.maxOccurrences !== undefined && rule.maxOccurrences > 0
+          ? Math.floor(rule.maxOccurrences)
+          : 1;
+      let count = 0;
+      let firstBreachIdx = -1;
+      let firstBreachEv: GenericEvent | undefined;
+
+      for (let idx = 0; idx < trace.length - 1; idx++) {
+        if (trace[idx].activity === src && trace[idx + 1].activity === tgt) {
+          count++;
+          if (count > maxLimit && firstBreachIdx === -1) {
+            firstBreachIdx = idx + 1;
+            firstBreachEv = trace[idx + 1];
+          }
+        }
+      }
+
+      if (count > maxLimit) {
+        const desc =
+          src === tgt
+            ? `Self-loop transition on '${src}' repeated ${count} times, exceeding loop limit of ${maxLimit}x.`
+            : `Transition from '${src}' to '${tgt}' repeated ${count} times, exceeding maximum limit of ${maxLimit}x.`;
+
+        violations.push({
+          ruleId: rule.id,
+          ruleName: rule.name,
+          ruleType: rule.ruleType,
+          caseId,
+          description: desc,
+          severity: 'warning',
+          timestamp: firstBreachEv?.timestamp ? firstBreachEv.timestamp.toISOString() : undefined,
+          activityIndex: firstBreachIdx >= 0 ? firstBreachIdx : undefined,
+          actualDurationSeconds: count,
+          maxDurationSeconds: maxLimit,
+          resource: firstBreachEv?.resource,
+        });
+      }
+      break;
+    }
+
+    case 'forbidden_transition': {
+      if (!src || !tgt) break;
+      for (let idx = 0; idx < trace.length - 1; idx++) {
+        if (trace[idx].activity === src && trace[idx + 1].activity === tgt) {
+          const nextEv = trace[idx + 1];
+          violations.push({
+            ruleId: rule.id,
+            ruleName: rule.name,
+            ruleType: rule.ruleType,
+            caseId,
+            description: `Forbidden transition from '${src}' to '${tgt}' occurred at step ${idx + 1} -> ${idx + 2}.`,
+            severity: 'critical',
+            timestamp: nextEv.timestamp.toISOString(),
+            activityIndex: idx + 1,
+            resource: nextEv.resource || trace[idx].resource,
+          });
+        }
+      }
+      break;
+    }
+  }
+
+  return { inScope: true, violations };
 }
 
 /**
@@ -221,7 +719,8 @@ function normalizeEvent(raw: any): GenericEvent {
  */
 export function evaluateConformance(
   rawEvents: EventRecord[] | any[],
-  rules: ConformanceRule[]
+  rules: ConformanceRule[],
+  whitelistedExceptions?: WhitelistedException[]
 ): ConformanceAuditResult {
   const activeRules = rules.filter(isRuleActive);
   const conflictWarnings = validateRules(rules);
@@ -253,9 +752,14 @@ export function evaluateConformance(
   // Initialize tracking collections
   const ruleAffectedCases = new Map<string, Set<string>>();
   const ruleViolationCounts = new Map<string, number>();
+  const ruleInScopeCases = new Map<string, Set<string>>();
+  const ruleOutOfScopeCases = new Map<string, Set<string>>();
+
   for (const r of activeRules) {
     ruleAffectedCases.set(r.id, new Set());
     ruleViolationCounts.set(r.id, 0);
+    ruleInScopeCases.set(r.id, new Set());
+    ruleOutOfScopeCases.set(r.id, new Set());
   }
 
   let totalViolationsAll = 0;
@@ -271,222 +775,106 @@ export function evaluateConformance(
         ? Math.max(0, (trace[traceLength - 1].timestamp.getTime() - trace[0].timestamp.getTime()) / 1000)
         : 0;
 
-    const caseViolations: RuleViolation[] = [];
-    const violatedRuleIdsSet = new Set<string>();
-
-    for (const rule of activeRules) {
-      const src = getRuleSource(rule);
-      const tgt = getRuleTarget(rule);
-      let ruleViolationsInCase = 0;
-
-      switch (rule.ruleType) {
-        case 'mandatory': {
-          const minOccurrences = rule.minOccurrences ?? 1;
-          const count = trace.filter(e => e.activity === src).length;
-          if (count < minOccurrences) {
-            ruleViolationsInCase++;
-            caseViolations.push({
-              ruleId: rule.id,
-              ruleName: rule.name,
-              ruleType: rule.ruleType,
-              caseId,
-              description: `Mandatory activity '${src}' missing or insufficient in case trace (found ${count}, expected >= ${minOccurrences}).`,
-              severity: 'critical',
-              timestamp: trace.length > 0 ? trace[trace.length - 1].timestamp.toISOString() : undefined,
-            });
-          }
-          break;
-        }
-
-        case 'forbidden': {
-          for (let idx = 0; idx < trace.length; idx++) {
-            const ev = trace[idx];
-            if (ev.activity === src) {
-              ruleViolationsInCase++;
-              caseViolations.push({
-                ruleId: rule.id,
-                ruleName: rule.name,
-                ruleType: rule.ruleType,
-                caseId,
-                description: `Forbidden activity '${src}' occurred at step ${idx + 1} (${ev.timestamp.toISOString()}).`,
-                severity: 'critical',
-                timestamp: ev.timestamp.toISOString(),
-                activityIndex: idx,
-              });
-            }
-          }
-          break;
-        }
-
-        case 'directly_follows': {
-          for (let idx = 0; idx < trace.length; idx++) {
-            const ev = trace[idx];
-            if (ev.activity === src) {
-              if (idx + 1 < trace.length) {
-                const nextEv = trace[idx + 1];
-                if (nextEv.activity !== tgt) {
-                  ruleViolationsInCase++;
-                  caseViolations.push({
-                    ruleId: rule.id,
-                    ruleName: rule.name,
-                    ruleType: rule.ruleType,
-                    caseId,
-                    description: `Activity '${src}' at step ${idx + 1} was directly followed by '${nextEv.activity}', expected '${tgt}'.`,
-                    severity: 'critical',
-                    timestamp: ev.timestamp.toISOString(),
-                    activityIndex: idx,
-                  });
-                }
-              } else {
-                // Terminal event without successor
-                ruleViolationsInCase++;
-                caseViolations.push({
-                  ruleId: rule.id,
-                  ruleName: rule.name,
-                  ruleType: rule.ruleType,
-                  caseId,
-                  description: `Activity '${src}' at terminal step ${idx + 1} has no following activity, expected '${tgt}'.`,
-                  severity: 'critical',
-                  timestamp: ev.timestamp.toISOString(),
-                  activityIndex: idx,
-                });
-              }
-            }
-          }
-          break;
-        }
-
-        case 'eventually_follows': {
-          // Precedence check: B must be preceded by A
-          for (let idx = 0; idx < trace.length; idx++) {
-            const ev = trace[idx];
-            if (ev.activity === tgt) {
-              const hasPrior = trace.slice(0, idx).some(prior => prior.activity === src);
-              if (!hasPrior) {
-                ruleViolationsInCase++;
-                caseViolations.push({
-                  ruleId: rule.id,
-                  ruleName: rule.name,
-                  ruleType: rule.ruleType,
-                  caseId,
-                  description: `Activity '${tgt}' at step ${idx + 1} occurred without prior '${src}'.`,
-                  severity: 'critical',
-                  timestamp: ev.timestamp.toISOString(),
-                  activityIndex: idx,
-                });
-              }
-            }
-          }
-
-          // Forward expectation: if A occurs, B must eventually occur after A
-          const firstAIdx = trace.findIndex(e => e.activity === src);
-          if (firstAIdx !== -1) {
-            const hasSubsequentB = trace.slice(firstAIdx + 1).some(sub => sub.activity === tgt);
-            if (!hasSubsequentB) {
-              ruleViolationsInCase++;
-              caseViolations.push({
-                ruleId: rule.id,
-                ruleName: rule.name,
-                ruleType: rule.ruleType,
-                caseId,
-                description: `Activity '${src}' occurred at step ${firstAIdx + 1} but was never followed by '${tgt}'.`,
-                severity: 'critical',
-                timestamp: trace[firstAIdx].timestamp.toISOString(),
-                activityIndex: firstAIdx,
-              });
-            }
-          }
-          break;
-        }
-
-        case 'sla_max_duration': {
-          const maxDur = rule.maxDurationSeconds ?? 0;
-          if (maxDur > 0) {
-            if (src && tgt) {
-              // Activity-to-activity SLA transition
-              let activeSrc: GenericEvent | null = null;
-              for (let idx = 0; idx < trace.length; idx++) {
-                const ev = trace[idx];
-                if (ev.activity === src && !activeSrc) {
-                  activeSrc = ev;
-                } else if (ev.activity === tgt && activeSrc) {
-                  const deltaSec = Math.max(0, (ev.timestamp.getTime() - activeSrc.timestamp.getTime()) / 1000);
-                  if (deltaSec > maxDur) {
-                    ruleViolationsInCase++;
-                    caseViolations.push({
-                      ruleId: rule.id,
-                      ruleName: rule.name,
-                      ruleType: rule.ruleType,
-                      caseId,
-                      description: `SLA exceeded between '${src}' and '${tgt}': ${formatDuration(deltaSec)} (${deltaSec.toFixed(1)}s) > limit ${formatDuration(maxDur)} (${maxDur}s).`,
-                      severity: 'warning',
-                      timestamp: ev.timestamp.toISOString(),
-                      activityIndex: idx,
-                      actualDurationSeconds: deltaSec,
-                      maxDurationSeconds: maxDur,
-                    });
-                  }
-                  activeSrc = null; // Reset pairing window
-                }
-              }
-            } else {
-              // Total case lead-time SLA
-              if (durationSeconds > maxDur) {
-                ruleViolationsInCase++;
-                caseViolations.push({
-                  ruleId: rule.id,
-                  ruleName: rule.name,
-                  ruleType: rule.ruleType,
-                  caseId,
-                  description: `Case lead time of ${formatDuration(durationSeconds)} exceeded SLA threshold ${formatDuration(maxDur)}.`,
-                  severity: 'warning',
-                  timestamp: trace[trace.length - 1]?.timestamp.toISOString(),
-                  actualDurationSeconds: durationSeconds,
-                  maxDurationSeconds: maxDur,
-                });
-              }
-            }
-          }
-          break;
+    // Resource attribution for trace
+    const involvedSet = new Set<string>();
+    const resCounts = new Map<string, number>();
+    for (const ev of trace) {
+      if (ev.resource && typeof ev.resource === 'string') {
+        const trimmed = ev.resource.trim();
+        if (trimmed) {
+          involvedSet.add(trimmed);
+          resCounts.set(trimmed, (resCounts.get(trimmed) || 0) + 1);
         }
       }
-
-      if (ruleViolationsInCase > 0) {
-        violatedRuleIdsSet.add(rule.id);
-        ruleAffectedCases.get(rule.id)?.add(caseId);
-        ruleViolationCounts.set(rule.id, (ruleViolationCounts.get(rule.id) || 0) + ruleViolationsInCase);
+    }
+    const involvedResources = Array.from(involvedSet).sort();
+    let primaryResource: string | undefined;
+    let maxCount = 0;
+    for (const [r, count] of resCounts.entries()) {
+      if (count > maxCount || (count === maxCount && (!primaryResource || r < primaryResource))) {
+        primaryResource = r;
+        maxCount = count;
       }
     }
 
-    const totalCaseViolations = caseViolations.length;
-    totalViolationsAll += totalCaseViolations;
-    const isCompliant = totalCaseViolations === 0;
+    const caseViolations: RuleViolation[] = [];
+    let applicableRulesForCase = 0;
+
+    for (const rule of activeRules) {
+      const evalRes = evaluateRuleOnCase(trace, rule, caseId);
+      if (!evalRes.inScope) {
+        ruleOutOfScopeCases.get(rule.id)?.add(caseId);
+        continue; // Exclude out-of-scope cases from evaluation & denominator!
+      }
+
+      ruleInScopeCases.get(rule.id)?.add(caseId);
+      applicableRulesForCase++;
+
+      if (evalRes.violations.length > 0) {
+        caseViolations.push(...evalRes.violations);
+      }
+    }
+
+    // Whitelist Partitioning
+    const { activeViolations, whitelistedViolations } = filterWhitelistedViolations(
+      caseViolations,
+      whitelistedExceptions,
+      caseId
+    );
+
+    const caseWhitelistReason = whitelistedExceptions?.find((w) => {
+      return (
+        (w.type === 'case' && w.caseId === caseId) ||
+        (w.caseId === caseId && !w.ruleId && !w.sourceActivity)
+      );
+    })?.reason;
+
+    const hasWhitelistedViolation =
+      caseWhitelistReason !== undefined || whitelistedViolations.length > 0;
+
+    const activeViolatedRuleIdsSet = new Set<string>();
+    for (const v of activeViolations) {
+      activeViolatedRuleIdsSet.add(v.ruleId);
+      ruleAffectedCases.get(v.ruleId)?.add(caseId);
+      ruleViolationCounts.set(v.ruleId, (ruleViolationCounts.get(v.ruleId) || 0) + 1);
+    }
+
+    const totalActiveViolations = activeViolations.length;
+    totalViolationsAll += totalActiveViolations;
+    const isCompliant = totalActiveViolations === 0;
     if (isCompliant) compliantCasesCount++;
 
     const caseFitness =
-      activeRulesCount === 0
+      applicableRulesForCase === 0
         ? 1.0
-        : Math.max(0.0, 1.0 - Math.min(activeRulesCount, totalCaseViolations) / activeRulesCount);
+        : Math.max(0.0, 1.0 - Math.min(applicableRulesForCase, totalActiveViolations) / applicableRulesForCase);
 
     caseRecords.push({
       caseId,
       isCompliant,
       fitness: caseFitness,
       fitnessScore: Math.round(caseFitness * 1000) / 10,
-      totalViolations: totalCaseViolations,
-      violatedRuleIds: Array.from(violatedRuleIdsSet),
+      totalViolations: totalActiveViolations,
+      violatedRuleIds: Array.from(activeViolatedRuleIdsSet),
       traceLength,
       durationSeconds,
-      violations: caseViolations,
+      violations: caseViolations, // Retain full forensic violations
+      primaryResource,
+      involvedResources: involvedResources.length > 0 ? involvedResources : undefined,
+      isWhitelisted: hasWhitelistedViolation,
+      whitelistReason: caseWhitelistReason,
     });
   }
 
   // 4. Calculate RuleEvaluationResult aggregates
   const ruleEvaluations: RuleEvaluationResult[] = activeRules.map(rule => {
+    const inScope = ruleInScopeCases.get(rule.id) || new Set();
+    const outOfScope = ruleOutOfScopeCases.get(rule.id) || new Set();
+    const inScopeCount = inScope.size;
     const affected = ruleAffectedCases.get(rule.id) || new Set();
     const violationCount = ruleViolationCounts.get(rule.id) || 0;
-    const compliantCount = totalCases - affected.size;
-    const rate = totalCases > 0 ? compliantCount / totalCases : 1.0;
+    const compliantCount = inScopeCount - affected.size;
+    const rate = inScopeCount > 0 ? compliantCount / inScopeCount : 1.0;
 
     return {
       ruleId: rule.id,
@@ -498,12 +886,18 @@ export function evaluateConformance(
       affectedCaseIds: Array.from(affected),
       compliantCases: compliantCount,
       nonCompliantCases: affected.size,
-      totalEvaluated: totalCases,
+      totalEvaluated: inScopeCount,
+      inScopeCases: inScopeCount,
+      outOfScopeCases: outOfScope.size,
     };
   });
 
   // 5. Calculate Global Overall Fitness
-  const totalAssertions = totalCases * activeRulesCount;
+  let totalAssertions = 0;
+  for (const r of activeRules) {
+    totalAssertions += ruleInScopeCases.get(r.id)?.size ?? 0;
+  }
+
   const overallFitness =
     totalAssertions === 0
       ? 1.0
@@ -551,3 +945,178 @@ export function evaluateConformanceFromCsv(params: {
 
 // Canonical parity alias
 export const evaluateConformanceEngine = evaluateConformance;
+
+export interface SynthesizedBaselineResult {
+  nodes: BpmnLayoutNode[];
+  edges: BpmnLayoutEdge[];
+  compliantCaseCount: number;
+  compliantCasesCount: number;
+  totalCaseCount: number;
+  totalCasesCount: number;
+  complianceRate: number;
+  isFallback: boolean;
+  dominantVariant?: {
+    activities: string[];
+    caseCount: number;
+    percentage: number;
+  };
+}
+
+/**
+ * Synthesizes a reference WorkFlow Net from the 100% compliant cohort of traces.
+ *
+ * Algorithm:
+ * 1. Evaluates raw event log against active conformance rules.
+ * 2. Filters cases with zero rule violations (isCompliant === true).
+ * 3. If no cases are compliant, falls back to the full dataset with a warning flag (isFallback = true).
+ * 4. Extracts the dominant sequential variant (most frequent sequence of activities) from the cohort.
+ * 5. Generates a valid WorkFlow Net with Start Event, distinct Task nodes, End Event, and Sequence Flow edges
+ *    conforming strictly to BpmnLayoutNode[] and BpmnLayoutEdge[] for ELK layout and BPMN 2.0 XML export.
+ */
+export function synthesizeBaselineModelFromCompliantTraces(
+  events: EventRecord[] | any[],
+  rules: ConformanceRule[]
+): SynthesizedBaselineResult {
+  if (!events || events.length === 0) {
+    return {
+      nodes: [],
+      edges: [],
+      compliantCaseCount: 0,
+      compliantCasesCount: 0,
+      totalCaseCount: 0,
+      totalCasesCount: 0,
+      complianceRate: 1.0,
+      isFallback: true,
+    };
+  }
+
+  // 1. Evaluate compliance across all cases
+  const auditResult = evaluateConformance(events, rules);
+  const totalCaseCount = auditResult.totalCases;
+  const compliantRecords = auditResult.caseRecords.filter((r) => r.isCompliant);
+  const compliantCaseCount = compliantRecords.length;
+  const isFallback = compliantCaseCount === 0;
+
+  const targetCaseIds = new Set<string>(
+    isFallback
+      ? auditResult.caseRecords.map((r) => r.caseId)
+      : compliantRecords.map((r) => r.caseId)
+  );
+
+  // 2. Group target events by case and sort chronologically
+  const caseMap = new Map<string, Array<{ activity: string; timestamp: Date }>>();
+  for (const raw of events) {
+    const caseId = String((raw as any).case_id ?? (raw as any).caseId ?? '');
+    if (!targetCaseIds.has(caseId)) continue;
+
+    const activity = String((raw as any).activity ?? '').trim();
+    const rawTs = (raw as any).timestamp;
+    const ts = rawTs instanceof Date ? rawTs : new Date(rawTs);
+
+    let list = caseMap.get(caseId);
+    if (!list) {
+      list = [];
+      caseMap.set(caseId, list);
+    }
+    list.push({ activity, timestamp: ts });
+  }
+
+  for (const list of caseMap.values()) {
+    list.sort((a, b) => a.timestamp.getTime() - b.timestamp.getTime());
+  }
+
+  // 3. Extract dominant trace sequence from the cohort
+  const variantFrequency = new Map<string, { activities: string[]; count: number }>();
+  for (const list of caseMap.values()) {
+    const trace = list.map((e) => e.activity).filter(Boolean);
+    if (trace.length === 0) continue;
+    const key = trace.join('§§§');
+    const existing = variantFrequency.get(key);
+    if (existing) {
+      existing.count += 1;
+    } else {
+      variantFrequency.set(key, { activities: trace, count: 1 });
+    }
+  }
+
+  const sortedVariants = Array.from(variantFrequency.values()).sort((a, b) => b.count - a.count);
+  const dominant = sortedVariants[0];
+
+  if (!dominant || dominant.activities.length === 0) {
+    return {
+      nodes: [],
+      edges: [],
+      compliantCaseCount,
+      compliantCasesCount: compliantCaseCount,
+      totalCaseCount,
+      totalCasesCount: totalCaseCount,
+      complianceRate: totalCaseCount > 0 ? compliantCaseCount / totalCaseCount : 1.0,
+      isFallback,
+    };
+  }
+
+  const dominantActivities = dominant.activities;
+  const cohortCaseCount = targetCaseIds.size;
+  const percentage = cohortCaseCount > 0 ? (dominant.count / cohortCaseCount) * 100 : 100;
+
+  // 4. Construct BpmnLayoutNode[] and BpmnLayoutEdge[] WorkFlow Net
+  const nodes: BpmnLayoutNode[] = [];
+  const edges: BpmnLayoutEdge[] = [];
+
+  const startId = '__synth_start__';
+  const endId = '__synth_end__';
+
+  nodes.push({
+    id: startId,
+    kind: 'event',
+    label: 'Start',
+    eventSubKind: 'start',
+  });
+
+  const taskIds: string[] = [];
+  for (let idx = 0; idx < dominantActivities.length; idx++) {
+    const act = dominantActivities[idx];
+    const sanitizedName = act.replace(/[^a-zA-Z0-9_]/g, '_');
+    const taskId = `task_${sanitizedName}_${idx + 1}`;
+    taskIds.push(taskId);
+
+    nodes.push({
+      id: taskId,
+      kind: 'task',
+      label: act,
+    });
+  }
+
+  nodes.push({
+    id: endId,
+    kind: 'event',
+    label: 'End',
+    eventSubKind: 'end',
+  });
+
+  // Connect linear chain: Start -> Task 1 -> Task 2 -> ... -> End
+  const chain = [startId, ...taskIds, endId];
+  for (let i = 0; i < chain.length - 1; i++) {
+    edges.push({
+      id: `synth_flow_${i + 1}`,
+      source: chain[i],
+      target: chain[i + 1],
+    });
+  }
+
+  return {
+    nodes,
+    edges,
+    compliantCaseCount,
+    compliantCasesCount: compliantCaseCount,
+    totalCaseCount,
+    totalCasesCount: totalCaseCount,
+    complianceRate: totalCaseCount > 0 ? compliantCaseCount / totalCaseCount : 1.0,
+    isFallback,
+    dominantVariant: {
+      activities: dominantActivities,
+      caseCount: dominant.count,
+      percentage: Math.round(percentage * 10) / 10,
+    },
+  };
+}

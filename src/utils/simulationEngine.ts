@@ -5,6 +5,7 @@
  */
 
 import type { SimulationToken } from '../types/processMining';
+import type { ConcurrencyPair } from '../types/bpmn';
 
 export interface ActiveSimulationToken {
   token: SimulationToken;
@@ -141,4 +142,113 @@ export function formatSimulationTimestamp(unixSeconds: number): string {
   const mins = pad(date.getUTCMinutes());
   const secs = pad(date.getUTCSeconds());
   return `${year}-${month}-${day} ${hours}:${mins}:${secs}`;
+}
+
+/**
+ * Enriches sequential simulation tokens for multi-particle concurrent execution.
+ * When concurrency pairs (AND-gateways) are present, cases executing concurrent activities
+ * split into multiple simultaneous particles traversing their respective branches concurrently
+ * rather than sequentially bouncing back and forth.
+ */
+export function enrichConcurrentSimulationTokens(
+  tokens: SimulationToken[],
+  concurrencyPairs?: ConcurrencyPair[]
+): SimulationToken[] {
+  if (!concurrencyPairs || concurrencyPairs.length === 0 || !tokens || tokens.length === 0) {
+    return tokens;
+  }
+
+  // Symmetric concurrency lookup
+  const concurrentSet = new Set<string>();
+  for (const pair of concurrencyPairs) {
+    if (pair.activityA && pair.activityB) {
+      concurrentSet.add(`${pair.activityA}|||${pair.activityB}`);
+      concurrentSet.add(`${pair.activityB}|||${pair.activityA}`);
+    }
+  }
+
+  if (concurrentSet.size === 0) {
+    return tokens;
+  }
+
+  // Group tokens by caseId
+  const caseMap = new Map<string, SimulationToken[]>();
+  for (const t of tokens) {
+    let list = caseMap.get(t.caseId);
+    if (!list) {
+      list = [];
+      caseMap.set(t.caseId, list);
+    }
+    list.push(t);
+  }
+
+  const result: SimulationToken[] = [];
+
+  for (const [caseId, caseTokens] of caseMap.entries()) {
+    // Sort tokens chronologically
+    caseTokens.sort(
+      (a, b) => a.startTimestamp - b.startTimestamp || a.endTimestamp - b.endTimestamp
+    );
+
+    // Scan for tokens that represent interleaving transitions between concurrent activities
+    for (let i = 0; i < caseTokens.length; i++) {
+      const current = caseTokens[i];
+      const isConcurrentTransition = concurrentSet.has(
+        `${current.sourceNode}|||${current.targetNode}`
+      );
+
+      if (isConcurrentTransition) {
+        // Current token is an interleaving artifact B -> C between concurrent tasks B and C
+        const B = current.sourceNode;
+        const C = current.targetNode;
+        const prev = i > 0 ? caseTokens[i - 1] : null;
+        const next = i < caseTokens.length - 1 ? caseTokens[i + 1] : null;
+
+        // Fork branch: If predecessor A -> B exists, split concurrent branch A -> C starting simultaneously
+        if (prev && prev.targetNode === B) {
+          const forkSource = prev.sourceNode;
+          const startTimestamp = prev.startTimestamp;
+          const endTimestamp = current.endTimestamp;
+          result.push({
+            caseId,
+            sourceNode: forkSource,
+            targetNode: C,
+            startTimestamp,
+            endTimestamp,
+            durationSeconds: Math.max(0, endTimestamp - startTimestamp),
+          });
+        }
+
+        // Join branch: If successor C -> D exists, join concurrent branch B -> D
+        if (next && next.sourceNode === C) {
+          const joinTarget = next.targetNode;
+          const startTimestamp = current.startTimestamp;
+          const endTimestamp = next.endTimestamp;
+          result.push({
+            caseId,
+            sourceNode: B,
+            targetNode: joinTarget,
+            startTimestamp,
+            endTimestamp,
+            durationSeconds: Math.max(0, endTimestamp - startTimestamp),
+          });
+        }
+
+        // Note: Do NOT push the interleaving token B -> C, eliminating the false rework loop!
+      } else {
+        result.push(current);
+      }
+    }
+  }
+
+  // Sort overall tokens chronologically
+  result.sort((a, b) => {
+    const sDiff = a.startTimestamp - b.startTimestamp;
+    if (sDiff !== 0) return sDiff;
+    const eDiff = a.endTimestamp - b.endTimestamp;
+    if (eDiff !== 0) return eDiff;
+    return a.caseId.localeCompare(b.caseId);
+  });
+
+  return result;
 }

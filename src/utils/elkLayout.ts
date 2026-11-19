@@ -4,7 +4,7 @@
  */
 
 import ELK from 'elkjs/lib/elk.bundled.js';
-import { MarkerType } from '@xyflow/react';
+import { MarkerType, Position, getBezierPath } from '@xyflow/react';
 import type { Node, Edge } from '@xyflow/react';
 import type {
   DfgNode,
@@ -36,11 +36,37 @@ export interface TransitionEdgeData extends Record<string, unknown> {
   isHighlighted?: boolean;
   isDimmed?: boolean;
   isSelected?: boolean;
+  labelT?: number;
   onSelectEdge?: (edgeId: string, event: React.MouseEvent) => void;
+  // Milestone 3 Canvas & Visual Audit Feedback Extensions
+  isDeviating?: boolean;
+  deviationCaseCount?: number;
+  isParallel?: boolean;
 }
 
 export const NODE_WIDTH = 170;
 export const NODE_HEIGHT = 48;
+
+/**
+ * Evaluates coordinates along a cubic Bezier curve for a scalar coordinate at parameter t.
+ * Sanitizes non-finite inputs with a fallback to t = 0.5.
+ */
+export function evaluateCubicBezier(
+  t: number,
+  p0: number,
+  p1: number,
+  p2: number,
+  p3: number
+): number {
+  const safeT = Number.isFinite(t) ? Math.max(0, Math.min(1, t)) : 0.5;
+  const oneMinusT = 1 - safeT;
+  return (
+    oneMinusT * oneMinusT * oneMinusT * p0 +
+    3 * oneMinusT * oneMinusT * safeT * p1 +
+    3 * oneMinusT * safeT * safeT * p2 +
+    safeT * safeT * safeT * p3
+  );
+}
 
 /**
  * Linearly interpolates or selects stroke/tip color for process transition edges.
@@ -97,6 +123,9 @@ export async function calculateElkLayout(
     durationMetric?: DurationMetric;
     selectedVariantActivities?: string[] | null;
     arrowheadSize?: number;
+    manualNodePositions?: Record<string, { x: number; y: number }>;
+    deviatingEdges?: Array<{ source: string; target: string; caseCount?: number }>;
+    concurrencyPairs?: Array<{ activityA: string; activityB: string }>;
   }
 ): Promise<{ nodes: Node<ActivityNodeData>[]; edges: Edge<TransitionEdgeData>[] }> {
   const metricMode: MetricMode = options?.metricMode ?? 'frequency';
@@ -158,9 +187,10 @@ export async function calculateElkLayout(
     }
   }
 
-  // Map to React Flow nodes
+  // Map to React Flow nodes, preserving manual coordinates if supplied
   const flowNodes: Node<ActivityNodeData>[] = nodes.map((node) => {
-    const pos = nodePositionMap.get(node.id) ?? { x: 0, y: 0 };
+    const manual = options?.manualNodePositions?.[node.id];
+    const pos = manual ? { ...manual } : (nodePositionMap.get(node.id) ?? { x: 0, y: 0 });
     const inVariant = isVariantActive && variantNodeSet.has(node.id);
 
     return {
@@ -197,6 +227,79 @@ export async function calculateElkLayout(
 
   const isTimeMode = metricMode === 'time' || metricMode === 'performance';
 
+  // Compute default midpoints at t = 0.5 for all edges to detect proximity collisions
+  const edgeMidpoints = validEdges.map((edge) => {
+    const srcPos =
+      options?.manualNodePositions?.[edge.source] ??
+      nodePositionMap.get(edge.source) ?? { x: 0, y: 0 };
+    const tgtPos =
+      options?.manualNodePositions?.[edge.target] ??
+      nodePositionMap.get(edge.target) ?? { x: 0, y: 0 };
+
+    const sourceX = srcPos.x + NODE_WIDTH / 2;
+    const sourceY = srcPos.y + NODE_HEIGHT;
+    const targetX = tgtPos.x + NODE_WIDTH / 2;
+    const targetY = tgtPos.y;
+
+    const [, labelX, labelY] = getBezierPath({
+      sourceX,
+      sourceY,
+      sourcePosition: Position.Bottom,
+      targetX,
+      targetY,
+      targetPosition: Position.Top,
+    });
+
+    return { id: edge.id, x: labelX, y: labelY };
+  });
+
+  // Midpoint collision detection: for all pairs of edges with midpoints within distance d < 36px,
+  // assign labelT = 0.38 to the first edge and labelT = 0.62 to the second edge
+  const labelTMap = new Map<string, number>();
+
+  for (let i = 0; i < edgeMidpoints.length; i++) {
+    for (let j = i + 1; j < edgeMidpoints.length; j++) {
+      const e1 = edgeMidpoints[i];
+      const e2 = edgeMidpoints[j];
+      const dx = e1.x - e2.x;
+      const dy = e1.y - e2.y;
+      const dist = Math.sqrt(dx * dx + dy * dy);
+
+      if (dist < 36) {
+        if (!labelTMap.has(e1.id)) {
+          labelTMap.set(e1.id, 0.38);
+        }
+        if (!labelTMap.has(e2.id)) {
+          labelTMap.set(e2.id, 0.62);
+        } else if (labelTMap.get(e2.id) === 0.38 && labelTMap.get(e1.id) === 0.38) {
+          labelTMap.set(e2.id, 0.62);
+        }
+      }
+    }
+  }
+
+  // Conformance deviation lookup map
+  const deviatingMap = new Map<string, number>();
+  if (options?.deviatingEdges) {
+    for (const dev of options.deviatingEdges) {
+      deviatingMap.set(`${dev.source}->${dev.target}`, dev.caseCount ?? 1);
+      deviatingMap.set(`${dev.source}-${dev.target}`, dev.caseCount ?? 1);
+    }
+  }
+
+  // Verified parallel concurrency lookup set
+  const parallelPairSet = new Set<string>();
+  if (options?.concurrencyPairs) {
+    for (const pair of options.concurrencyPairs) {
+      if (pair.activityA && pair.activityB) {
+        parallelPairSet.add(`${pair.activityA}->${pair.activityB}`);
+        parallelPairSet.add(`${pair.activityB}->${pair.activityA}`);
+        parallelPairSet.add(`${pair.activityA}-${pair.activityB}`);
+        parallelPairSet.add(`${pair.activityB}-${pair.activityA}`);
+      }
+    }
+  }
+
   // Map to React Flow edges
   const flowEdges: Edge<TransitionEdgeData>[] = validEdges.map((edge) => {
     const edgeKey = `${edge.source}->${edge.target}`;
@@ -214,6 +317,17 @@ export async function calculateElkLayout(
       duration,
       maxDurationSeconds
     );
+    const labelT = labelTMap.get(edge.id) ?? 0.5;
+
+    const devCount =
+      deviatingMap.get(edgeKey) ??
+      deviatingMap.get(`${edge.source}-${edge.target}`) ??
+      deviatingMap.get(edge.id);
+    const isDeviating = devCount !== undefined && devCount > 0;
+    const isParallel =
+      parallelPairSet.has(edgeKey) ||
+      parallelPairSet.has(`${edge.source}-${edge.target}`) ||
+      parallelPairSet.has(edge.id);
 
     return {
       id: edge.id,
@@ -239,6 +353,10 @@ export async function calculateElkLayout(
         durationMetric,
         isHighlighted,
         isDimmed: isVariantActive ? !inVariant : false,
+        labelT,
+        isDeviating,
+        deviationCaseCount: devCount,
+        isParallel,
       },
     };
   });
