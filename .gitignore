@@ -31,8 +31,8 @@ PROJECT.md
 TEST_READY.md
 TEST_INFRA.md
 
-# Personal development notes & backlog (Local Obsidian vault only)
-docs/backlog/
+# Personal development notes, PRDs, & backlog (Local Obsidian vault only)
+docs/
 
 # Local temporary output logs
 stdout.txt

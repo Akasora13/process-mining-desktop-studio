@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/banner.png" alt="Kiln - Modern, Agile Process Mining Engine" width="100%" />
+  <img src="public/banner.png" alt="Kiln - Modern, Agile Process Mining Engine" width="100%" />
 </p>
 
 # 🔥 Kiln — Process Mining Desktop Studio
@@ -104,13 +104,12 @@ Ever wondered why that purchase order took 3 weeks, where customer applications 
 ## 📁 Project Structure
 
 ```
-├── docs/                           # Architecture, PRDs & Engineering Documentation
-│   ├── PRD - Process Mining Desktop Studio.md  # Iteration 1 PRD
-│   ├── PRD - Iteration 2.md                    # Advanced Simulation & Slicing PRD
-│   ├── PRD - Iteration 3 Conformance Checking.md # Dedicated Audit Studio PRD
-│   ├── Architecture & Technical Design.md
-│   ├── Data Dictionary & Sample Dataset.md
-│   └── Index.md
+├── public/                         # Static Assets, Kiln Branding, and Sample Datasets
+│   ├── banner.png                  # Kiln Hero Banner
+│   ├── kiln-logo.png               # Official Kiln Primary Brand Identity
+│   ├── kiln-mark.png               # High-Resolution Kiln Icon Mark
+│   ├── loan_application.csv        # Banking Loan Sample Event Log
+│   └── pizza_orders.csv            # Restaurant Fulfillment Sample Event Log
 ├── src/                            # React 19 Frontend
 │   ├── components/                 # UI Components
 │   │   ├── conformance/            # Conformance Studio Suite (Iteration 3 & Phase 4)
