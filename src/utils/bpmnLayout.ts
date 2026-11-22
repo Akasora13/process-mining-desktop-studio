@@ -42,6 +42,19 @@ export interface BpmnLayoutNode {
   eventSubKind?: BpmnEventSubKind;
   /** For 'gateway' nodes: parallel (+), exclusive (×), inclusive (○) */
   gatewaySubKind?: BpmnGatewaySubKind;
+  /** Step index badge for Golden Variant sequential chains (1-based). */
+  stepIndex?: number;
+  /** Optional persisted position */
+  position?: { x: number; y: number };
+  /** Process entry / start activity flag */
+  isStart?: boolean;
+  /** Process exit / end activity flag */
+  isEnd?: boolean;
+  /** Temporary case inspection overlay flags */
+  isTemporaryCaseActivity?: boolean;
+  inspectedCaseId?: string;
+  caseStepIndices?: number[];
+  onAdoptToBaseline?: (activityName: string) => void;
 }
 
 /** Input edge descriptor for the layout engine. */
@@ -49,6 +62,10 @@ export interface BpmnLayoutEdge {
   id: string;
   source: string;
   target: string;
+  sourceHandle?: string;
+  targetHandle?: string;
+  /** Temporary case inspection edge flag */
+  isTemporaryCaseEdge?: boolean;
 }
 
 /** Payload attached to each layouted React Flow node. */
@@ -62,6 +79,15 @@ export interface BpmnNodeData extends Record<string, unknown> {
   isHighlighted?: boolean;
   isDeviating?: boolean;
   isTracePath?: boolean;
+  /** Process entry / start activity flag */
+  isStart?: boolean;
+  /** Process exit / end activity flag */
+  isEnd?: boolean;
+  /** Temporary case inspection overlay flags */
+  isTemporaryCaseActivity?: boolean;
+  inspectedCaseId?: string;
+  caseStepIndices?: number[];
+  onAdoptToBaseline?: (activityName: string) => void;
 }
 
 /** Payload attached to each layouted React Flow edge. */
@@ -69,6 +95,9 @@ export interface BpmnEdgeData extends Record<string, unknown> {
   isDeviating?: boolean;
   isTracePath?: boolean;
   deviationCaseCount?: number;
+  isSelfLoop?: boolean;
+  /** Temporary case inspection edge flag */
+  isTemporaryCaseEdge?: boolean;
 }
 
 // ---------------------------------------------------------------------------
@@ -173,6 +202,31 @@ export async function calculateBpmnLayout(
   const traceNodeIds = options?.traceNodeIds ?? new Set<string>();
   const traceEdgeIds = options?.traceEdgeIds ?? new Set<string>();
 
+  // Identify Start and End events for topological inference
+  const startEventIds = new Set<string>();
+  const endEventIds = new Set<string>();
+  for (const n of nodes) {
+    if (n.kind === 'event') {
+      if (n.eventSubKind === 'start' || n.id.toLowerCase().includes('start')) {
+        startEventIds.add(n.id);
+      }
+      if (n.eventSubKind === 'end' || n.id.toLowerCase().includes('end')) {
+        endEventIds.add(n.id);
+      }
+    }
+  }
+
+  const tasksConnectedFromStart = new Set<string>();
+  const tasksConnectedToEnd = new Set<string>();
+  for (const e of validEdges) {
+    if (startEventIds.has(e.source)) {
+      tasksConnectedFromStart.add(e.target);
+    }
+    if (endEventIds.has(e.target)) {
+      tasksConnectedToEnd.add(e.source);
+    }
+  }
+
   // Map to React Flow nodes
   const flowNodes: Node<BpmnNodeData>[] = nodes.map((node, idx) => {
     const pos = positionMap.get(node.id) ?? { x: 0, y: 0 };
@@ -193,6 +247,9 @@ export async function calculateBpmnLayout(
         break;
     }
 
+    const isStart = node.isStart ?? (node.kind === 'task' && tasksConnectedFromStart.has(node.id) ? true : undefined);
+    const isEnd = node.isEnd ?? (node.kind === 'task' && tasksConnectedToEnd.has(node.id) ? true : undefined);
+
     return {
       id: node.id,
       type,
@@ -203,44 +260,219 @@ export async function calculateBpmnLayout(
         kind: node.kind,
         eventSubKind: node.eventSubKind,
         gatewaySubKind: node.gatewaySubKind,
-        stepIndex: node.kind === 'task' ? idx + 1 : undefined,
+        stepIndex: node.stepIndex ?? (node.kind === 'task' ? idx + 1 : undefined),
         isHighlighted: false,
         isDeviating: false,
         isTracePath: traceNodeIds.has(node.id),
+        isStart,
+        isEnd,
+        isTemporaryCaseActivity: node.isTemporaryCaseActivity,
+        inspectedCaseId: node.inspectedCaseId,
+        caseStepIndices: node.caseStepIndices,
+        onAdoptToBaseline: node.onAdoptToBaseline,
       },
     };
   });
 
   // Map to React Flow edges
   const flowEdges: Edge<BpmnEdgeData>[] = validEdges.map((edge) => {
+    const isSelfLoop = edge.source === edge.target;
     const devKey = `${edge.source}->${edge.target}`;
     const devCount = deviatingMap.get(devKey);
     const isDeviating = devCount !== undefined && devCount > 0;
     const isTracePath = traceEdgeIds.has(edge.id);
+    const isTemporaryCaseEdge = Boolean(edge.isTemporaryCaseEdge);
 
-    const strokeColor = isDeviating ? '#ef4444' : isTracePath ? '#3b82f6' : '#94a3b8';
+    const strokeColor = isTemporaryCaseEdge
+      ? '#f59e0b'
+      : isDeviating
+      ? '#ef4444'
+      : isTracePath
+      ? '#3b82f6'
+      : '#94a3b8';
 
     return {
       id: edge.id,
       source: edge.source,
       target: edge.target,
+      sourceHandle: isSelfLoop ? (edge.sourceHandle || 'right') : edge.sourceHandle,
+      targetHandle: isSelfLoop
+        ? (edge.targetHandle === 'right' || !edge.targetHandle ? 'right-target' : edge.targetHandle)
+        : edge.targetHandle,
       type: 'referenceTransition',
-      zIndex: isDeviating ? 30 : isTracePath ? 20 : 0,
+      zIndex: isTemporaryCaseEdge ? 35 : isDeviating ? 30 : isTracePath ? 20 : 0,
       markerEnd: {
         type: MarkerType.ArrowClosed,
         color: strokeColor,
         width: 8,
         height: 8,
       },
+      style: isTemporaryCaseEdge
+        ? { stroke: '#f59e0b', strokeDasharray: '6,4', strokeWidth: 2 }
+        : undefined,
       data: {
         isDeviating,
         isTracePath,
         deviationCaseCount: devCount,
+        isSelfLoop,
+        isTemporaryCaseEdge,
       },
     };
   });
 
   return { nodes: flowNodes, edges: flowEdges };
+}
+
+// ---------------------------------------------------------------------------
+// Augmented Case Graph Builder (Temporary inspection overlay)
+// ---------------------------------------------------------------------------
+
+export interface AugmentedCaseGraphOptions {
+  inspectedCaseId?: string;
+  onAdoptToBaseline?: (activityName: string) => void;
+}
+
+/**
+ * Augments the baseline BPMN layout with temporary task nodes and transition edges
+ * representing the exact execution sequence of an inspected case.
+ * Repeated extra activities (loops/rework) are deduplicated into a single node
+ * with multi-step indices to avoid React Flow key collisions.
+ */
+export function buildAugmentedCaseGraph(
+  baseNodes: BpmnLayoutNode[],
+  baseEdges: BpmnLayoutEdge[],
+  caseActivities: string[],
+  optionsOrCaseId?: string | AugmentedCaseGraphOptions
+): {
+  nodes: BpmnLayoutNode[];
+  edges: BpmnLayoutEdge[];
+  extraActivities: string[];
+} {
+  const options: AugmentedCaseGraphOptions =
+    typeof optionsOrCaseId === 'string'
+      ? { inspectedCaseId: optionsOrCaseId }
+      : (optionsOrCaseId ?? {});
+
+  const baseTaskMap = new Map<string, BpmnLayoutNode>();
+  for (const n of baseNodes) {
+    if (n.kind === 'task') {
+      baseTaskMap.set(n.label.trim().toLowerCase(), n);
+    }
+  }
+
+  // Collect unique extra activities and their 1-based step occurrences
+  const extraActivitySteps = new Map<string, number[]>();
+  const extraActivities: string[] = [];
+
+  caseActivities.forEach((act, idx) => {
+    const norm = act.trim().toLowerCase();
+    if (!baseTaskMap.has(norm)) {
+      if (!extraActivitySteps.has(act)) {
+        extraActivitySteps.set(act, []);
+        extraActivities.push(act);
+      }
+      extraActivitySteps.get(act)!.push(idx + 1);
+    }
+  });
+
+  const augmentedNodes: BpmnLayoutNode[] = [...baseNodes];
+  const tempNodeIdMap = new Map<string, string>();
+
+  const startNode = baseNodes.find(
+    (n) => n.kind === 'event' && (n.eventSubKind === 'start' || n.id.toLowerCase().includes('start'))
+  );
+  const endNode = baseNodes.find(
+    (n) => n.kind === 'event' && (n.eventSubKind === 'end' || n.id.toLowerCase().includes('end'))
+  );
+
+  const firstActNorm = caseActivities.length > 0 ? caseActivities[0].trim().toLowerCase() : null;
+  const lastActNorm = caseActivities.length > 0 ? caseActivities[caseActivities.length - 1].trim().toLowerCase() : null;
+
+  for (const act of extraActivities) {
+    const actNorm = act.trim().toLowerCase();
+    const sanitized = act.replace(/[^a-zA-Z0-9_]/g, '_');
+    const caseSuffix = options.inspectedCaseId
+      ? options.inspectedCaseId.replace(/[^a-zA-Z0-9_]/g, '_')
+      : 'case';
+    const tempId = `temp_task_${sanitized}_${caseSuffix}`;
+    tempNodeIdMap.set(actNorm, tempId);
+
+    const isStart = Boolean(startNode && actNorm === firstActNorm);
+    const isEnd = Boolean(endNode && actNorm === lastActNorm);
+
+    augmentedNodes.push({
+      id: tempId,
+      kind: 'task',
+      label: act,
+      isTemporaryCaseActivity: true,
+      isStart: isStart ? true : undefined,
+      isEnd: isEnd ? true : undefined,
+      inspectedCaseId: options.inspectedCaseId,
+      caseStepIndices: extraActivitySteps.get(act) || [],
+      onAdoptToBaseline: options.onAdoptToBaseline,
+    });
+  }
+
+  function resolveNodeId(act: string): string | null {
+    const norm = act.trim().toLowerCase();
+    const baseTask = baseTaskMap.get(norm);
+    if (baseTask) return baseTask.id;
+    return tempNodeIdMap.get(norm) || null;
+  }
+
+  const augmentedEdges: BpmnLayoutEdge[] = [...baseEdges];
+  const existingEdgeKeys = new Set<string>();
+  for (const e of baseEdges) {
+    existingEdgeKeys.add(`${e.source}->${e.target}`);
+  }
+
+  if (caseActivities.length > 0 && startNode) {
+    const firstId = resolveNodeId(caseActivities[0]);
+    if (firstId && !existingEdgeKeys.has(`${startNode.id}->${firstId}`)) {
+      augmentedEdges.push({
+        id: `temp_flow_${startNode.id}_${firstId}`,
+        source: startNode.id,
+        target: firstId,
+        isTemporaryCaseEdge: true,
+      });
+      existingEdgeKeys.add(`${startNode.id}->${firstId}`);
+    }
+  }
+
+  for (let i = 0; i < caseActivities.length - 1; i++) {
+    const srcId = resolveNodeId(caseActivities[i]);
+    const tgtId = resolveNodeId(caseActivities[i + 1]);
+    if (!srcId || !tgtId) continue;
+
+    const edgeKey = `${srcId}->${tgtId}`;
+    if (!existingEdgeKeys.has(edgeKey)) {
+      const isSelfLoop = srcId === tgtId;
+      augmentedEdges.push({
+        id: `temp_flow_${srcId}_${tgtId}_step${i + 1}`,
+        source: srcId,
+        target: tgtId,
+        sourceHandle: isSelfLoop ? 'right' : undefined,
+        targetHandle: isSelfLoop ? 'right-target' : undefined,
+        isTemporaryCaseEdge: true,
+      });
+      existingEdgeKeys.add(edgeKey);
+    }
+  }
+
+  if (caseActivities.length > 0 && endNode) {
+    const lastId = resolveNodeId(caseActivities[caseActivities.length - 1]);
+    if (lastId && !existingEdgeKeys.has(`${lastId}->${endNode.id}`)) {
+      augmentedEdges.push({
+        id: `temp_flow_${lastId}_${endNode.id}`,
+        source: lastId,
+        target: endNode.id,
+        isTemporaryCaseEdge: true,
+      });
+      existingEdgeKeys.add(`${lastId}->${endNode.id}`);
+    }
+  }
+
+  return { nodes: augmentedNodes, edges: augmentedEdges, extraActivities };
 }
 
 // ---------------------------------------------------------------------------
@@ -266,7 +498,14 @@ export function buildGoldenVariantGraph(activities: string[]): {
   const taskIds: string[] = activities.map((act) => `task_${act.replace(/\s+/g, '_')}`);
 
   for (let i = 0; i < activities.length; i++) {
-    nodes.push({ id: taskIds[i], kind: 'task', label: activities[i] });
+    nodes.push({
+      id: taskIds[i],
+      kind: 'task',
+      label: activities[i],
+      stepIndex: i + 1,
+      isStart: i === 0 ? true : undefined,
+      isEnd: i === activities.length - 1 ? true : undefined,
+    });
   }
 
   nodes.push({ id: endId, kind: 'event', label: 'End', eventSubKind: 'end' });

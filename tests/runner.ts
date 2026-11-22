@@ -31,6 +31,8 @@ import './tier1/test_f27_reference_model_ux.js';
 import './tier1/test_f28_unified_conformance_hitl.js';
 import './tier1/test_f29_conformance_refinement_governance.js';
 import './tier1/test_f30_welcome_hub_clean_slate.js';
+import './tier1/test_f31_conformance_overview_and_problem_tracker.js';
+import './tier1/test_f32_conformance_canvas_connectors.js';
 
 // Tier 2 imports
 import './tier2/test_tier2_boundaries.js';

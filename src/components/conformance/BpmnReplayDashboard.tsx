@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
   CheckCircle2,
   XCircle,
@@ -11,14 +11,15 @@ import {
   ChevronUp,
   PlayCircle,
   Gauge,
+  Eye,
 } from 'lucide-react';
-import type { BpmnReplayResult, BpmnParseResult } from '../../types/bpmn';
+import type { BpmnReplayResult, BpmnParseResult, BpmnDeviationDetail } from '../../types/bpmn';
 
 export interface BpmnReplayDashboardProps {
   replayResult?: BpmnReplayResult | null;
   /** Two-stage BPMN: parsed metadata before replay is run */
   bpmnParseResult?: BpmnParseResult | null;
-  /** Called when user clicks "Jalankan Analisis Kepatuhan" */
+  /** Called when user clicks "Run Conformance Replay" */
   onRunReplay?: () => void;
   /** Whether replay is currently evaluating */
   isEvaluating?: boolean;
@@ -30,6 +31,8 @@ export interface BpmnReplayDashboardProps {
   /** @deprecated Use onSelectCaseTrace */
   onInspectCaseTrace?: (caseId: string) => void;
   theme?: 'dark' | 'light';
+  initialTab?: 'deviations' | 'roster' | 'gateways';
+  filterCaseIds?: string[] | null;
 }
 
 type SubTab = 'deviations' | 'roster' | 'gateways';
@@ -41,6 +44,53 @@ function fitnessBadge(score: number): string {
   if (score >= 90) return 'bg-emerald-500/10 border-emerald-500/30 text-emerald-500';
   if (score >= 70) return 'bg-amber-500/10 border-amber-500/30 text-amber-500';
   return 'bg-rose-500/10 border-rose-500/30 text-rose-500';
+}
+
+function humanizeDeviation(dev: BpmnDeviationDetail): { title: string; description: string } {
+  if (dev.type === 'unmapped_activity') {
+    const act = dev.activity || 'Unknown';
+    return {
+      title: 'Unmapped Activity (Outside SOP)',
+      description: `Activity '${act}' was executed in practice, but is not defined in the official SOP diagram.`,
+    };
+  }
+  if (dev.type === 'missing_token') {
+    if (
+      dev.description?.toLowerCase().includes('terminal') ||
+      dev.description?.toLowerCase().includes('premature') ||
+      !dev.activity
+    ) {
+      return {
+        title: 'Process Incomplete / Stalled',
+        description: 'Case ended before reaching the official End Event.',
+      };
+    }
+    const act = dev.activity;
+    return {
+      title: 'Prerequisite Step Skipped',
+      description: `Activity '${act}' was executed before its required predecessor steps were completed.`,
+    };
+  }
+  if (dev.type === 'remaining_token') {
+    const countMatch = dev.description?.match(/^(\d+)/);
+    const count = countMatch ? countMatch[1] : 'Several';
+    return {
+      title: 'Process Stalled / Incomplete',
+      description: `${count} step(s) or branch(es) were left unfinished when the process ended.`,
+    };
+  }
+  if (dev.type === 'unexpected_transition') {
+    const src = dev.source || 'Source Activity';
+    const tgt = dev.target || 'Target Activity';
+    return {
+      title: 'Disallowed Transition Pathway',
+      description: `Direct transition from '${src}' to '${tgt}' is not permitted in the SOP model.`,
+    };
+  }
+  return {
+    title: dev.type.replace(/_/g, ' '),
+    description: dev.description,
+  };
 }
 
 // ─── Executive KPI Bar ───────────────────────────────────────────────────────
@@ -160,9 +210,9 @@ const PreviewBanner: React.FC<PreviewBannerProps> = ({
 
       <div className="grid grid-cols-3 gap-2 text-center">
         {[
-          { label: 'Tasks', value: parseResult.tasks.length },
-          { label: 'Gateways', value: parseResult.gateways.length },
-          { label: 'Parallel Paths', value: parseResult.concurrencyPairs.length },
+          { label: 'Tasks', value: parseResult.tasks?.length ?? 0 },
+          { label: 'Gateways', value: parseResult.gateways?.length ?? 0 },
+          { label: 'Parallel Paths', value: parseResult.concurrencyPairs?.length ?? 0 },
         ].map(({ label, value }) => (
           <div
             key={label}
@@ -188,8 +238,8 @@ const PreviewBanner: React.FC<PreviewBannerProps> = ({
       >
         <PlayCircle className="w-4 h-4" />
         {isEvaluating
-          ? 'Mengevaluasi...'
-          : '▶️ Jalankan Analisis Kepatuhan (Replay against Event Log)'}
+          ? 'Evaluating...'
+          : '▶️ Run Conformance Replay (Replay against Event Log)'}
       </button>
     </div>
   );
@@ -250,12 +300,18 @@ const DeviationsTab: React.FC<DeviationsTabProps> = ({ result, onSelectDeviation
                 }`}
               >
                 <td className="py-2.5 px-3">
-                  <div className="flex items-center gap-1.5 font-mono font-medium text-slate-800 dark:text-slate-200">
-                    <span className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 truncate max-w-[80px]">
+                  <div className="inline-flex items-center gap-1.5 text-xs font-sans font-medium text-slate-800 dark:text-slate-200 flex-wrap">
+                    <span
+                      title={edge.source}
+                      className="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 whitespace-normal break-words max-w-xs"
+                    >
                       {edge.source}
                     </span>
-                    <ArrowRight className="w-3 h-3 text-rose-500 shrink-0" />
-                    <span className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 truncate max-w-[80px]">
+                    <ArrowRight className="w-3.5 h-3.5 text-rose-500 shrink-0" />
+                    <span
+                      title={edge.target}
+                      className="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 whitespace-normal break-words max-w-xs"
+                    >
                       {edge.target}
                     </span>
                   </div>
@@ -316,15 +372,46 @@ interface CaseRosterTabProps {
   result: BpmnReplayResult;
   onSelectCaseTrace?: (caseId: string) => void;
   isDark: boolean;
+  filterCaseIds?: string[] | null;
 }
 
-const CaseRosterTab: React.FC<CaseRosterTabProps> = ({ result, onSelectCaseTrace, isDark }) => {
+const CaseRosterTab: React.FC<CaseRosterTabProps> = ({
+  result,
+  onSelectCaseTrace,
+  isDark,
+  filterCaseIds,
+}) => {
   const [filter, setFilter] = useState<TraceFilterMode>('all');
   const [search, setSearch] = useState('');
   const [expandedId, setExpandedId] = useState<string | null>(null);
 
+  const targetRecords = useMemo(() => {
+    if (filterCaseIds && filterCaseIds.length > 0) {
+      const allowed = new Set(filterCaseIds);
+      return result.caseRecords.filter((rec) => allowed.has(rec.caseId));
+    }
+    return result.caseRecords;
+  }, [result.caseRecords, filterCaseIds]);
+
+  const counts = useMemo(() => {
+    if (filterCaseIds && filterCaseIds.length > 0) {
+      let compliant = 0;
+      let deviating = 0;
+      for (const rec of targetRecords) {
+        if (rec.isCompliant) compliant++;
+        else deviating++;
+      }
+      return { all: targetRecords.length, compliant, deviating };
+    }
+    return {
+      all: result.caseRecords.length,
+      compliant: result.compliantCases,
+      deviating: result.nonCompliantCases,
+    };
+  }, [targetRecords, filterCaseIds, result]);
+
   const filtered = useMemo(() => {
-    return result.caseRecords.filter((rec) => {
+    return targetRecords.filter((rec) => {
       if (filter === 'compliant' && !rec.isCompliant) return false;
       if (filter === 'deviating' && rec.isCompliant) return false;
       if (search.trim()) {
@@ -332,7 +419,7 @@ const CaseRosterTab: React.FC<CaseRosterTabProps> = ({ result, onSelectCaseTrace
       }
       return true;
     });
-  }, [result.caseRecords, filter, search]);
+  }, [targetRecords, filter, search]);
 
   const seg = isDark ? 'bg-slate-950 border-slate-800' : 'bg-slate-100 border-slate-200';
 
@@ -356,12 +443,7 @@ const CaseRosterTab: React.FC<CaseRosterTabProps> = ({ result, onSelectCaseTrace
         </div>
         <div className={`flex items-center p-0.5 rounded-lg border text-xs ${seg}`}>
           {(['all', 'compliant', 'deviating'] as TraceFilterMode[]).map((f) => {
-            const count =
-              f === 'all'
-                ? result.caseRecords.length
-                : f === 'compliant'
-                ? result.compliantCases
-                : result.nonCompliantCases;
+            const count = counts[f];
             const isActive = f === filter;
             const cls = isActive
               ? f === 'all'
@@ -413,8 +495,9 @@ const CaseRosterTab: React.FC<CaseRosterTabProps> = ({ result, onSelectCaseTrace
                 <div
                   className="p-3 px-4 flex items-center justify-between cursor-pointer select-none"
                   onClick={() => {
-                    setExpandedId(expanded ? null : rec.caseId);
-                    onSelectCaseTrace?.(rec.caseId);
+                    const nextExpanded = expanded ? null : rec.caseId;
+                    setExpandedId(nextExpanded);
+                    onSelectCaseTrace?.(nextExpanded ? rec.caseId : '');
                   }}
                 >
                   <div className="flex items-center gap-2.5">
@@ -427,14 +510,22 @@ const CaseRosterTab: React.FC<CaseRosterTabProps> = ({ result, onSelectCaseTrace
                       <span className="font-mono font-bold text-xs text-slate-800 dark:text-slate-200">
                         {rec.caseId}
                       </span>
-                      <div className="flex items-center gap-2 mt-0.5 text-[11px] text-slate-400 font-mono">
-                        <span>p:{rec.producedTokens}</span>
-                        <span>c:{rec.consumedTokens}</span>
+                      <div
+                        className="flex items-center gap-1.5 mt-1 flex-wrap"
+                        title={`Token Balance: ${rec.producedTokens} produced, ${rec.consumedTokens} consumed, ${rec.missingTokens} missing, ${rec.remainingTokens} remaining`}
+                      >
+                        <span className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+                          {rec.consumedTokens} Steps Processed
+                        </span>
                         {rec.missingTokens > 0 && (
-                          <span className="text-rose-500 font-bold">m:{rec.missingTokens}</span>
+                          <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-rose-500/10 text-rose-500 border border-rose-500/20">
+                            {rec.missingTokens} Steps Skipped
+                          </span>
                         )}
                         {rec.remainingTokens > 0 && (
-                          <span className="text-amber-500 font-bold">r:{rec.remainingTokens}</span>
+                          <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-500/10 text-amber-500 border border-amber-500/20">
+                            {rec.remainingTokens} Stalled
+                          </span>
                         )}
                       </div>
                     </div>
@@ -465,26 +556,48 @@ const CaseRosterTab: React.FC<CaseRosterTabProps> = ({ result, onSelectCaseTrace
 
                 {expanded && rec.deviations.length > 0 && (
                   <div
-                    className={`px-4 pb-3 pt-1 border-t space-y-1.5 ${
+                    className={`px-4 pb-3 pt-2 border-t space-y-2 ${
                       isDark
                         ? 'bg-slate-900/50 border-slate-800'
                         : 'bg-slate-50/50 border-slate-100'
                     }`}
                   >
-                    {rec.deviations.map((dev, dIdx) => (
-                      <div
-                        key={dIdx}
-                        className="flex items-start gap-2 text-xs p-2 rounded-lg bg-rose-500/5 border border-rose-500/15 text-rose-700 dark:text-rose-300"
+                    <div className="flex items-center justify-between pb-1 border-b border-slate-200/50 dark:border-slate-800/50">
+                      <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                        Deviations & Extra Activities:
+                      </span>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onSelectCaseTrace?.(rec.caseId);
+                        }}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold bg-amber-500/10 hover:bg-amber-500/20 text-amber-500 border border-amber-500/30 transition-colors cursor-pointer"
+                        title="Show case flow & unmapped activities on canvas"
                       >
-                        <AlertTriangle className="w-3.5 h-3.5 text-rose-500 shrink-0 mt-0.5" />
-                        <div>
-                          <span className="font-semibold uppercase text-[10px] tracking-wider text-rose-500 block">
-                            {dev.type.replace(/_/g, ' ')}
-                          </span>
-                          <span>{dev.description}</span>
+                        <Eye className="w-3.5 h-3.5" />
+                        <span>Show on Canvas</span>
+                      </button>
+                    </div>
+                    {rec.deviations.map((dev, dIdx) => {
+                      const hDev = humanizeDeviation(dev);
+                      return (
+                        <div
+                          key={dIdx}
+                          className="flex items-start gap-2.5 text-xs p-2.5 rounded-lg bg-rose-500/5 border border-rose-500/15 text-rose-700 dark:text-rose-300"
+                        >
+                          <AlertTriangle className="w-3.5 h-3.5 text-rose-500 shrink-0 mt-0.5" />
+                          <div className="space-y-0.5 flex-1 min-w-0">
+                            <span className="font-bold text-[11px] tracking-wide text-rose-600 dark:text-rose-400 block">
+                              {hDev.title}
+                            </span>
+                            <span className="text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed block break-words">
+                              {hDev.description}
+                            </span>
+                          </div>
                         </div>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 )}
               </div>
@@ -549,9 +662,28 @@ export const BpmnReplayDashboard: React.FC<BpmnReplayDashboardProps> = ({
   onFocusDeviatingEdge,
   onInspectCaseTrace,
   theme = 'light',
+  initialTab,
+  filterCaseIds,
 }) => {
   const isDark = theme === 'dark';
-  const [activeTab, setActiveTab] = useState<SubTab>('deviations');
+  const [activeTab, setActiveTab] = useState<SubTab>(initialTab || 'deviations');
+
+  useEffect(() => {
+    if (initialTab) {
+      setActiveTab(initialTab);
+    }
+  }, [initialTab, filterCaseIds]);
+
+  const filterCaseIdsSet = useMemo(
+    () => (filterCaseIds && filterCaseIds.length > 0 ? new Set(filterCaseIds) : null),
+    [filterCaseIds]
+  );
+
+  const filteredCaseCount = useMemo(() => {
+    if (!replayResult) return 0;
+    if (!filterCaseIdsSet) return replayResult.caseRecords.length;
+    return replayResult.caseRecords.filter((r) => filterCaseIdsSet.has(r.caseId)).length;
+  }, [replayResult, filterCaseIdsSet]);
 
   // Merge legacy callbacks
   const handleSelectDeviation = onSelectDeviationEdge ?? onFocusDeviatingEdge;
@@ -599,12 +731,11 @@ export const BpmnReplayDashboard: React.FC<BpmnReplayDashboardProps> = ({
   }
 
   const devCount = replayResult.deviatingEdges.length;
-  const caseCount = replayResult.caseRecords.length;
   const gatewayCount = replayResult.concurrencyPairs.length;
 
   const tabs: { key: SubTab; label: string }[] = [
     { key: 'deviations', label: `\u26a0\ufe0f Deviations (${devCount})` },
-    { key: 'roster', label: `\ud83d\udccb Case Roster (${caseCount})` },
+    { key: 'roster', label: `\ud83d\udccb Case Roster (${filteredCaseCount})` },
     { key: 'gateways', label: `\u26a1 Gateways (${gatewayCount})` },
   ];
 
@@ -649,6 +780,7 @@ export const BpmnReplayDashboard: React.FC<BpmnReplayDashboardProps> = ({
             result={replayResult}
             onSelectCaseTrace={handleSelectCase}
             isDark={isDark}
+            filterCaseIds={filterCaseIds}
           />
         )}
         {activeTab === 'gateways' && (

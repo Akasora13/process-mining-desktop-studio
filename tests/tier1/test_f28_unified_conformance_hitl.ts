@@ -350,3 +350,25 @@ test(SUITE_T28_5, 'T28.5.2 - .pms serialization preserves max_repetitions rules 
   assertEqual(deserialized.activeReferenceModel!.graph!.nodes.length, 3);
   assertEqual(deserialized.activeReferenceModel!.graph!.edges.length, 2);
 });
+
+// Standalone execution support
+if (process.argv[1] && process.argv[1].includes('test_f28_unified_conformance_hitl')) {
+  (async () => {
+    const tests = (await import('../harness/testUtils.js')).TestRegistry.getTests();
+    let passed = 0;
+    let failed = 0;
+    console.log(`\n--- Running Feature 28 Unified Conformance & HITL Suite ---`);
+    for (const t of tests) {
+      try {
+        await t.fn();
+        console.log(`  ✓ ${t.name}`);
+        passed++;
+      } catch (err: any) {
+        console.log(`  ✗ ${t.name}: ${err.message}`);
+        failed++;
+      }
+    }
+    console.log(`\nResult: ${passed} passed, ${failed} failed out of ${tests.length} tests.\n`);
+    if (failed > 0) process.exit(1);
+  })();
+}

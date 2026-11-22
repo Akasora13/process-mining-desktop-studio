@@ -381,7 +381,10 @@ challenge('ADV-M3.13: Edge with BOTH isDeviating: true AND isParallel: true rend
   const devBadge: any = vdom.labelBadges[2];
   assert.ok(devBadge.props.className.includes('text-rose-500'), 'Bottom badge must be deviation badge');
   const devText = JSON.stringify(devBadge.props.children);
-  assert.ok(devText.includes('4') && devText.includes('kasus'), `Must contain 4 and kasus, got ${devText}`);
+  assert.ok(
+    devText.includes('4') && (devText.includes('cases') || devText.includes('case') || devText.includes('kasus')),
+    `Must contain 4 and case, got ${devText}`
+  );
 
   // Edge SVG stroke attributes remain crimson dashed
   assert.strictEqual(vdom.baseEdge.props.style.stroke, '#ef4444');

@@ -31,6 +31,7 @@ export interface SimulationTimelineControllerProps {
   onToggleLoop: () => void;
   activeTokenCount: number;
   onClose: () => void;
+  theme?: 'dark' | 'light';
 }
 
 const SPEED_OPTIONS: Array<0.5 | 1 | 2 | 5 | 10> = [0.5, 1, 2, 5, 10];
@@ -49,12 +50,18 @@ export const SimulationTimelineController: React.FC<SimulationTimelineController
   onToggleLoop,
   activeTokenCount,
   onClose,
+  theme = 'dark',
 }) => {
   return (
     <div
+      id="simulation-timeline-dock"
       role="region"
       aria-label="Process Simulation Timeline Controller"
-      className="bg-slate-900/95 backdrop-blur-md border-b border-cyan-500/30 px-5 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs select-none shadow-lg shadow-cyan-950/20 z-10 animate-in slide-in-from-top-2 duration-200"
+      className={`absolute bottom-6 left-1/2 -translate-x-1/2 z-20 pointer-events-auto flex items-center justify-between gap-3 px-4 py-2.5 rounded-2xl shadow-2xl backdrop-blur-md border text-xs select-none transition-all duration-300 animate-in slide-in-from-bottom-4 max-w-4xl w-[92%] sm:w-auto ${
+        theme === 'light'
+          ? 'bg-white/90 border-slate-200/90 shadow-slate-900/15 text-slate-800'
+          : 'bg-slate-900/90 border-cyan-500/30 shadow-cyan-950/40 text-slate-200'
+      }`}
     >
       {/* Left: Playback Controls (Play/Pause, Reset, Speed, Loop) */}
       <div className="flex items-center gap-2">

@@ -31,6 +31,11 @@ Ever wondered why that purchase order took 3 weeks, where customer applications 
 * **Balanced In-Canvas Welcome Hub**: 3 equal-weight onboarding pillars with drag-and-drop BPMN upload, built-in sample loader (`loan_application_model.bpmn`), 4 industry rule presets (Banking Loan SOP, P2P Three-Way Match, Delivery SLA, Dataset Auto-Detect), and context-aware zero-log states.
 * **Human-in-the-Loop (HITL) Baseline Synthesis**: 1-click synthesis of canonical reference DAG models from 100% compliant cohort traces for official auditing.
 * **Interactive Model Editor & Visual Rule Badges**: Switch between `Audit View` and `Model Editor` with node/edge rule popovers (`NodeRulePopover.tsx`, `EdgeRulePopover.tsx`), visual status badges (`🔁 Max Nx`, `⏱️ SLA ≤ Th`, `✓ Mandatory`, `🚫 Forbidden`), anti-duplicate activity guardrails, and outward self-loop routing.
+* **Executive Overview & Ranked Problem Tracker**: High-level donut breakdown, categorized violation triage (SLA breaches, skipped mandatory steps, forbidden transitions, excessive rework, structural deviations), impact scoring, and prioritized problem cards with CSV export.
+* **Contextual 1-Click Auto-Whitelist with Instant Reactive Re-Audit**: 1-click whitelist exemptions from Case Audit Roster, Case Trace Inspector, and Problem Tracker with optimistic UI updates, immediate reactive re-audit, and non-blocking toast feedback with a 1-click `[Undo]` reversal.
+* **Dynamic Case Inspection Overlay on Conformance Canvas**: Temporary visual overlay for unlisted activities outside the SOP model rendered as dashed amber cards with step progression badges (`Case Extra: Step #k`), dashed amber transition edges, and `+ Add to Baseline` actions, governed by a Floating Inspector HUD.
+* **Start & End Activity Badges**: Distinctive emerald `START` and purple `END` activity badges on boundary process tasks, normalized 1..N step indexing, and descriptive sublabels on circular event nodes.
+* **Full English Language Standardization**: 100% standardized, clear, professional, human-understandable English UI labels, badges, and diagnostic descriptions across all conformance dashboards, inspector drawers, and modals.
 * **Forensic Governance Suite**:
   * **Curated Whitelist Modal**: Review, approve, and record audit justifications for compliant business exceptions without penalizing global fitness.
   * **Baseline Version History & Rollback**: Commit frozen baseline snapshots with change descriptions and 1-click historical rollback (`VersionCommitModal.tsx`, `VersionHistoryPopover.tsx`).
@@ -121,9 +126,11 @@ Ever wondered why that purchase order took 3 weeks, where customer applications 
 │   │   │   ├── CaseTraceInspectorModal.tsx
 │   │   │   ├── ConflictWarningBanner.tsx
 │   │   │   ├── ConformanceOnboardingModal.tsx
+│   │   │   ├── ConformanceOverviewDashboard.tsx # Executive overview & category breakdowns
 │   │   │   ├── ConformanceStudio.tsx
 │   │   │   ├── EdgeRulePopover.tsx
 │   │   │   ├── NodeRulePopover.tsx
+│   │   │   ├── RankedProblemTracker.tsx        # Impact-ranked problem findings & CSV export
 │   │   │   ├── ReferenceModelCanvas.tsx
 │   │   │   ├── ReferenceModelSelector.tsx
 │   │   │   ├── RuleBuilderDrawer.tsx
@@ -156,6 +163,7 @@ Ever wondered why that purchase order took 3 weeks, where customer applications 
 │   │   └── processMining.ts        # TypeScript schemas matching Rust Serde JSON
 │   ├── utils/
 │   │   ├── bpmnLayout.ts           # Hierarchical Sugiyama layout for BPMN graphs
+│   │   ├── conformanceAnalytics.ts # Executive problem categorization, ranking & KPI analytics
 │   │   ├── elkLayout.ts            # ELK.js Sugiyama layout orchestrator
 │   │   ├── ruleValidator.ts        # Static contradiction & cycle validation
 │   │   ├── simulationEngine.ts     # Token timeline interpolation math
@@ -225,9 +233,9 @@ npm run tauri build
 
 ## 🧪 Testing & Quality Assurance
 
-Run the comprehensive test matrix (**649 TypeScript tests + 131 Cargo Rust tests**):
+Run the comprehensive test matrix (**726 TypeScript tests + 131 Cargo Rust tests**):
 ```bash
-# Run TypeScript Master E2E & Conformance test runner (649 tests)
+# Run TypeScript Master E2E & Conformance test runner (726 tests)
 npx tsx tests/runner.ts
 
 # Run Dedicated Conformance E2E test runner

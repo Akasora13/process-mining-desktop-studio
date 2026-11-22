@@ -421,7 +421,7 @@ export const ZeroBaselineCleanSlate: React.FC<ZeroBaselineCleanSlateProps> = ({
             isDark ? 'text-white' : 'text-slate-900'
           }`}
         >
-          Pilih Metode Acuan Proses Bisnis Anda
+          Select Your Process Baseline Method
         </h1>
 
         <p
@@ -429,7 +429,7 @@ export const ZeroBaselineCleanSlate: React.FC<ZeroBaselineCleanSlateProps> = ({
             isDark ? 'text-slate-400' : 'text-slate-600'
           }`}
         >
-          Bandingkan alur aktual terhadap SOP deklaratif, varian empiris dominan, atau model proses formal BPMN 2.0.
+          Compare actual workflows against declarative SOP rules, dominant empirical variants, or formal BPMN 2.0 process models.
         </p>
       </div>
 
@@ -449,9 +449,9 @@ export const ZeroBaselineCleanSlate: React.FC<ZeroBaselineCleanSlateProps> = ({
               <Sparkles className="w-5 h-5" />
             </div>
             <div>
-              <h4 className="text-sm font-bold">Belum Ada Dataset Log Peristiwa yang Aktif</h4>
+              <h4 className="text-sm font-bold">No Active Event Log Dataset</h4>
               <p className={`text-xs mt-0.5 ${isDark ? 'text-amber-300/80' : 'text-amber-800/80'}`}>
-                Impor file CSV log proses Anda atau muat dataset perbankan sampel untuk langsung menjelajahi varian dan mengaudit kepatuhan.
+                Import your process log CSV file or load a sample dataset to explore variants and audit conformance immediately.
               </p>
             </div>
           </div>
@@ -477,7 +477,7 @@ export const ZeroBaselineCleanSlate: React.FC<ZeroBaselineCleanSlateProps> = ({
                 className="px-3.5 py-2 rounded-xl text-xs font-semibold text-white bg-blue-600 hover:bg-blue-500 active:scale-98 shadow-sm transition-all flex items-center gap-1.5 cursor-pointer"
               >
                 <Zap className="w-4 h-4 text-amber-300" />
-                <span>⚡ Muat Sampel Banking Loan</span>
+                <span>⚡ Load Banking Loan Sample</span>
               </button>
             )}
           </div>
@@ -507,17 +507,17 @@ export const ZeroBaselineCleanSlate: React.FC<ZeroBaselineCleanSlateProps> = ({
 
             <div>
               <h3 className={`text-base font-bold ${isDark ? 'text-white' : 'text-slate-900'}`}>
-                Aturan SOP Deklaratif
+                Declarative SOP Rules
               </h3>
               <p className={`text-xs mt-1 leading-relaxed ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>
-                Audit batas operasional, larangan langkah, dan batas waktu SLA langsung terhadap log tanpa model grafis.
+                Audit operational boundaries, forbidden steps, and SLA duration thresholds directly against logs without a graphical model.
               </p>
             </div>
 
             {/* Quick Presets Section */}
             <div className="space-y-2 pt-1">
               <div className={`text-[11px] font-semibold uppercase tracking-wider ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
-                Paket Preset 1-Klik
+                1-Click Preset Bundles
               </div>
               <div className="grid grid-cols-2 gap-2">
                 <button
@@ -532,7 +532,7 @@ export const ZeroBaselineCleanSlate: React.FC<ZeroBaselineCleanSlateProps> = ({
                     <span>Banking Loan</span>
                   </div>
                   <p className={`text-[10px] mt-1 ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
-                    5 aturan: KYC, Risk, 48h SLA
+                    5 rules: KYC, Risk, 48h SLA
                   </p>
                 </button>
 
@@ -548,7 +548,7 @@ export const ZeroBaselineCleanSlate: React.FC<ZeroBaselineCleanSlateProps> = ({
                     <span>P2P 3-Way</span>
                   </div>
                   <p className={`text-[10px] mt-1 ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
-                    5 aturan: PO, Match, 14d SLA
+                    5 rules: PO, Match, 14d SLA
                   </p>
                 </button>
 
@@ -564,7 +564,7 @@ export const ZeroBaselineCleanSlate: React.FC<ZeroBaselineCleanSlateProps> = ({
                     <span>Order-to-Delivery</span>
                   </div>
                   <p className={`text-[10px] mt-1 ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
-                    5 aturan: QA, 45m SLA
+                    5 rules: QA, 45m SLA
                   </p>
                 </button>
 
@@ -580,7 +580,7 @@ export const ZeroBaselineCleanSlate: React.FC<ZeroBaselineCleanSlateProps> = ({
                     <span>Auto-Preset</span>
                   </div>
                   <p className={`text-[10px] mt-1 ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
-                    {allActivities.length > 0 ? `${allActivities.length} aktivitas` : 'Adaptif dari log'}
+                    {allActivities.length > 0 ? `${allActivities.length} activities` : 'Adaptive from log'}
                   </p>
                 </button>
               </div>
@@ -594,7 +594,7 @@ export const ZeroBaselineCleanSlate: React.FC<ZeroBaselineCleanSlateProps> = ({
             className="w-full mt-6 py-3 rounded-xl font-semibold text-xs text-white bg-blue-600 hover:bg-blue-500 active:scale-[0.98] shadow-md shadow-blue-600/20 transition-all flex items-center justify-center gap-2 cursor-pointer"
           >
             <PlusCircle className="w-4 h-4" />
-            <span>+ Buat Aturan Baru</span>
+            <span>+ Create New Rule</span>
           </button>
         </div>
 
@@ -613,16 +613,16 @@ export const ZeroBaselineCleanSlate: React.FC<ZeroBaselineCleanSlateProps> = ({
                 <Sparkles className="w-5 h-5" />
               </span>
               <span className="text-[10px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-full bg-amber-500/10 text-amber-500 border border-amber-500/20">
-                Empiris &amp; Tercepat
+                Empirical &amp; Fastest
               </span>
             </div>
 
             <div>
               <h3 className={`text-base font-bold ${isDark ? 'text-white' : 'text-slate-900'}`}>
-                Varian Acuan Emas
+                Golden Reference Variant
               </h3>
               <p className={`text-xs mt-1 leading-relaxed ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>
-                Jadikan varian alur aktual paling dominan sebagai acuan standar tanpa perlu merancang model manual.
+                Designate the most dominant actual execution path as your reference baseline without manual diagramming.
               </p>
             </div>
 
@@ -630,7 +630,7 @@ export const ZeroBaselineCleanSlate: React.FC<ZeroBaselineCleanSlateProps> = ({
             {variants && variants.length > 0 ? (
               <div className="space-y-2.5 pt-1">
                 <div className={`text-[11px] font-semibold uppercase tracking-wider ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
-                  Top 3 Varian Terdeteksi ({variants.length} total)
+                  Top 3 Detected Variants ({variants.length} total)
                 </div>
                 {variants.slice(0, 3).map((v, idx) => (
                   <div
@@ -642,10 +642,10 @@ export const ZeroBaselineCleanSlate: React.FC<ZeroBaselineCleanSlateProps> = ({
                     <div className="flex items-center justify-between mb-1.5">
                       <div className="flex items-center gap-1.5">
                         <span className="px-1.5 py-0.5 rounded font-mono font-bold text-[10px] bg-amber-500/15 text-amber-500 border border-amber-500/25">
-                          #{idx + 1} Varian {v.id}
+                          #{idx + 1} Variant {v.id}
                         </span>
                         <span className={`font-semibold text-[11px] ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>
-                          {v.case_count.toLocaleString()} kasus · {formatVariantPercentage(v.percentage)}
+                          {v.case_count.toLocaleString()} cases · {formatVariantPercentage(v.percentage)}
                         </span>
                       </div>
                       <button
@@ -656,7 +656,7 @@ export const ZeroBaselineCleanSlate: React.FC<ZeroBaselineCleanSlateProps> = ({
                         }}
                         className="text-[11px] text-blue-500 hover:text-blue-400 font-medium cursor-pointer underline flex items-center gap-0.5"
                       >
-                        <span>Pratinjau Alur</span>
+                        <span>Preview Flow</span>
                         <ChevronRight className="w-3 h-3" />
                       </button>
                     </div>
@@ -668,7 +668,7 @@ export const ZeroBaselineCleanSlate: React.FC<ZeroBaselineCleanSlateProps> = ({
                       }`}
                       title={v.activities?.join(' ➔ ') || ''}
                     >
-                      {v.activities && v.activities.length > 0 ? v.activities.join(' ➔ ') : '(Aktivitas Kosong)'}
+                      {v.activities && v.activities.length > 0 ? v.activities.join(' ➔ ') : '(Empty Activities)'}
                     </div>
 
                     <button
@@ -684,7 +684,7 @@ export const ZeroBaselineCleanSlate: React.FC<ZeroBaselineCleanSlateProps> = ({
                       }
                       className="w-full py-1.5 rounded-lg text-xs font-semibold bg-amber-500/15 hover:bg-amber-500/25 text-amber-600 dark:text-amber-400 border border-amber-500/30 transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
                     >
-                      <span>Gunakan Acuan</span>
+                      <span>Use as Reference</span>
                       <ArrowRight className="w-3.5 h-3.5" />
                     </button>
                   </div>
@@ -697,9 +697,9 @@ export const ZeroBaselineCleanSlate: React.FC<ZeroBaselineCleanSlateProps> = ({
                 }`}
               >
                 <Layers className="w-8 h-8 opacity-40 mb-1" />
-                <p className="text-xs font-medium">Belum ada varian terdeteksi</p>
+                <p className="text-xs font-medium">No variants detected yet</p>
                 <p className="text-[11px] max-w-[200px] leading-relaxed opacity-75">
-                  Muat dataset log peristiwa untuk mengekstrak jalur proses aktual dominan secara otomatis.
+                  Load an event log dataset to automatically extract dominant actual process execution paths.
                 </p>
                 {onLoadSample && eventsCount === 0 && (
                   <button
@@ -707,7 +707,7 @@ export const ZeroBaselineCleanSlate: React.FC<ZeroBaselineCleanSlateProps> = ({
                     onClick={() => onLoadSample('loan')}
                     className="mt-2 px-3 py-1.5 rounded-lg text-xs font-semibold text-white bg-blue-600 hover:bg-blue-500 cursor-pointer shadow-xs"
                   >
-                    Muat Sampel Banking
+                    Load Banking Sample
                   </button>
                 )}
               </div>
@@ -730,16 +730,16 @@ export const ZeroBaselineCleanSlate: React.FC<ZeroBaselineCleanSlateProps> = ({
                 <FileCode className="w-5 h-5" />
               </span>
               <span className="text-[10px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-full bg-purple-500/10 text-purple-400 border border-purple-500/20">
-                Standar Formal
+                Formal Standard
               </span>
             </div>
 
             <div>
               <h3 className={`text-base font-bold ${isDark ? 'text-white' : 'text-slate-900'}`}>
-                Ingest Model BPMN 2.0
+                Ingest BPMN 2.0 Model
               </h3>
               <p className={`text-xs mt-1 leading-relaxed ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>
-                Muat diagram BPMN standar industri (.bpmn / .xml) dan lakukan replay Petri net untuk mendeteksi deviasi alur secara matematis.
+                Import industry-standard BPMN diagrams (.bpmn / .xml) and execute Petri net token replay to mathematically detect workflow deviations.
               </p>
             </div>
 
@@ -756,7 +756,7 @@ export const ZeroBaselineCleanSlate: React.FC<ZeroBaselineCleanSlateProps> = ({
             <div
               role="button"
               tabIndex={0}
-              aria-label="Unggah File BPMN 2.0 (.bpmn, .xml)"
+              aria-label="Upload BPMN 2.0 File (.bpmn, .xml)"
               onClick={() => fileInputRef.current?.click()}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' || e.key === ' ') {
@@ -779,10 +779,10 @@ export const ZeroBaselineCleanSlate: React.FC<ZeroBaselineCleanSlateProps> = ({
             >
               <Upload className={`w-6 h-6 transition-colors ${isDragging ? 'text-purple-400 scale-110' : 'text-purple-500'}`} />
               <div className="text-xs font-bold text-purple-600 dark:text-purple-400">
-                {isDragging ? 'Lepaskan file untuk mengunggah...' : 'Unggah File BPMN 2.0 (.bpmn, .xml)'}
+                {isDragging ? 'Drop file to upload...' : 'Upload BPMN 2.0 File (.bpmn, .xml)'}
               </div>
               <p className={`text-[10px] ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
-                Camunda, Signavio, atau format BPMN 2.0 XML standar
+                Camunda, Signavio, or standard BPMN 2.0 XML formats
               </p>
             </div>
 
@@ -798,17 +798,17 @@ export const ZeroBaselineCleanSlate: React.FC<ZeroBaselineCleanSlateProps> = ({
                 }`}
               >
                 <FileText className="w-4 h-4 text-purple-500" />
-                <span>📄 Muat Model Sampel (loan_model.bpmn)</span>
+                <span>📄 Load Sample Model (loan_model.bpmn)</span>
               </button>
             )}
 
             {/* Feature Tags */}
             <div className="pt-2">
               <div className={`text-[10px] font-semibold uppercase tracking-wider mb-2 ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
-                Kemampuan Replay Petri Net
+                Petri Net Replay Capabilities
               </div>
               <div className="flex flex-wrap gap-1.5">
-                {['Parallel Gateways [AND]', 'Petri Net Replay', 'Deviasi Otomatis'].map((tag) => (
+                {['Parallel Gateways [AND]', 'Petri Net Replay', 'Automated Deviations'].map((tag) => (
                   <span
                     key={tag}
                     className={`text-[10px] font-medium px-2 py-0.5 rounded-md border ${

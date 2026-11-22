@@ -1135,33 +1135,6 @@ function ProcessMiningStudio() {
         onToggleTheme={handleToggleTheme}
       />
 
-      {/* Collapsible Simulation Timeline Controller (Docked below HeaderBar, Discovery Only) */}
-      {activeView === 'discovery' && isSimulationOpen && (
-        <SimulationTimelineController
-          isPlaying={isPlaying}
-          onTogglePlay={() => {
-            if (!isPlaying && simulationTime >= simBounds.maxTime) {
-              setSimulationTime(simBounds.minTime);
-            }
-            setIsPlaying((p) => !p);
-          }}
-          onReset={() => {
-            setIsPlaying(false);
-            setSimulationTime(simBounds.minTime);
-          }}
-          currentTime={simulationTime}
-          minTime={simBounds.minTime}
-          maxTime={simBounds.maxTime}
-          onSeek={setSimulationTime}
-          speed={simulationSpeed}
-          onChangeSpeed={setSimulationSpeed}
-          isLooping={isLooping}
-          onToggleLoop={() => setIsLooping((l) => !l)}
-          activeTokenCount={activeTokens.length}
-          onClose={() => setIsSimulationOpen(false)}
-        />
-      )}
-
       {/* Main Viewport Container */}
       <div className="flex-1 relative flex overflow-hidden">
         {/* Process Discovery Viewport Panel */}
@@ -1174,7 +1147,7 @@ function ProcessMiningStudio() {
           }`}
         >
           {/* React Flow Canvas Container */}
-          <div className={`flex-1 relative h-full w-full ${theme === 'dark' ? 'bg-[#0b1329]' : 'bg-[#f8fafc]'}`}>
+          <div id="rf-canvas-container" className={`flex-1 relative h-full w-full ${theme === 'dark' ? 'bg-[#0b1329]' : 'bg-[#f8fafc]'}`}>
           {/* Floating Control Toolbar */}
           <div className="absolute top-4 left-4 z-10 pointer-events-none">
             <ControlToolbar
@@ -1313,6 +1286,34 @@ function ProcessMiningStudio() {
               edges={edges}
             />
           </ReactFlow>
+
+          {/* Floating In-Canvas Simulation Dock (Process Discovery) */}
+          {activeView === 'discovery' && isSimulationOpen && (
+            <SimulationTimelineController
+              isPlaying={isPlaying}
+              onTogglePlay={() => {
+                if (!isPlaying && simulationTime >= simBounds.maxTime) {
+                  setSimulationTime(simBounds.minTime);
+                }
+                setIsPlaying((p) => !p);
+              }}
+              onReset={() => {
+                setIsPlaying(false);
+                setSimulationTime(simBounds.minTime);
+              }}
+              currentTime={simulationTime}
+              minTime={simBounds.minTime}
+              maxTime={simBounds.maxTime}
+              onSeek={setSimulationTime}
+              speed={simulationSpeed}
+              onChangeSpeed={setSimulationSpeed}
+              isLooping={isLooping}
+              onToggleLoop={() => setIsLooping((l) => !l)}
+              activeTokenCount={activeTokens.length}
+              onClose={() => setIsSimulationOpen(false)}
+              theme={theme}
+            />
+          )}
         </div>
 
         {/* Studio Hub Multi-Tab Right Drawer */}

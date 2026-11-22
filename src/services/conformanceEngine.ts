@@ -375,14 +375,36 @@ export function filterWhitelistedViolations(
       // 1. Case-level exemption
       if (w.type === 'case' && ((w.caseId && w.caseId === v.caseId) || (caseId && w.caseId === caseId))) return true;
       if (w.caseId && (w.caseId === v.caseId || (caseId && w.caseId === caseId)) && !w.ruleId && !w.sourceActivity) return true;
-      // 2. Rule-level exemption
-      if (w.ruleId && w.ruleId === v.ruleId) {
+      // 2. Pure Rule-level exemption (only when no specific activity or deviation is specified)
+      if (w.ruleId && w.ruleId === v.ruleId && !w.sourceActivity && !w.targetActivity) {
         if (!w.caseId || w.caseId === v.caseId) return true;
       }
-      // 3. Deviation-level exemption
+
+      // 3. Deviation-level exemption (sourceActivity -> targetActivity)
       if (w.sourceActivity && w.targetActivity) {
-        if (v.description.includes(w.sourceActivity) && v.description.includes(w.targetActivity)) {
-          if (!w.caseId || w.caseId === v.caseId) return true;
+        let matchesDeviation = false;
+        if (v.sourceActivity && v.targetActivity) {
+          matchesDeviation =
+            v.sourceActivity === w.sourceActivity && v.targetActivity === w.targetActivity;
+        } else {
+          matchesDeviation =
+            v.description.includes(w.sourceActivity) && v.description.includes(w.targetActivity);
+        }
+        if (matchesDeviation) {
+          if ((!w.ruleId || w.ruleId === v.ruleId) && (!w.caseId || w.caseId === v.caseId)) return true;
+        }
+      }
+
+      // 4. Single-activity exemption (mandatory, forbidden, max repetitions)
+      if (w.sourceActivity && !w.targetActivity) {
+        let matchesActivity = false;
+        if (v.sourceActivity) {
+          matchesActivity = v.sourceActivity === w.sourceActivity;
+        } else {
+          matchesActivity = v.description.includes(w.sourceActivity);
+        }
+        if (matchesActivity) {
+          if ((!w.ruleId || w.ruleId === v.ruleId) && (!w.caseId || w.caseId === v.caseId)) return true;
         }
       }
       return false;
@@ -431,6 +453,7 @@ export function evaluateRuleOnCase(
           severity: 'critical',
           timestamp: lastEv?.timestamp.toISOString(),
           resource: lastEv?.resource,
+          sourceActivity: src,
         });
       }
       break;
@@ -450,6 +473,7 @@ export function evaluateRuleOnCase(
             timestamp: ev.timestamp.toISOString(),
             activityIndex: idx,
             resource: ev.resource,
+            sourceActivity: src,
           });
         }
       }
@@ -473,6 +497,8 @@ export function evaluateRuleOnCase(
                 timestamp: ev.timestamp.toISOString(),
                 activityIndex: idx,
                 resource: nextEv.resource || ev.resource,
+                sourceActivity: src,
+                targetActivity: nextEv.activity,
               });
             }
           } else {
@@ -487,6 +513,8 @@ export function evaluateRuleOnCase(
               timestamp: ev.timestamp.toISOString(),
               activityIndex: idx,
               resource: ev.resource,
+              sourceActivity: src,
+              targetActivity: tgt,
             });
           }
         }
@@ -511,6 +539,8 @@ export function evaluateRuleOnCase(
               timestamp: ev.timestamp.toISOString(),
               activityIndex: idx,
               resource: ev.resource,
+              sourceActivity: src,
+              targetActivity: tgt,
             });
           }
         }
@@ -531,6 +561,8 @@ export function evaluateRuleOnCase(
             timestamp: trace[firstAIdx].timestamp.toISOString(),
             activityIndex: firstAIdx,
             resource: trace[firstAIdx].resource,
+            sourceActivity: src,
+            targetActivity: tgt,
           });
         }
       }
@@ -562,6 +594,8 @@ export function evaluateRuleOnCase(
                   actualDurationSeconds: deltaSec,
                   maxDurationSeconds: maxDur,
                   resource: ev.resource || activeSrc.resource,
+                  sourceActivity: src,
+                  targetActivity: tgt,
                 });
               }
               activeSrc = null; // Reset pairing window
@@ -612,6 +646,7 @@ export function evaluateRuleOnCase(
           actualDurationSeconds: count,
           maxDurationSeconds: maxLimit,
           resource: violatingEv?.resource,
+          sourceActivity: src,
         });
       }
       break;
@@ -640,6 +675,7 @@ export function evaluateRuleOnCase(
           actualDurationSeconds: count,
           maxDurationSeconds: maxLimit,
           resource: violatingEv?.resource,
+          sourceActivity: src,
         });
       }
       break;
@@ -683,6 +719,8 @@ export function evaluateRuleOnCase(
           actualDurationSeconds: count,
           maxDurationSeconds: maxLimit,
           resource: firstBreachEv?.resource,
+          sourceActivity: src,
+          targetActivity: tgt,
         });
       }
       break;
@@ -703,6 +741,8 @@ export function evaluateRuleOnCase(
             timestamp: nextEv.timestamp.toISOString(),
             activityIndex: idx + 1,
             resource: nextEv.resource || trace[idx].resource,
+            sourceActivity: src,
+            targetActivity: tgt,
           });
         }
       }
@@ -720,8 +760,14 @@ export function evaluateRuleOnCase(
 export function evaluateConformance(
   rawEvents: EventRecord[] | any[],
   rules: ConformanceRule[],
-  whitelistedExceptions?: WhitelistedException[]
+  whitelistedExceptionsOrConfig?: WhitelistedException[] | any,
+  maybeWhitelistedExceptions?: WhitelistedException[]
 ): ConformanceAuditResult {
+  const whitelistedExceptions: WhitelistedException[] | undefined = Array.isArray(whitelistedExceptionsOrConfig)
+    ? whitelistedExceptionsOrConfig
+    : Array.isArray(maybeWhitelistedExceptions)
+    ? maybeWhitelistedExceptions
+    : whitelistedExceptionsOrConfig?.whitelistedExceptions;
   const activeRules = rules.filter(isRuleActive);
   const conflictWarnings = validateRules(rules);
   const warnings = conflictWarnings.map(w => w.message);

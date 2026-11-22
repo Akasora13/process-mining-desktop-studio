@@ -141,7 +141,7 @@ assert(
   "CustomTransitionEdge must render '⚡ Parallel [AND]' badge on parallel transitions"
 );
 assert(
-  edgeContent.includes('⚠️ Deviasi ('),
+  edgeContent.includes('⚠️ Deviation (') || edgeContent.includes('⚠️ Deviasi ('),
   "CustomTransitionEdge must render deviation warning badge pill"
 );
 console.log('  [PASS] All 4 F14 visual styling assertions pass against actual component.');

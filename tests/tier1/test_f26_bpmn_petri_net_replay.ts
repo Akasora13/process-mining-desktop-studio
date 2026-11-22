@@ -737,7 +737,7 @@ test(SUITE_F14, 'T1.26.14.1 - TransitionEdgeData correctly reflects isDeviating,
     "CustomTransitionEdge must render '⚡ Parallel [AND]' badge on parallel transitions"
   );
   assert(
-    edgeContent.includes('⚠️ Deviasi ('),
+    edgeContent.includes('⚠️ Deviation (') || edgeContent.includes('⚠️ Deviasi ('),
     "CustomTransitionEdge must render deviation warning badge pill"
   );
 });

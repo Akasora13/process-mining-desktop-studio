@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import {
   ShieldCheck,
   Plus,
@@ -14,6 +14,13 @@ import {
   X,
   Download,
   GitCommit,
+  PanelLeftClose,
+  PanelLeft,
+  LayoutDashboard,
+  BarChart3,
+  Maximize2,
+  Minimize2,
+  Compass,
 } from 'lucide-react';
 
 import type {
@@ -24,7 +31,9 @@ import type {
   RuleViolation,
   WhitelistedException,
   BaselineVersionSnapshot,
+  RankedProblemFinding,
 } from '../../types/conformance';
+import { isRuleActive } from '../../types/conformance';
 import type { EventRecord, FilterCriteria, TraceVariant } from '../../types/processMining';
 import type {
   ReferenceModelType,
@@ -33,6 +42,7 @@ import type {
   GoldenVariantReference,
   StructuralDeviationEdge,
 } from '../../types/bpmn';
+import { buildGoldenVariantGraph } from '../../utils/bpmnLayout';
 import type { BpmnLayoutNode, BpmnLayoutEdge } from '../../utils/bpmnLayout';
 import { evaluateConformance } from '../../services/tauriApi';
 import {
@@ -45,6 +55,10 @@ import {
 import { synthesizeBaselineModelFromCompliantTraces } from '../../services/conformanceEngine';
 import { validateRules } from '../../utils/ruleValidator';
 import { useResizableWidth } from '../../hooks/useResizableWidth';
+import {
+  computeConformanceOverviewSummary,
+  computeRankedProblemFindings,
+} from '../../utils/conformanceAnalytics';
 
 import ZeroBaselineCleanSlate from './ZeroBaselineCleanSlate';
 import ConflictWarningBanner from './ConflictWarningBanner';
@@ -59,8 +73,11 @@ import ConformanceOnboardingModal from './ConformanceOnboardingModal';
 import { WhitelistCuratorModal } from './WhitelistCuratorModal';
 import { VersionCommitModal } from './VersionCommitModal';
 import { VersionHistoryPopover } from './VersionHistoryPopover';
+import { ConformanceOverviewDashboard } from './ConformanceOverviewDashboard';
+import { RankedProblemTracker } from './RankedProblemTracker';
 
-export type PaneLayout = 'split' | 'canvas-fullscreen' | 'diagnostics-fullscreen';
+export type ConformanceViewMode = 'canvas' | 'overview' | 'problems';
+export type PaneLayout = 'split' | 'diagnostics-fullscreen';
 
 export interface ConformanceStudioProps {
   rules: ConformanceRule[];
@@ -167,13 +184,53 @@ export const ConformanceStudio: React.FC<ConformanceStudioProps> = ({
   const isDark = theme === 'dark';
 
   // ---------------------------------------------------------------------------
-  // Resizable Conformance Drawer Hook
+  // Resizable Conformance Left Sidebar & Slide-over Drawer Hooks
   // ---------------------------------------------------------------------------
   const {
     width: drawerWidth,
     isResizing: isDrawerResizing,
     startResizing: startDrawerResizing,
   } = useResizableWidth('pm_conformance_drawer_width', 640, 380, 960, 'left');
+
+  const {
+    width: sidebarWidth,
+    isResizing: isSidebarResizing,
+    startResizing: startSidebarResizing,
+  } = useResizableWidth('kiln:conformance:sidebar-width', 280, 220, 460, 'right');
+
+  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('kiln:conformance:sidebar-collapsed') === 'true';
+    } catch {
+      return false;
+    }
+  });
+
+  const toggleSidebar = useCallback(() => {
+    setIsSidebarCollapsed((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('kiln:conformance:sidebar-collapsed', String(next));
+      } catch {}
+      return next;
+    });
+  }, []);
+
+  const [viewMode, setViewMode] = useState<ConformanceViewMode>(() => {
+    try {
+      const saved = localStorage.getItem('kiln:conformance:view-mode');
+      if (saved === 'canvas' || saved === 'overview' || saved === 'problems') {
+        return saved as ConformanceViewMode;
+      }
+    } catch {}
+    return 'canvas';
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('kiln:conformance:view-mode', viewMode);
+    } catch {}
+  }, [viewMode]);
 
   // ---------------------------------------------------------------------------
   // Governance & Forensic Whitelisting State
@@ -227,6 +284,21 @@ export const ConformanceStudio: React.FC<ConformanceStudioProps> = ({
       setCurrentVersionNumber((prev) => (prev > maxVer ? prev : maxVer));
     }
   }, [baselineVersions]);
+
+  // ---------------------------------------------------------------------------
+  // Feature 33: Canvas Case Inspection & Auto-Whitelist Toast State
+  // ---------------------------------------------------------------------------
+  const [canvasInspectedCaseId, setCanvasInspectedCaseId] = useState<string | null>(null);
+  const [toast, setToast] = useState<{
+    visible: boolean;
+    message: string;
+    exceptionId: string;
+  }>({
+    visible: false,
+    message: '',
+    exceptionId: '',
+  });
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // ---------------------------------------------------------------------------
   // 3-Way Reference Model State
@@ -435,12 +507,18 @@ export const ConformanceStudio: React.FC<ConformanceStudioProps> = ({
   }, [bpmnReplayResult, onFocusDeviatingEdge]);
 
   const handleSelectCaseTrace = useCallback((caseId: string) => {
+    if (!caseId) {
+      setSelectedCaseTrace(null);
+      setCanvasInspectedCaseId(null);
+      return;
+    }
     const caseEvents = events.filter((e) => e.case_id === caseId);
     if (caseEvents.length > 0) {
       setSelectedCaseTrace(caseEvents.map((e) => e.activity));
     } else {
       setSelectedCaseTrace([caseId]);
     }
+    setCanvasInspectedCaseId(caseId);
   }, [events]);
 
   const handleSelectGateway = useCallback((gatewayId: string) => {
@@ -464,9 +542,12 @@ export const ConformanceStudio: React.FC<ConformanceStudioProps> = ({
   const [activeDrawer, setActiveDrawer] = useState<'rules' | 'cases' | 'diagnostics' | null>(null);
   const [isOnboardingOpen, setIsOnboardingOpen] = useState<boolean>(false);
   const [caseRosterFilterRuleId, setCaseRosterFilterRuleId] = useState<string>('all');
+  const [investigatingProblem, setInvestigatingProblem] = useState<RankedProblemFinding | null>(null);
+  const [investigationNotice, setInvestigationNotice] = useState<string | null>(null);
   const [synthesizedGraph, setSynthesizedGraph] = useState<{ nodes: BpmnLayoutNode[]; edges: BpmnLayoutEdge[] } | null>(null);
   const [drawerPreselectedActivity, setDrawerPreselectedActivity] = useState<string | null>(null);
   const [paneLayout, setPaneLayout] = useState<PaneLayout>('split');
+  const [isDrawerMaximized, setIsDrawerMaximized] = useState<boolean>(false);
 
   // ---------------------------------------------------------------------------
   // BPMN Graph Parsing for ReferenceModelCanvas
@@ -554,24 +635,178 @@ export const ConformanceStudio: React.FC<ConformanceStudioProps> = ({
   const isLoading = externalIsLoading !== undefined ? externalIsLoading : internalLoading;
   const conflictWarnings = useMemo(() => validateRules(rules), [rules]);
 
-  const executeEvaluation = useCallback(async () => {
-    if (events.length === 0 || rules.length === 0) {
-      setInternalResult(null);
+  // Executive Overview Summary & Ranked Problem Findings
+  const totalCasesCount = useMemo(() => {
+    if (totalDatasetCases !== undefined && totalDatasetCases > 0) return totalDatasetCases;
+    if (events.length > 0) return new Set(events.map((e) => e.case_id)).size;
+    return 0;
+  }, [totalDatasetCases, events]);
+
+  const summary = useMemo(() => {
+    const baseAuditResult: ConformanceAuditResult = auditResult ?? {
+      overallFitness: 1.0,
+      overallFitnessScore: 100.0,
+      totalCases: totalCasesCount,
+      compliantCases: totalCasesCount,
+      compliantCasesCount: totalCasesCount,
+      nonCompliantCases: 0,
+      nonCompliantCasesCount: 0,
+      activeRulesCount: rules.filter(isRuleActive).length,
+      totalViolations: 0,
+      totalViolationsCount: 0,
+      ruleResults: [],
+      ruleEvaluations: [],
+      caseAuditRecords: [],
+      caseRecords: [],
+      warnings: [],
+    };
+    return computeConformanceOverviewSummary(baseAuditResult, events, rules, whitelistedExceptions);
+  }, [auditResult, events, rules, whitelistedExceptions, totalCasesCount]);
+
+  const rankedProblems = useMemo(() => {
+    if (!auditResult && !bpmnReplayResult) return [];
+    const baseAuditResult: ConformanceAuditResult = auditResult ?? {
+      overallFitness: 1.0,
+      overallFitnessScore: 100.0,
+      totalCases: totalCasesCount,
+      compliantCases: totalCasesCount,
+      compliantCasesCount: totalCasesCount,
+      nonCompliantCases: 0,
+      nonCompliantCasesCount: 0,
+      activeRulesCount: rules.filter(isRuleActive).length,
+      totalViolations: 0,
+      totalViolationsCount: 0,
+      ruleResults: [],
+      ruleEvaluations: [],
+      caseAuditRecords: [],
+      caseRecords: [],
+      warnings: [],
+    };
+    return computeRankedProblemFindings(baseAuditResult, events, rules, whitelistedExceptions, {
+      bpmnReplayResult,
+    });
+  }, [auditResult, events, rules, whitelistedExceptions, totalCasesCount, bpmnReplayResult]);
+
+  const handleLocateOnCanvas = useCallback(
+    (sourceActivity?: string, targetActivity?: string) => {
+      setViewMode('canvas');
+      setActiveDrawer(null);
+
+      if (sourceActivity && targetActivity) {
+        setSelectedDeviationEdge({
+          source: sourceActivity,
+          target: targetActivity,
+          caseCount: 1,
+          sampleCaseIds: [],
+        });
+        onFocusDeviatingEdge?.(sourceActivity, targetActivity);
+      } else if (sourceActivity) {
+        setSelectedCaseTrace([sourceActivity]);
+      }
+    },
+    [onFocusDeviatingEdge]
+  );
+
+  const handleViewCases = useCallback(
+    (_caseIds: string[]) => {
+      setCaseRosterFilterRuleId('all');
+      setActiveDrawer('cases');
+      setViewMode('canvas');
+    },
+    []
+  );
+
+  const handleInvestigateFinding = useCallback(
+    (finding: RankedProblemFinding) => {
+      setInvestigatingProblem(finding);
+      setInvestigationNotice(null);
+
+      // Case A: Model Alignment finding (BPMN / Golden Variant deviations lack a ruleId).
+      // Declarative rules always carry a valid ruleId and must route to Case Audit Roster ('cases').
+      const isModelAlignment =
+        !finding.ruleId ||
+        ((referenceType === 'bpmn' || referenceType === 'golden_variant') && !finding.ruleId);
+
+      if (isModelAlignment) {
+        setViewMode('canvas');
+        setActiveDrawer('diagnostics');
+
+        // Focus canvas edge if source & target exist
+        if (finding.sourceActivity && finding.targetActivity) {
+          setSelectedDeviationEdge({
+            source: finding.sourceActivity,
+            target: finding.targetActivity,
+            caseCount: finding.affectedCaseCount,
+            sampleCaseIds: finding.affectedCaseIds,
+          });
+          onFocusDeviatingEdge?.(finding.sourceActivity, finding.targetActivity);
+        } else if (finding.sourceActivity || finding.id.startsWith('bpmn_unmapped_')) {
+          // Unmapped activity: show alert banner and focus canvas trace if available
+          if (finding.sourceActivity) {
+            setSelectedCaseTrace([finding.sourceActivity]);
+          }
+          setInvestigationNotice(
+            `Investigation: Activity '${finding.sourceActivity || finding.title}' is an unmapped procedure outside the official SOP diagram. Check the case drawer for execution details.`
+          );
+        }
+      } else {
+        // Case B: SOP Declarative Rule finding
+        setViewMode('canvas');
+        setActiveDrawer('cases');
+        setCaseRosterFilterRuleId(finding.ruleId || 'all');
+        if (finding.sourceActivity && finding.targetActivity) {
+          setSelectedDeviationEdge({
+            source: finding.sourceActivity,
+            target: finding.targetActivity,
+            caseCount: finding.affectedCaseCount,
+            sampleCaseIds: finding.affectedCaseIds,
+          });
+          onFocusDeviatingEdge?.(finding.sourceActivity, finding.targetActivity);
+        } else if (finding.sourceActivity) {
+          setSelectedCaseTrace([finding.sourceActivity]);
+        }
+      }
+    },
+    [referenceType, onFocusDeviatingEdge]
+  );
+
+  const canvasInspectedActivities = useMemo<string[] | null>(() => {
+    if (!canvasInspectedCaseId) return null;
+    const list = events.filter((e) => e.case_id === canvasInspectedCaseId);
+    list.sort((a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime());
+    return list.map((e) => e.activity);
+  }, [canvasInspectedCaseId, events]);
+
+  const canvasInspectedViolationsCount = useMemo(() => {
+    if (!canvasInspectedCaseId || !auditResult) return 0;
+    const rec = (auditResult.caseAuditRecords || auditResult.caseRecords || []).find(
+      (c) => c.caseId === canvasInspectedCaseId
+    );
+    return rec?.violations?.length || 0;
+  }, [canvasInspectedCaseId, auditResult]);
+
+  const executeEvaluation = useCallback(
+    async (customExceptions?: WhitelistedException[]) => {
+      if (events.length === 0 || rules.length === 0) {
+        setInternalResult(null);
+        setEvaluationError(null);
+        return;
+      }
+      setInternalLoading(true);
       setEvaluationError(null);
-      return;
-    }
-    setInternalLoading(true);
-    setEvaluationError(null);
-    try {
-      const result = await evaluateConformance(events, rules, undefined, whitelistedExceptions);
-      setInternalResult(result);
-    } catch (err) {
-      console.error('Conformance evaluation failed:', err);
-      setEvaluationError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setInternalLoading(false);
-    }
-  }, [events, rules, whitelistedExceptions]);
+      try {
+        const excToUse = customExceptions !== undefined ? customExceptions : whitelistedExceptions;
+        const result = await evaluateConformance(events, rules, undefined, excToUse);
+        setInternalResult(result);
+      } catch (err) {
+        console.error('Conformance evaluation failed:', err);
+        setEvaluationError(err instanceof Error ? err.message : String(err));
+      } finally {
+        setInternalLoading(false);
+      }
+    },
+    [events, rules, whitelistedExceptions]
+  );
 
   useEffect(() => {
     if (externalAuditResult === undefined && referenceType === 'rules') {
@@ -582,12 +817,144 @@ export const ConformanceStudio: React.FC<ConformanceStudioProps> = ({
   // ---------------------------------------------------------------------------
   // Whitelist & Baseline Version Handlers
   // ---------------------------------------------------------------------------
+  const handleAutoWhitelistViolation = useCallback(
+    (target: {
+      caseId?: string;
+      ruleId?: string;
+      sourceActivity?: string;
+      targetActivity?: string;
+      description?: string;
+    }) => {
+      const exceptionId = `exc_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+      const isDeviation = Boolean(target.sourceActivity && target.targetActivity);
+      const isRule = Boolean(target.ruleId);
+      const newExc: WhitelistedException = {
+        id: exceptionId,
+        type: isDeviation ? 'deviation' : isRule ? 'rule' : 'case',
+        caseId: target.caseId,
+        ruleId: target.ruleId,
+        sourceActivity: target.sourceActivity,
+        targetActivity: target.targetActivity,
+        reason:
+          target.description ||
+          `Auto-whitelisted exception for ${target.ruleId || target.sourceActivity || target.caseId || 'violation'}`,
+        approvedBy: 'Lead Auditor',
+        approvedAt: new Date().toISOString(),
+      };
+
+      const next = [newExc, ...whitelistedExceptions];
+      updateWhitelistedExceptions(next);
+      void executeEvaluation(next);
+
+      setToast({
+        visible: true,
+        message: target.caseId
+          ? `Violation whitelisted for Case ${target.caseId}`
+          : `Rule exception whitelisted globally`,
+        exceptionId,
+      });
+
+      if (toastTimerRef.current) {
+        clearTimeout(toastTimerRef.current);
+      }
+      toastTimerRef.current = setTimeout(() => {
+        setToast((prev) => ({ ...prev, visible: false }));
+        toastTimerRef.current = null;
+      }, 5000);
+    },
+    [whitelistedExceptions, updateWhitelistedExceptions, executeEvaluation]
+  );
+
+  const handleUndoWhitelist = useCallback(
+    (exceptionId: string) => {
+      const next = whitelistedExceptions.filter((e) => e.id !== exceptionId);
+      updateWhitelistedExceptions(next);
+      void executeEvaluation(next);
+      setToast((prev) => ({ ...prev, visible: false }));
+      if (toastTimerRef.current) {
+        clearTimeout(toastTimerRef.current);
+        toastTimerRef.current = null;
+      }
+    },
+    [whitelistedExceptions, updateWhitelistedExceptions, executeEvaluation]
+  );
+
+  const handleAdoptActivityToBaseline = useCallback(
+    (activityName: string) => {
+      const currentNodes: BpmnLayoutNode[] =
+        referenceType === 'synthesized_baseline' && synthesizedGraph?.nodes
+          ? [...synthesizedGraph.nodes]
+          : bpmnGraph.nodes.length > 0
+          ? [...bpmnGraph.nodes]
+          : selectedGoldenVariant
+          ? [...buildGoldenVariantGraph(selectedGoldenVariant.activities).nodes]
+          : [];
+      const currentEdges: BpmnLayoutEdge[] =
+        referenceType === 'synthesized_baseline' && synthesizedGraph?.edges
+          ? [...synthesizedGraph.edges]
+          : bpmnGraph.edges.length > 0
+          ? [...bpmnGraph.edges]
+          : selectedGoldenVariant
+          ? [...buildGoldenVariantGraph(selectedGoldenVariant.activities).edges]
+          : [];
+
+      const sanitize = (s: string) => s.replace(/[^a-zA-Z0-9_]/g, '_');
+      const newNodeId = `task_${sanitize(activityName)}_${Date.now().toString(36).slice(2, 6)}`;
+      const newNode: BpmnLayoutNode = { id: newNodeId, label: activityName, kind: 'task' };
+      currentNodes.push(newNode);
+
+      // Connect to adjacent sequence from canvasInspectedActivities if available
+      if (canvasInspectedActivities && canvasInspectedActivities.length > 0) {
+        const idx = canvasInspectedActivities.indexOf(activityName);
+        if (idx > 0) {
+          const predAct = canvasInspectedActivities[idx - 1];
+          const predNode = currentNodes.find(
+            (n) => n.label.trim().toLowerCase() === predAct.trim().toLowerCase()
+          );
+          if (predNode) {
+            currentEdges.push({
+              id: `flow_${predNode.id}_${newNodeId}_${Date.now()}`,
+              source: predNode.id,
+              target: newNodeId,
+            });
+          }
+        }
+        if (idx !== -1 && idx < canvasInspectedActivities.length - 1) {
+          const succAct = canvasInspectedActivities[idx + 1];
+          const succNode = currentNodes.find(
+            (n) => n.label.trim().toLowerCase() === succAct.trim().toLowerCase()
+          );
+          if (succNode) {
+            currentEdges.push({
+              id: `flow_${newNodeId}_${succNode.id}_${Date.now()}`,
+              source: newNodeId,
+              target: succNode.id,
+            });
+          }
+        }
+      }
+
+      setSynthesizedGraph({ nodes: currentNodes, edges: currentEdges });
+      setReferenceType('synthesized_baseline');
+      void executeEvaluation();
+    },
+    [
+      referenceType,
+      synthesizedGraph,
+      bpmnGraph,
+      selectedGoldenVariant,
+      canvasInspectedActivities,
+      executeEvaluation,
+    ]
+  );
+
   const handleRevokeException = useCallback(
     (id: string) => {
       const next = whitelistedExceptions.filter((e) => e.id !== id);
       updateWhitelistedExceptions(next);
+      void executeEvaluation(next);
     },
-    [whitelistedExceptions, updateWhitelistedExceptions]
+    [whitelistedExceptions, updateWhitelistedExceptions, executeEvaluation]
   );
 
   const handleAddException = useCallback(
@@ -599,25 +966,32 @@ export const ConformanceStudio: React.FC<ConformanceStudioProps> = ({
       };
       const next = [...whitelistedExceptions, newExc];
       updateWhitelistedExceptions(next);
+      void executeEvaluation(next);
     },
-    [whitelistedExceptions, updateWhitelistedExceptions]
+    [whitelistedExceptions, updateWhitelistedExceptions, executeEvaluation]
+  );
+
+  const handleWhitelistFinding = useCallback(
+    (finding: RankedProblemFinding) => {
+      handleAutoWhitelistViolation({
+        ruleId: finding.ruleId,
+        sourceActivity: finding.sourceActivity,
+        targetActivity: finding.targetActivity,
+        description: finding.title,
+      });
+    },
+    [handleAutoWhitelistViolation]
   );
 
   const handleWhitelistCase = useCallback(
     (caseId: string) => {
       if (whitelistedExceptions.some((e) => e.type === 'case' && e.caseId === caseId)) return;
-      const newExc: WhitelistedException = {
-        id: `exc_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-        type: 'case',
+      handleAutoWhitelistViolation({
         caseId,
-        reason: 'Forensic audit case exemption granted from audit roster',
-        approvedBy: 'Compliance Auditor',
-        approvedAt: new Date().toISOString(),
-      };
-      const next = [...whitelistedExceptions, newExc];
-      updateWhitelistedExceptions(next);
+        description: `Forensic audit case exemption granted from audit roster for Case ${caseId}`,
+      });
     },
-    [whitelistedExceptions, updateWhitelistedExceptions]
+    [whitelistedExceptions, handleAutoWhitelistViolation]
   );
 
   const handleCommitVersionSnapshot = useCallback(
@@ -787,6 +1161,7 @@ export const ConformanceStudio: React.FC<ConformanceStudioProps> = ({
 
   const handleInspectTrace = (caseId: string) => {
     setInspectingCaseId(caseId);
+    setCanvasInspectedCaseId(caseId);
     if (bpmnReplayResult && onFocusDeviatingEdge) {
       const devEdge = bpmnReplayResult.deviatingEdges.find((e) =>
         e.sampleCaseIds.includes(caseId)
@@ -862,15 +1237,55 @@ export const ConformanceStudio: React.FC<ConformanceStudioProps> = ({
   // ---------------------------------------------------------------------------
   return (
     <div className="flex-1 flex flex-col h-full overflow-hidden bg-slate-50 dark:bg-slate-950 select-none">
-      {/* ── Top Unified Command Bar ────────────────────────────────────────── */}
+      {/* ── Top Unified Command Bar (Minimal Consolidated Header) ───────────── */}
       <header
-        className={`px-4 sm:px-6 py-2.5 border-b flex flex-wrap items-center justify-between gap-3 shrink-0 z-30 transition-colors ${
-          isDark ? 'bg-slate-900/90 border-slate-800' : 'bg-white border-slate-200 shadow-xs'
+        className={`px-4 sm:px-6 py-2 border-b flex flex-wrap items-center justify-between gap-3 shrink-0 z-30 transition-colors ${
+          isDark ? 'bg-slate-900/95 border-slate-800' : 'bg-white border-slate-200 shadow-xs'
         }`}
       >
-        {/* Left: Mode Toggle & Model Identity Chip */}
-        <div className="flex items-center gap-3">
-          {/* Mode Switcher: Audit View vs Model Editor */}
+        {/* Left: Sidebar Toggle, Model Identity Chip & Viewport Switcher */}
+        <div className="flex items-center gap-2.5">
+          {/* Sidebar Toggle Button */}
+          <button
+            type="button"
+            onClick={toggleSidebar}
+            title={isSidebarCollapsed ? 'Expand Conformance Studio Navigation Sidebar' : 'Collapse Sidebar'}
+            aria-label={isSidebarCollapsed ? 'Expand Sidebar' : 'Collapse Sidebar'}
+            className={`p-1.5 rounded-lg border text-xs font-semibold cursor-pointer transition-colors ${
+              isDark
+                ? 'border-slate-800 bg-slate-800/80 hover:bg-slate-700 text-slate-300'
+                : 'border-slate-200 bg-slate-100 hover:bg-slate-200 text-slate-700'
+            }`}
+          >
+            {isSidebarCollapsed ? (
+              <PanelLeft className="w-4 h-4 text-cyan-400" />
+            ) : (
+              <PanelLeftClose className="w-4 h-4 text-cyan-400" />
+            )}
+          </button>
+
+          {/* Active Model Identity Chip */}
+          <div
+            className={`hidden sm:flex items-center gap-2 px-2.5 py-1.5 rounded-xl border text-xs ${
+              isDark
+                ? 'bg-slate-800/80 border-slate-700 text-slate-200'
+                : 'bg-slate-100 border-slate-200 text-slate-800'
+            }`}
+            title={`Active Reference Model: ${activeModelTitle}`}
+          >
+            <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+            <span className="font-semibold truncate max-w-[160px]">{activeModelTitle}</span>
+            <button
+              type="button"
+              onClick={() => setIsOnboardingOpen(true)}
+              className="ml-1 text-[11px] font-bold text-blue-500 hover:text-blue-600 dark:hover:text-blue-400 cursor-pointer underline"
+              title="Change or reconfigure reference model"
+            >
+              Change
+            </button>
+          </div>
+
+          {/* Segmented View Switcher Control */}
           <div
             className={`p-0.5 rounded-xl border flex items-center ${
               isDark ? 'bg-slate-950 border-slate-800' : 'bg-slate-100 border-slate-200'
@@ -878,213 +1293,134 @@ export const ConformanceStudio: React.FC<ConformanceStudioProps> = ({
           >
             <button
               type="button"
-              onClick={() => setCanvasMode('audit')}
+              onClick={() => setViewMode('canvas')}
+              title="Reference Model Canvas View"
               className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition-all flex items-center gap-1.5 ${
-                canvasMode === 'audit'
+                viewMode === 'canvas'
                   ? isDark
-                    ? 'bg-slate-800 text-sky-400 shadow-sm'
+                    ? 'bg-slate-800 text-cyan-400 shadow-sm'
                     : 'bg-white text-blue-600 shadow-sm'
                   : 'text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
               }`}
             >
-              <ShieldCheck className="w-3.5 h-3.5" />
-              Audit View
+              <LayoutDashboard className="w-3.5 h-3.5" />
+              <span>Canvas</span>
             </button>
             <button
               type="button"
-              onClick={() => setCanvasMode('editor')}
+              onClick={() => setViewMode('overview')}
+              title="Executive Conformance Overview Dashboard"
               className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition-all flex items-center gap-1.5 ${
-                canvasMode === 'editor'
+                viewMode === 'overview'
                   ? isDark
-                    ? 'bg-slate-800 text-sky-400 shadow-sm'
+                    ? 'bg-slate-800 text-cyan-400 shadow-sm'
                     : 'bg-white text-blue-600 shadow-sm'
                   : 'text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
               }`}
             >
-              <Columns className="w-3.5 h-3.5" />
-              Model Editor
+              <BarChart3 className="w-3.5 h-3.5" />
+              <span>Overview</span>
             </button>
-          </div>
-
-          {/* Active Model Identity Chip */}
-          <div
-            className={`hidden sm:flex items-center gap-2 px-3 py-1.5 rounded-xl border text-xs ${
-              isDark
-                ? 'bg-slate-800/80 border-slate-700 text-slate-200'
-                : 'bg-slate-100 border-slate-200 text-slate-800'
-            }`}
-          >
-            <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-            <span className="font-semibold truncate max-w-[180px]">{activeModelTitle}</span>
             <button
               type="button"
-              onClick={() => setIsOnboardingOpen(true)}
-              className="ml-1 text-[11px] font-bold text-blue-500 hover:text-blue-600 dark:hover:text-blue-400 cursor-pointer underline"
-            >
-              Change
-            </button>
-          </div>
-
-          {/* Baseline Version Chip & History Popover */}
-          <div className="relative">
-            <button
-              type="button"
-              onClick={() => setIsVersionHistoryOpen((prev) => !prev)}
-              className={`px-2.5 py-1.5 rounded-xl border text-xs font-semibold cursor-pointer transition-colors flex items-center gap-1.5 ${
-                isDark
-                  ? 'border-indigo-900/60 bg-indigo-950/40 hover:bg-indigo-900/50 text-indigo-300'
-                  : 'border-indigo-200 bg-indigo-50/70 hover:bg-indigo-100 text-indigo-700'
+              onClick={() => setViewMode('problems')}
+              title="Ranked Problem & Urgency Tracker"
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition-all flex items-center gap-1.5 ${
+                viewMode === 'problems'
+                  ? isDark
+                    ? 'bg-slate-800 text-cyan-400 shadow-sm'
+                    : 'bg-white text-blue-600 shadow-sm'
+                  : 'text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
               }`}
-              title="View Baseline Version Snapshots & Rollback"
             >
-              <GitCommit className="w-3.5 h-3.5 text-indigo-500" />
-              <span>v{currentVersionNumber}</span>
-              <span className="text-[10px] opacity-75 font-normal">(Active)</span>
+              <AlertTriangle className="w-3.5 h-3.5 text-rose-500" />
+              <span>Problems</span>
+              {rankedProblems.length > 0 && (
+                <span className="ml-0.5 px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-rose-500/20 text-rose-400">
+                  {rankedProblems.length}
+                </span>
+              )}
             </button>
-            <VersionHistoryPopover
-              isOpen={isVersionHistoryOpen}
-              onClose={() => setIsVersionHistoryOpen(false)}
-              versions={baselineVersions}
-              currentVersionNumber={currentVersionNumber}
-              onRollback={handleRollbackVersion}
-              onOpenCommitModal={() => setIsVersionCommitModalOpen(true)}
-              theme={theme}
-            />
           </div>
-
-          {/* Commit Baseline Snapshot Button */}
-          <button
-            type="button"
-            onClick={() => setIsVersionCommitModalOpen(true)}
-            className={`px-2.5 py-1.5 rounded-xl border text-xs font-semibold cursor-pointer transition-colors flex items-center gap-1.5 ${
-              isDark
-                ? 'border-slate-700 bg-slate-800 hover:bg-slate-700 text-slate-200'
-                : 'border-slate-300 bg-white hover:bg-slate-50 text-slate-700'
-            }`}
-            title="Freeze current baseline state into an audited version snapshot"
-          >
-            <GitCommit className="w-3.5 h-3.5 text-indigo-400" />
-            <span className="hidden md:inline">Commit Baseline</span>
-          </button>
-
-          {/* Whitelisted Exceptions Curator Button */}
-          <button
-            type="button"
-            onClick={() => setIsWhitelistModalOpen(true)}
-            className={`px-2.5 py-1.5 rounded-xl border text-xs font-semibold cursor-pointer transition-colors flex items-center gap-1.5 ${
-              whitelistedExceptions.length > 0
-                ? isDark
-                  ? 'border-amber-500/40 bg-amber-500/10 text-amber-400 hover:bg-amber-500/20'
-                  : 'border-amber-300 bg-amber-50 text-amber-700 hover:bg-amber-100'
-                : isDark
-                ? 'border-slate-700 bg-slate-800 hover:bg-slate-700 text-slate-300'
-                : 'border-slate-200 bg-white hover:bg-slate-50 text-slate-700'
-            }`}
-            title="Curate whitelisted audit exceptions without fitness penalties"
-          >
-            <ShieldCheck className="w-3.5 h-3.5 text-amber-500" />
-            <span>Whitelist ({whitelistedExceptions.length})</span>
-          </button>
         </div>
 
-        {/* Center / Right Actions */}
+        {/* Right: Mode Toggle (Audit vs Editor), Baseline Version, Add Rule, Print PDF */}
         <div className="flex items-center gap-2">
-          {/* Synthesize Baseline Button */}
-          <button
-            type="button"
-            onClick={handleSynthesizeBaseline}
-            className="px-3 py-1.5 rounded-xl text-xs font-semibold text-white bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 shadow-xs cursor-pointer transition-all flex items-center gap-1.5"
-            title="Synthesize workflow DAG from 100% compliant cohort"
-          >
-            <Sparkles className="w-3.5 h-3.5" />
-            Synthesize Baseline
-          </button>
-
-          {/* Export BPMN XML Button */}
-          <button
-            type="button"
-            onClick={handleExportBpmnXml}
-            className={`px-3 py-1.5 rounded-xl text-xs font-semibold border cursor-pointer transition-colors flex items-center gap-1.5 ${
-              isDark
-                ? 'border-slate-700 bg-slate-800 hover:bg-slate-700 text-slate-200'
-                : 'border-slate-300 bg-white hover:bg-slate-50 text-slate-700'
-            }`}
-            title="Export reference model as OMG BPMN 2.0 XML"
-          >
-            <Download className="w-3.5 h-3.5 text-indigo-500" />
-            Export BPMN
-          </button>
-
-          {/* Drawer Toggles */}
-          <div className="flex items-center gap-1 border-l border-slate-200 dark:border-slate-800 pl-2">
-            <button
-              type="button"
-              onClick={() => setActiveDrawer(activeDrawer === 'rules' ? null : 'rules')}
-              className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer flex items-center gap-1.5 ${
-                activeDrawer === 'rules'
-                  ? isDark
-                    ? 'bg-blue-950/80 border border-blue-500 text-blue-300'
-                    : 'bg-blue-50 border border-blue-400 text-blue-700'
-                  : isDark
-                  ? 'border border-slate-700 bg-slate-800 text-slate-300 hover:bg-slate-750'
-                  : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+          {viewMode === 'canvas' && (
+            <div
+              className={`p-0.5 rounded-xl border flex items-center mr-1 ${
+                isDark ? 'bg-slate-950 border-slate-800' : 'bg-slate-100 border-slate-200'
               }`}
             >
-              <SlidersHorizontal className="w-3.5 h-3.5 text-blue-500" />
-              SOP Rules ({rules.length})
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                setCaseRosterFilterRuleId('all');
-                setActiveDrawer(activeDrawer === 'cases' ? null : 'cases');
-              }}
-              className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer flex items-center gap-1.5 ${
-                activeDrawer === 'cases'
-                  ? isDark
-                    ? 'bg-emerald-950/80 border border-emerald-500 text-emerald-300'
-                    : 'bg-emerald-50 border border-emerald-400 text-emerald-700'
-                  : isDark
-                  ? 'border border-slate-700 bg-slate-800 text-slate-300 hover:bg-slate-750'
-                  : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
-              }`}
-            >
-              <Users className="w-3.5 h-3.5 text-emerald-500" />
-              Case Roster
-            </button>
-
-            {(referenceType === 'bpmn' || referenceType === 'golden_variant' || bpmnReplayResult) && (
               <button
                 type="button"
-                onClick={() => setActiveDrawer(activeDrawer === 'diagnostics' ? null : 'diagnostics')}
-                className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer flex items-center gap-1.5 ${
-                  activeDrawer === 'diagnostics'
+                onClick={() => setCanvasMode('audit')}
+                title="Audit mode with compliance overlays"
+                className={`px-2.5 py-1 rounded-lg text-xs font-semibold cursor-pointer transition-all flex items-center gap-1 ${
+                  canvasMode === 'audit'
                     ? isDark
-                      ? 'bg-indigo-950/80 border border-indigo-500 text-indigo-300'
-                      : 'bg-indigo-50 border border-indigo-400 text-indigo-700'
-                    : isDark
-                    ? 'border border-slate-700 bg-slate-800 text-slate-300 hover:bg-slate-750'
-                    : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                      ? 'bg-slate-800 text-sky-400 shadow-sm'
+                      : 'bg-white text-blue-600 shadow-sm'
+                    : 'text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
                 }`}
               >
-                <RefreshCw className="w-3.5 h-3.5 text-indigo-500" />
-                Diagnostics
+                <ShieldCheck className="w-3.5 h-3.5" />
+                <span>Audit</span>
               </button>
-            )}
-          </div>
+              <button
+                type="button"
+                onClick={() => setCanvasMode('editor')}
+                title="Model editor mode for visual rule editing"
+                className={`px-2.5 py-1 rounded-lg text-xs font-semibold cursor-pointer transition-all flex items-center gap-1 ${
+                  canvasMode === 'editor'
+                    ? isDark
+                      ? 'bg-slate-800 text-sky-400 shadow-sm'
+                      : 'bg-white text-blue-600 shadow-sm'
+                    : 'text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
+                }`}
+              >
+                <Columns className="w-3.5 h-3.5" />
+                <span>Editor</span>
+              </button>
+            </div>
+          )}
 
-          {/* Quick Add Rule */}
+          {/* Baseline Version Chip */}
+          <button
+            type="button"
+            onClick={() => setIsVersionHistoryOpen((prev) => !prev)}
+            className={`px-2.5 py-1.5 rounded-xl border text-xs font-semibold cursor-pointer transition-colors flex items-center gap-1.5 ${
+              isDark
+                ? 'border-indigo-900/60 bg-indigo-950/40 hover:bg-indigo-900/50 text-indigo-300'
+                : 'border-indigo-200 bg-indigo-50/70 hover:bg-indigo-100 text-indigo-700'
+            }`}
+            title="View Baseline Version Snapshots & Rollback"
+          >
+            <GitCommit className="w-3.5 h-3.5 text-indigo-500" />
+            <span>v{currentVersionNumber}</span>
+          </button>
+          <VersionHistoryPopover
+            isOpen={isVersionHistoryOpen}
+            onClose={() => setIsVersionHistoryOpen(false)}
+            versions={baselineVersions}
+            currentVersionNumber={currentVersionNumber}
+            onRollback={handleRollbackVersion}
+            onOpenCommitModal={() => setIsVersionCommitModalOpen(true)}
+            theme={theme}
+          />
+
+          {/* Add Rule Button */}
           <button
             type="button"
             onClick={() => handleOpenCreateRule()}
+            title="Create a new declarative SOP rule"
             className="px-3 py-1.5 rounded-xl text-xs font-semibold text-white bg-blue-600 hover:bg-blue-500 shadow-xs cursor-pointer transition-colors flex items-center gap-1"
           >
             <Plus className="w-3.5 h-3.5" />
-            Add Rule
+            <span className="hidden md:inline">Add Rule</span>
           </button>
 
-          {/* Export PDF Report */}
+          {/* Export PDF Report Button */}
           {auditResult && (
             <button
               type="button"
@@ -1094,7 +1430,7 @@ export const ConformanceStudio: React.FC<ConformanceStudioProps> = ({
                   ? 'border-slate-700 bg-slate-800 hover:bg-slate-700 text-slate-200'
                   : 'border-slate-300 bg-white hover:bg-slate-50 text-slate-700'
               }`}
-              title="Export Conformance PDF Report"
+              title="Export Conformance PDF Audit Report"
             >
               <Printer className="w-4 h-4 text-blue-500" />
             </button>
@@ -1121,7 +1457,431 @@ export const ConformanceStudio: React.FC<ConformanceStudioProps> = ({
           />
         </div>
       ) : (
-        <div className="relative flex-1 w-full h-full overflow-hidden">
+        <div className="flex-1 flex flex-row h-full overflow-hidden relative">
+          {/* ── Unified Left Navigation Sidebar (Resizable & Collapsible) ──── */}
+          {isSidebarCollapsed ? (
+            <aside
+              style={{ width: 56 }}
+              aria-label="Conformance Navigation Collapsed Sidebar"
+              className={`shrink-0 border-r flex flex-col items-center py-4 space-y-4 z-20 select-none ${
+                isDark ? 'bg-slate-900/95 border-slate-800' : 'bg-white border-slate-200'
+              }`}
+            >
+              {/* Overview Dashboard Icon */}
+              <button
+                type="button"
+                onClick={() => setViewMode('overview')}
+                title="Executive Overview Dashboard"
+                className={`p-2.5 rounded-xl transition-colors cursor-pointer ${
+                  viewMode === 'overview'
+                    ? isDark
+                      ? 'bg-cyan-500/20 text-cyan-400'
+                      : 'bg-blue-50 text-blue-600'
+                    : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800'
+                }`}
+              >
+                <BarChart3 className="w-4 h-4" />
+              </button>
+
+              {/* Problems Icon */}
+              <button
+                type="button"
+                onClick={() => setViewMode('problems')}
+                title={`Ranked Problem Findings (${rankedProblems.length})`}
+                className={`p-2.5 rounded-xl transition-colors relative cursor-pointer ${
+                  viewMode === 'problems'
+                    ? isDark
+                      ? 'bg-rose-500/20 text-rose-400'
+                      : 'bg-rose-50 text-rose-600'
+                    : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800'
+                }`}
+              >
+                <AlertTriangle className="w-4 h-4 text-rose-500" />
+                {rankedProblems.length > 0 && (
+                  <span className="w-2 h-2 rounded-full bg-rose-500 absolute top-1.5 right-1.5" />
+                )}
+              </button>
+
+              <div className="w-6 h-px bg-slate-800 my-1" />
+
+              {/* Canvas / Rules Matrix Icon */}
+              <button
+                type="button"
+                onClick={() => {
+                  setViewMode('canvas');
+                  setActiveDrawer('rules');
+                }}
+                title={`SOP Rules Matrix (${rules.length})`}
+                className={`p-2.5 rounded-xl transition-colors cursor-pointer ${
+                  activeDrawer === 'rules' && viewMode === 'canvas'
+                    ? isDark
+                      ? 'bg-blue-500/20 text-blue-400'
+                      : 'bg-blue-50 text-blue-600'
+                    : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800'
+                }`}
+              >
+                <SlidersHorizontal className="w-4 h-4 text-blue-400" />
+              </button>
+
+              {/* Case Audit Roster Icon */}
+              <button
+                type="button"
+                onClick={() => {
+                  setCaseRosterFilterRuleId('all');
+                  setInvestigatingProblem(null);
+                  setInvestigationNotice(null);
+                  setViewMode('canvas');
+                  setActiveDrawer('cases');
+                }}
+                title={`Case Audit Roster (${summary.totalCases} cases)`}
+                className={`p-2.5 rounded-xl transition-colors cursor-pointer ${
+                  activeDrawer === 'cases' && viewMode === 'canvas'
+                    ? isDark
+                      ? 'bg-emerald-500/20 text-emerald-400'
+                      : 'bg-emerald-50 text-emerald-600'
+                    : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800'
+                }`}
+              >
+                <Users className="w-4 h-4 text-emerald-400" />
+              </button>
+
+              <div className="w-6 h-px bg-slate-800 my-1" />
+
+              {/* Curated Whitelist Icon */}
+              <button
+                type="button"
+                onClick={() => setIsWhitelistModalOpen(true)}
+                title={`Curated Whitelist Exceptions (${whitelistedExceptions.length})`}
+                className="p-2.5 rounded-xl text-slate-400 hover:text-amber-400 hover:bg-slate-800 transition-colors cursor-pointer"
+              >
+                <ShieldCheck className="w-4 h-4 text-amber-500" />
+              </button>
+
+              {/* PDF Audit Report Icon */}
+              {auditResult && (
+                <button
+                  type="button"
+                  onClick={() => setIsReportModalOpen(true)}
+                  title="Print Conformance PDF Audit Report"
+                  className="p-2.5 rounded-xl text-slate-400 hover:text-blue-400 hover:bg-slate-800 transition-colors cursor-pointer"
+                >
+                  <Printer className="w-4 h-4 text-blue-500" />
+                </button>
+              )}
+            </aside>
+          ) : (
+            <aside
+              style={{ width: sidebarWidth }}
+              aria-label="Conformance Navigation Sidebar"
+              className={`shrink-0 border-r flex flex-col justify-between transition-all duration-150 z-20 relative select-none ${
+                isDark ? 'bg-slate-900/95 border-slate-800' : 'bg-white border-slate-200'
+              }`}
+            >
+              {/* Drag handle on right edge */}
+              <div
+                onMouseDown={startSidebarResizing}
+                className={`absolute right-0 top-0 bottom-0 w-1.5 cursor-col-resize z-30 group hover:bg-cyan-500/40 transition-colors ${
+                  isSidebarResizing ? 'bg-cyan-500' : 'bg-transparent'
+                }`}
+                title="Drag to resize navigation sidebar"
+              >
+                <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-0.5 h-8 rounded bg-slate-400 dark:bg-slate-600 group-hover:bg-cyan-400 transition-colors" />
+              </div>
+
+              <div className="flex-1 overflow-y-auto p-3.5 space-y-6">
+                {/* Subheader 1: Analytics & Dashboard */}
+                <div className="space-y-1">
+                  <div className="px-2.5 py-1 text-[11px] font-bold text-slate-400 uppercase tracking-wider flex items-center gap-1.5">
+                    <BarChart3 className="w-3.5 h-3.5 text-cyan-400" />
+                    <span>Analytics &amp; Dashboard</span>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => setViewMode('overview')}
+                    title="View executive compliance KPIs, SVG donut gauge, and category breakdown"
+                    className={`w-full px-2.5 py-2 rounded-xl text-xs font-semibold flex items-center justify-between transition-colors cursor-pointer ${
+                      viewMode === 'overview'
+                        ? isDark
+                          ? 'bg-cyan-500/15 text-cyan-400 border border-cyan-500/30 shadow-xs'
+                          : 'bg-blue-50 text-blue-700 border border-blue-200 shadow-xs'
+                        : isDark
+                        ? 'text-slate-300 hover:bg-slate-800/80 hover:text-white'
+                        : 'text-slate-700 hover:bg-slate-100 hover:text-slate-900'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2">
+                      <BarChart3 className="w-4 h-4 text-cyan-400" />
+                      <span>Overview Dashboard</span>
+                    </div>
+                    <span className="text-[10px] opacity-75 font-mono">{summary.caseComplianceRate.toFixed(0)}%</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setViewMode('problems')}
+                    title="Inspect prioritized compliance problems sorted by Composite Impact Score"
+                    className={`w-full px-2.5 py-2 rounded-xl text-xs font-semibold flex items-center justify-between transition-colors cursor-pointer ${
+                      viewMode === 'problems'
+                        ? isDark
+                          ? 'bg-rose-500/15 text-rose-400 border border-rose-500/30 shadow-xs'
+                          : 'bg-rose-50 text-rose-700 border border-rose-200 shadow-xs'
+                        : isDark
+                        ? 'text-slate-300 hover:bg-slate-800/80 hover:text-white'
+                        : 'text-slate-700 hover:bg-slate-100 hover:text-slate-900'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2">
+                      <AlertTriangle className="w-4 h-4 text-rose-500" />
+                      <span>Problem Findings</span>
+                    </div>
+                    {rankedProblems.length > 0 && (
+                      <span className="px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-rose-500/20 text-rose-400">
+                        {rankedProblems.length}
+                      </span>
+                    )}
+                  </button>
+                </div>
+
+                {/* Subheader 2: SOP Standards & Rules */}
+                <div className="space-y-1">
+                  <div className="px-2.5 py-1 text-[11px] font-bold text-slate-400 uppercase tracking-wider flex items-center gap-1.5">
+                    <SlidersHorizontal className="w-3.5 h-3.5 text-blue-400" />
+                    <span>SOP Standards &amp; Rules</span>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setViewMode('canvas');
+                      setActiveDrawer('rules');
+                    }}
+                    title="Open SOP Declarative Rules Matrix drawer"
+                    className={`w-full px-2.5 py-2 rounded-xl text-xs font-semibold flex items-center justify-between transition-colors cursor-pointer ${
+                      activeDrawer === 'rules' && viewMode === 'canvas'
+                        ? isDark
+                          ? 'bg-blue-500/15 text-blue-400 border border-blue-500/30'
+                          : 'bg-blue-50 text-blue-700 border border-blue-200'
+                        : isDark
+                        ? 'text-slate-300 hover:bg-slate-800/80 hover:text-white'
+                        : 'text-slate-700 hover:bg-slate-100 hover:text-slate-900'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2">
+                      <SlidersHorizontal className="w-4 h-4 text-blue-400" />
+                      <span>SOP Rules Matrix</span>
+                    </div>
+                    <span className="text-[10px] opacity-75 font-mono">{rules.length}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => handleOpenCreateRule()}
+                    title="Add a new declarative SOP rule"
+                    className={`w-full px-2.5 py-1.5 rounded-lg text-xs font-medium flex items-center gap-2 transition-colors cursor-pointer ${
+                      isDark
+                        ? 'text-slate-400 hover:bg-slate-800/60 hover:text-cyan-300'
+                        : 'text-slate-600 hover:bg-slate-100 hover:text-blue-600'
+                    }`}
+                  >
+                    <Plus className="w-3.5 h-3.5 text-cyan-400" />
+                    <span>Add New Rule</span>
+                  </button>
+
+                  {conflictWarnings.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setViewMode('canvas');
+                        setActiveDrawer('rules');
+                      }}
+                      className="w-full px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-rose-500/10 border border-rose-500/25 text-rose-400 flex items-center justify-between hover:bg-rose-500/20 transition-colors cursor-pointer"
+                    >
+                      <div className="flex items-center gap-1.5">
+                        <AlertTriangle className="w-3 h-3 text-rose-500" />
+                        <span>Contradiction Warning</span>
+                      </div>
+                      <span>{conflictWarnings.length}</span>
+                    </button>
+                  )}
+                </div>
+
+                {/* Subheader 3: Case Investigation */}
+                <div className="space-y-1">
+                  <div className="px-2.5 py-1 text-[11px] font-bold text-slate-400 uppercase tracking-wider flex items-center gap-1.5">
+                    <Users className="w-3.5 h-3.5 text-emerald-400" />
+                    <span>Case Investigation</span>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCaseRosterFilterRuleId('all');
+                      setInvestigatingProblem(null);
+                      setInvestigationNotice(null);
+                      setViewMode('canvas');
+                      setActiveDrawer('cases');
+                    }}
+                    title="Open Case Audit Roster to inspect individual case traces"
+                    className={`w-full px-2.5 py-2 rounded-xl text-xs font-semibold flex items-center justify-between transition-colors cursor-pointer ${
+                      activeDrawer === 'cases' && viewMode === 'canvas'
+                        ? isDark
+                          ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30'
+                          : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                        : isDark
+                        ? 'text-slate-300 hover:bg-slate-800/80 hover:text-white'
+                        : 'text-slate-700 hover:bg-slate-100 hover:text-slate-900'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2">
+                      <Users className="w-4 h-4 text-emerald-400" />
+                      <span>Case Audit Roster</span>
+                    </div>
+                    <span className="text-[10px] opacity-75 font-mono">{summary.totalCases}</span>
+                  </button>
+
+                  {(referenceType === 'golden_variant' || referenceType === 'bpmn' || bpmnReplayResult) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setInvestigatingProblem(null);
+                        setInvestigationNotice(null);
+                        setViewMode('canvas');
+                        setActiveDrawer('diagnostics');
+                      }}
+                      title="Open Model Alignment Diagnostics drawer"
+                      className={`w-full px-2.5 py-2 rounded-xl text-xs font-semibold flex items-center justify-between transition-colors cursor-pointer ${
+                        activeDrawer === 'diagnostics' && viewMode === 'canvas'
+                          ? isDark
+                            ? 'bg-indigo-500/15 text-indigo-400 border border-indigo-500/30'
+                            : 'bg-indigo-50 text-indigo-700 border border-indigo-200'
+                          : isDark
+                          ? 'text-slate-300 hover:bg-slate-800/80 hover:text-white'
+                          : 'text-slate-700 hover:bg-slate-100 hover:text-slate-900'
+                      }`}
+                    >
+                      <div className="flex items-center gap-2">
+                        <RefreshCw className="w-4 h-4 text-indigo-400" />
+                        <span>Model Alignment Diagnostics</span>
+                      </div>
+                    </button>
+                  )}
+                </div>
+
+                {/* Subheader 4: Governance & Export */}
+                <div className="space-y-1">
+                  <div className="px-2.5 py-1 text-[11px] font-bold text-slate-400 uppercase tracking-wider flex items-center gap-1.5">
+                    <ShieldCheck className="w-3.5 h-3.5 text-indigo-400" />
+                    <span>Governance &amp; Export</span>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => setIsVersionCommitModalOpen(true)}
+                    title="Commit current baseline model state into an audited version snapshot"
+                    className={`w-full px-2.5 py-1.5 rounded-lg text-xs font-medium flex items-center justify-between transition-colors cursor-pointer ${
+                      isDark
+                        ? 'text-slate-300 hover:bg-slate-800/80 hover:text-indigo-300'
+                        : 'text-slate-700 hover:bg-slate-100 hover:text-indigo-700'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2">
+                      <GitCommit className="w-3.5 h-3.5 text-indigo-400" />
+                      <span>Commit Version</span>
+                    </div>
+                    <span className="text-[10px] font-mono text-indigo-400">v{currentVersionNumber}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setIsWhitelistModalOpen(true)}
+                    title="Manage whitelisted process deviation exceptions"
+                    className={`w-full px-2.5 py-1.5 rounded-lg text-xs font-medium flex items-center justify-between transition-colors cursor-pointer ${
+                      isDark
+                        ? 'text-slate-300 hover:bg-slate-800/80 hover:text-amber-300'
+                        : 'text-slate-700 hover:bg-slate-100 hover:text-amber-700'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2">
+                      <ShieldCheck className="w-3.5 h-3.5 text-amber-500" />
+                      <span>Curated Whitelist</span>
+                    </div>
+                    <span className="text-[10px] font-mono text-amber-400">{whitelistedExceptions.length}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handleSynthesizeBaseline}
+                    title="Synthesize baseline model from 100% compliant cohort"
+                    className={`w-full px-2.5 py-1.5 rounded-lg text-xs font-medium flex items-center gap-2 transition-colors cursor-pointer ${
+                      isDark
+                        ? 'text-slate-300 hover:bg-slate-800/80 hover:text-cyan-300'
+                        : 'text-slate-700 hover:bg-slate-100 hover:text-blue-600'
+                    }`}
+                  >
+                    <Sparkles className="w-3.5 h-3.5 text-cyan-400" />
+                    <span>Synthesize Baseline</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handleExportBpmnXml}
+                    title="Export reference model as OMG BPMN 2.0 XML"
+                    className={`w-full px-2.5 py-1.5 rounded-lg text-xs font-medium flex items-center gap-2 transition-colors cursor-pointer ${
+                      isDark
+                        ? 'text-slate-300 hover:bg-slate-800/80 hover:text-indigo-300'
+                        : 'text-slate-700 hover:bg-slate-100 hover:text-indigo-700'
+                    }`}
+                  >
+                    <Download className="w-3.5 h-3.5 text-indigo-400" />
+                    <span>Export BPMN 2.0</span>
+                  </button>
+
+                  {auditResult && (
+                    <button
+                      type="button"
+                      onClick={() => setIsReportModalOpen(true)}
+                      title="Print formal PDF Conformance Audit Report"
+                      className={`w-full px-2.5 py-1.5 rounded-lg text-xs font-medium flex items-center gap-2 transition-colors cursor-pointer ${
+                        isDark
+                          ? 'text-slate-300 hover:bg-slate-800/80 hover:text-blue-300'
+                          : 'text-slate-700 hover:bg-slate-100 hover:text-blue-700'
+                      }`}
+                    >
+                      <Printer className="w-3.5 h-3.5 text-blue-400" />
+                      <span>Print Audit Report</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+            </aside>
+          )}
+
+          {/* ── Main Viewport Content Area ───────────────────────────────────── */}
+          <div className="flex-1 relative h-full w-full overflow-hidden flex flex-col">
+            {viewMode === 'overview' && (
+              <ConformanceOverviewDashboard
+                summary={summary}
+                onNavigateToProblems={() => setViewMode('problems')}
+                onNavigateToCanvas={() => setViewMode('canvas')}
+                theme={theme}
+              />
+            )}
+
+            {viewMode === 'problems' && (
+              <RankedProblemTracker
+                findings={rankedProblems}
+                totalCases={summary.totalCases}
+                onInvestigateFinding={handleInvestigateFinding}
+                onLocateOnCanvas={handleLocateOnCanvas}
+                onViewCases={handleViewCases}
+                onWhitelistFinding={handleWhitelistFinding}
+                theme={theme}
+              />
+            )}
+
+            {viewMode === 'canvas' && (
+              <div className="relative flex-1 w-full h-full overflow-hidden">
         {(evaluationError || bpmnEvaluationError) && (
           <div
             role="alert"
@@ -1140,6 +1900,27 @@ export const ConformanceStudio: React.FC<ConformanceStudioProps> = ({
               className="font-bold underline cursor-pointer"
             >
               Retry
+            </button>
+          </div>
+        )}
+
+        {/* Floating Canvas Investigation Notice (for unmapped activities outside diagram) */}
+        {investigationNotice && (
+          <div
+            role="status"
+            className="absolute top-18 left-6 right-6 z-30 p-3 rounded-xl border bg-slate-900/95 dark:bg-slate-900/95 border-cyan-500/40 text-cyan-200 flex items-center justify-between text-xs backdrop-blur-md shadow-xl max-w-xl mx-auto"
+          >
+            <div className="flex items-center gap-2.5 min-w-0 flex-1">
+              <Compass className="w-4 h-4 shrink-0 text-cyan-400" />
+              <span className="break-words leading-relaxed">{investigationNotice}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setInvestigationNotice(null)}
+              className="p-1 rounded-lg hover:bg-cyan-500/20 text-cyan-400 transition-colors cursor-pointer shrink-0 ml-2"
+              aria-label="Dismiss notice"
+            >
+              <X className="w-3.5 h-3.5" />
             </button>
           </div>
         )}
@@ -1265,25 +2046,39 @@ export const ConformanceStudio: React.FC<ConformanceStudioProps> = ({
             allActivities={allActivities}
             onOpenOnboarding={() => setIsOnboardingOpen(true)}
             onSwitchToEditor={() => setCanvasMode('editor')}
+            inspectedCaseId={canvasInspectedCaseId}
+            inspectedCaseActivities={canvasInspectedActivities}
+            inspectedCaseViolationsCount={canvasInspectedViolationsCount}
+            onExitInspection={() => setCanvasInspectedCaseId(null)}
+            onAdoptActivityToBaseline={handleAdoptActivityToBaseline}
+            onOpenTraceModal={() => {
+              if (canvasInspectedCaseId) {
+                setInspectingCaseId(canvasInspectedCaseId);
+              }
+            }}
           />
         </div>
 
         {/* Slide-over Drawers (Right side) with Horizontal Resizable Splitter */}
         {activeDrawer && (
           <div
-            style={{ width: `${drawerWidth}px` }}
-            className="absolute inset-y-0 right-0 z-40 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-l border-slate-200 dark:border-slate-800 shadow-2xl flex flex-col transition-all max-w-[90vw]"
+            style={{ width: isDrawerMaximized || paneLayout === 'diagnostics-fullscreen' ? '95vw' : `${drawerWidth}px` }}
+            className={`absolute inset-y-0 right-0 z-40 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-l border-slate-200 dark:border-slate-800 shadow-2xl flex flex-col transition-all ${
+              isDrawerMaximized || paneLayout === 'diagnostics-fullscreen' ? 'max-w-[95vw]' : 'max-w-[90vw]'
+            }`}
           >
-            {/* Splitter resize handle on left border */}
-            <div
-              onMouseDown={startDrawerResizing}
-              className={`absolute left-0 top-0 bottom-0 w-1.5 cursor-col-resize z-50 group hover:bg-indigo-500/40 transition-colors ${
-                isDrawerResizing ? 'bg-indigo-500' : 'bg-transparent'
-              }`}
-              title="Drag to resize drawer"
-            >
-              <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-0.5 h-8 rounded bg-slate-300 dark:bg-slate-600 group-hover:bg-indigo-500 transition-colors" />
-            </div>
+            {/* Splitter resize handle on left border (hidden when maximized) */}
+            {!(isDrawerMaximized || paneLayout === 'diagnostics-fullscreen') && (
+              <div
+                onMouseDown={startDrawerResizing}
+                className={`absolute left-0 top-0 bottom-0 w-1.5 cursor-col-resize z-50 group hover:bg-indigo-500/40 transition-colors ${
+                  isDrawerResizing ? 'bg-indigo-500' : 'bg-transparent'
+                }`}
+                title="Drag to resize drawer"
+              >
+                <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-0.5 h-8 rounded bg-slate-300 dark:bg-slate-600 group-hover:bg-indigo-500 transition-colors" />
+              </div>
+            )}
 
             {/* Drawer Header */}
             <div className="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between shrink-0">
@@ -1301,7 +2096,7 @@ export const ConformanceStudio: React.FC<ConformanceStudioProps> = ({
                 </h3>
               </div>
               <div className="flex items-center gap-2">
-                {caseRosterFilterRuleId !== 'all' && (
+                {!investigatingProblem && caseRosterFilterRuleId !== 'all' && (
                   <button
                     type="button"
                     onClick={() => setCaseRosterFilterRuleId('all')}
@@ -1313,8 +2108,23 @@ export const ConformanceStudio: React.FC<ConformanceStudioProps> = ({
                 <button
                   type="button"
                   onClick={() => {
+                    const next = !isDrawerMaximized;
+                    setIsDrawerMaximized(next);
+                    setPaneLayout(next ? 'diagnostics-fullscreen' : 'split');
+                  }}
+                  className="p-1 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 transition-colors cursor-pointer"
+                  title={isDrawerMaximized || paneLayout === 'diagnostics-fullscreen' ? 'Restore drawer size' : 'Maximize drawer'}
+                  aria-label={isDrawerMaximized || paneLayout === 'diagnostics-fullscreen' ? 'Restore drawer size' : 'Maximize drawer'}
+                >
+                  {isDrawerMaximized || paneLayout === 'diagnostics-fullscreen' ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
                     setActiveDrawer(null);
                     setCaseRosterFilterRuleId('all');
+                    setInvestigatingProblem(null);
+                    setInvestigationNotice(null);
                   }}
                   className="p-1 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 transition-colors cursor-pointer"
                   aria-label="Close drawer"
@@ -1323,6 +2133,30 @@ export const ConformanceStudio: React.FC<ConformanceStudioProps> = ({
                 </button>
               </div>
             </div>
+
+            {/* Active Contextual Investigation Banner */}
+            {investigatingProblem && (
+              <div className="mx-4 mt-3 p-2.5 px-3 rounded-xl bg-cyan-500/10 border border-cyan-500/25 flex items-center justify-between text-xs text-cyan-300 shrink-0">
+                <div className="flex items-center gap-2 overflow-hidden">
+                  <Compass className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+                  <span className="font-semibold truncate">Investigation: {investigatingProblem.title}</span>
+                  <span className="text-[11px] text-slate-400 font-mono shrink-0">
+                    ({investigatingProblem.affectedCaseCount} cases)
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setInvestigatingProblem(null);
+                    setInvestigationNotice(null);
+                    setCaseRosterFilterRuleId('all');
+                  }}
+                  className="text-[11px] font-semibold text-cyan-400 hover:underline cursor-pointer shrink-0 ml-2"
+                >
+                  Reset Filter
+                </button>
+              </div>
+            )}
 
             {/* Drawer Content */}
             <div className="flex-1 overflow-y-auto p-4 space-y-4">
@@ -1358,56 +2192,58 @@ export const ConformanceStudio: React.FC<ConformanceStudioProps> = ({
               {activeDrawer === 'cases' && (
                 <CaseAuditRoster
                   caseRecords={
-                    caseRosterFilterRuleId !== 'all' && auditResult
+                    investigatingProblem
+                      ? (() => {
+                          const allowedSet = new Set(investigatingProblem.affectedCaseIds);
+                          return (auditResult?.caseAuditRecords || auditResult?.caseRecords || []).filter((c) =>
+                            allowedSet.has(c.caseId)
+                          );
+                        })()
+                      : caseRosterFilterRuleId !== 'all' && auditResult
                       ? (auditResult.caseAuditRecords || auditResult.caseRecords || []).filter(
                           (c) =>
                             c.violations.some((v: RuleViolation) => v.ruleId === caseRosterFilterRuleId) ||
-                            c.violatedRuleIds.includes(caseRosterFilterRuleId)
+                            Boolean(c.violatedRuleIds?.includes(caseRosterFilterRuleId))
                         )
                       : auditResult?.caseAuditRecords || auditResult?.caseRecords || []
                   }
                   rules={rules}
                   onInspectTrace={handleInspectTrace}
                   onWhitelistCase={handleWhitelistCase}
+                  onInspectOnCanvas={(caseId) => {
+                    setCanvasInspectedCaseId(caseId);
+                    setViewMode('canvas');
+                    setActiveDrawer(null);
+                  }}
+                  onWhitelistViolation={(caseId, violation) => {
+                    handleAutoWhitelistViolation({
+                      caseId,
+                      ruleId: violation.ruleId,
+                      sourceActivity: violation.sourceActivity,
+                      targetActivity: violation.targetActivity,
+                      description: violation.description,
+                    });
+                  }}
                   isLoading={isLoading}
                   theme={theme}
                   datasetName={datasetName}
                 />
               )}
 
-              {(activeDrawer === 'diagnostics' || referenceType === 'golden_variant' || referenceType === 'bpmn') && (
+              {activeDrawer === 'diagnostics' && (
                 <div className="space-y-4">
-                  <div className="flex items-center justify-end gap-1.5 pb-2 border-b border-slate-200 dark:border-slate-800">
-                    <button
-                      type="button"
-                      onClick={() => setPaneLayout('canvas-fullscreen')}
-                      className={`px-2 py-1 rounded text-xs ${paneLayout === 'canvas-fullscreen' ? 'font-bold bg-blue-50 dark:bg-blue-900/40 text-blue-600' : 'text-slate-400'}`}
-                    >
-                      canvas-fullscreen
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setPaneLayout('split')}
-                      className={`px-2 py-1 rounded text-xs ${paneLayout === 'split' ? 'font-bold bg-blue-50 dark:bg-blue-900/40 text-blue-600' : 'text-slate-400'}`}
-                    >
-                      split
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setPaneLayout('diagnostics-fullscreen')}
-                      className={`px-2 py-1 rounded text-xs ${paneLayout === 'diagnostics-fullscreen' ? 'font-bold bg-blue-50 dark:bg-blue-900/40 text-blue-600' : 'text-slate-400'}`}
-                    >
-                      Expand Data (diagnostics-fullscreen)
-                    </button>
-                  </div>
                   <BpmnReplayDashboard
                     replayResult={bpmnReplayResult}
                     bpmnParseResult={bpmnParseResult}
                     onRunReplay={handleRunBpmnReplay}
                     isEvaluating={isBpmnEvaluating}
                     onSelectDeviationEdge={handleSelectDeviationEdge}
+                    onFocusDeviatingEdge={onFocusDeviatingEdge}
                     onSelectCaseTrace={handleSelectCaseTrace}
+                    onInspectCaseTrace={handleSelectCaseTrace}
                     onSelectGateway={handleSelectGateway}
+                    initialTab={investigatingProblem ? 'roster' : undefined}
+                    filterCaseIds={investigatingProblem ? investigatingProblem.affectedCaseIds : null}
                     theme={theme}
                   />
                 </div>
@@ -1417,6 +2253,9 @@ export const ConformanceStudio: React.FC<ConformanceStudioProps> = ({
         )}
       </div>
       )}
+    </div>
+  </div>
+)}
 
       {/* ── Modals & Drawers ────────────────────────────────────────────────── */}
       <ConformanceOnboardingModal
@@ -1487,6 +2326,20 @@ export const ConformanceStudio: React.FC<ConformanceStudioProps> = ({
         caseEvents={inspectingCaseEvents}
         rules={rules}
         theme={theme}
+        onInspectOnCanvas={(caseId) => {
+          setCanvasInspectedCaseId(caseId);
+          setViewMode('canvas');
+          setActiveDrawer(null);
+        }}
+        onWhitelistViolation={(caseId, violation) => {
+          handleAutoWhitelistViolation({
+            caseId,
+            ruleId: violation.ruleId,
+            sourceActivity: violation.sourceActivity,
+            targetActivity: violation.targetActivity,
+            description: violation.description,
+          });
+        }}
       />
 
       {auditResult && (
@@ -1495,6 +2348,7 @@ export const ConformanceStudio: React.FC<ConformanceStudioProps> = ({
           onClose={() => setIsReportModalOpen(false)}
           auditResult={auditResult}
           rules={rules}
+          rankedProblems={rankedProblems}
           datasetName={datasetName}
           theme={theme}
         />
@@ -1533,6 +2387,42 @@ export const ConformanceStudio: React.FC<ConformanceStudioProps> = ({
         whitelistedExceptions={whitelistedExceptions}
         theme={theme}
       />
+
+      {/* Non-blocking Auto-Whitelist Toast with 1-Click Undo */}
+      {toast.visible && (
+        <div
+          role="status"
+          className="fixed bottom-6 right-6 z-50 flex items-center gap-3 px-4 py-3 rounded-2xl bg-slate-900/95 text-white border border-emerald-500/50 shadow-2xl backdrop-blur-md animate-in fade-in slide-in-from-bottom-3 duration-200"
+        >
+          <div className="flex items-center gap-2">
+            <span className="flex h-2.5 w-2.5 relative">
+              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
+              <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-500" />
+            </span>
+            <span className="text-xs font-semibold text-slate-100">{toast.message}</span>
+          </div>
+
+          <div className="h-4 w-px bg-slate-700 my-auto" />
+
+          <button
+            type="button"
+            onClick={() => handleUndoWhitelist(toast.exceptionId)}
+            className="px-2.5 py-1 rounded-xl text-xs font-bold bg-amber-500 hover:bg-amber-400 text-slate-950 transition-colors cursor-pointer shadow-xs"
+            title="Revert this exception"
+          >
+            Undo
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setToast((prev) => ({ ...prev, visible: false }))}
+            className="p-1 rounded-lg text-slate-400 hover:text-white transition-colors cursor-pointer"
+            aria-label="Dismiss toast"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
     </div>
   );
 };

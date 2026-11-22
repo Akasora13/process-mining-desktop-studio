@@ -135,6 +135,10 @@ export interface RuleViolation {
   actualDurationSeconds?: number;
   maxDurationSeconds?: number;
   resource?: string;
+  /** Explicit source activity for transition deviations */
+  sourceActivity?: string;
+  /** Explicit target activity for transition deviations */
+  targetActivity?: string;
 }
 
 /**
@@ -252,3 +256,83 @@ export function isRuleActive(rule: ConformanceRule): boolean {
   if (rule.enabled !== undefined) return rule.enabled;
   return true;
 }
+
+/**
+ * Problem Categorization for Conformance Violations.
+ */
+export type ProblemCategory =
+  | 'sla_breach'
+  | 'skipped_mandatory'
+  | 'forbidden_transition'
+  | 'excessive_rework'
+  | 'structural_deviation';
+
+/**
+ * Three-tier Severity Classification for Prioritized Problem Triage.
+ */
+export type ProblemSeverity = 'critical' | 'major' | 'minor';
+
+/**
+ * Ranked Problem Finding Model with Impact Scoring and SLA Overrun.
+ */
+export interface RankedProblemFinding {
+  id: string;
+  category: ProblemCategory;
+  severity: ProblemSeverity;
+  title: string;
+  description: string;
+  ruleId?: string;
+  ruleType?: RuleType;
+  sourceActivity?: string;
+  targetActivity?: string;
+  affectedCaseCount: number;
+  affectedCasePercentage: number; // 0.0 - 100.0
+  affectedCaseIds: string[];
+  impactScore: number;
+  // SLA & Duration Metrics (omitted or undefined for non-duration rules)
+  slaTargetSeconds?: number;
+  actualMedianSeconds?: number;
+  actualMeanSeconds?: number;
+  deltaOverrunSeconds?: number;
+  // Resource Attribution (sorted descending by violation frequency)
+  responsibleResources: string[];
+  // Governance & Whitelist
+  isWhitelisted?: boolean;
+}
+
+/**
+ * Conformance Category Breakdown for Executive Overview.
+ */
+export interface ConformanceCategoryBreakdown {
+  category: ProblemCategory;
+  label: string;
+  violationCount: number;
+  caseCount: number;
+  percentageOfViolations: number; // 0.0 - 100.0
+  severity: ProblemSeverity;
+}
+
+/**
+ * Executive Conformance Overview Summary KPIs and Donut Metrics.
+ */
+export interface ConformanceOverviewSummary {
+  overallFitnessScore: number;       // 0.0 - 100.0
+  caseComplianceRate: number;        // 0.0 - 100.0
+  totalCases: number;
+  compliantCasesCount: number;
+  nonCompliantCasesCount: number;
+  strictCompliantCasesCount: number;
+  strictComplianceRate: number;      // 0.0 - 100.0
+  totalViolationsCount: number;
+  activeRulesCount: number;
+  categoryBreakdowns: ConformanceCategoryBreakdown[];
+  criticalProblemsCount: number;
+  majorProblemsCount: number;
+  minorProblemsCount: number;
+  // Backward compatibility aliases
+  overallFitness?: number;           // 0.0 - 1.0
+  totalViolations?: number;
+  compliantCases?: number;
+  nonCompliantCases?: number;
+}
+

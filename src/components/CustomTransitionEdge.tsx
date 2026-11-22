@@ -242,7 +242,7 @@ export function CustomTransitionEdge({
           {/* Deviation Warning Badge */}
           {isDeviating && (
             <div className="bg-rose-500/10 text-rose-500 border border-rose-500/30 text-[10px] font-bold px-2 py-0.5 rounded-full shadow-xs flex items-center gap-1 select-none whitespace-nowrap">
-              <span>⚠️ Deviasi ({deviationCaseCount} kasus)</span>
+              <span>⚠️ Deviation ({deviationCaseCount} case{deviationCaseCount !== 1 ? 's' : ''})</span>
             </div>
           )}
         </div>

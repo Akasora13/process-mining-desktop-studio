@@ -92,7 +92,7 @@ test('M3.2: CustomTransitionEdge.tsx renders crimson dashed edge with glow on is
 
   // Check deviation warning badge pill
   assert.ok(
-    edgeFile.includes('⚠️ Deviasi ('),
+    edgeFile.includes('⚠️ Deviation (') || edgeFile.includes('⚠️ Deviasi ('),
     'Must render deviation warning badge pill'
   );
   assert.ok(

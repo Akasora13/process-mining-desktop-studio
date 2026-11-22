@@ -75,11 +75,24 @@ test(SUITE_T30_1, 'T1.30.1 - ZeroBaselineCleanSlate renders balanced 3-pillar st
 
   // Verify Badges for all 3 pillars
   assert(src.includes('Zero-Graph Setup'), 'Pillar 1 must display badge: Zero-Graph Setup');
-  assert(src.includes('Empiris &amp; Tercepat') || src.includes('Empiris & Tercepat'), 'Pillar 2 must display badge: Empiris & Tercepat');
-  assert(src.includes('Standar Formal'), 'Pillar 3 must display badge: Standar Formal');
+  assert(
+    src.includes('Empirical &amp; Fastest') ||
+      src.includes('Empirical & Fastest') ||
+      src.includes('Empiris &amp; Tercepat') ||
+      src.includes('Empiris & Tercepat'),
+    'Pillar 2 must display badge: Empirical & Fastest'
+  );
+  assert(
+    src.includes('Formal Standard') || src.includes('Standar Formal'),
+    'Pillar 3 must display badge: Formal Standard'
+  );
 
   // Verify Hero Title
-  assert(src.includes('Pilih Metode Acuan Proses Bisnis Anda'), 'Hero must display title: Pilih Metode Acuan Proses Bisnis Anda');
+  assert(
+    src.includes('Select Your Process Baseline Method') ||
+      src.includes('Pilih Metode Acuan Proses Bisnis Anda'),
+    'Hero must display title: Select Your Process Baseline Method'
+  );
 });
 
 test(SUITE_T30_2, 'T1.30.2 - Pillar 1 exposes manual rule creation and executes Banking Loan SOP preset cleanly', async () => {
@@ -87,7 +100,10 @@ test(SUITE_T30_2, 'T1.30.2 - Pillar 1 exposes manual rule creation and executes 
 
   // Verify manual rule creation button
   assert(src.includes('triggerOpenRuleBuilder'), 'Pillar 1 must expose rule builder trigger');
-  assert(src.includes('+ Buat Aturan'), 'Pillar 1 must display "+ Buat Aturan" CTA');
+  assert(
+    src.includes('+ Create New Rule') || src.includes('+ Buat Aturan'),
+    'Pillar 1 must display "+ Create New Rule" CTA'
+  );
 
   // Verify Banking Loan SOP handler exists
   assert(src.includes('handleApplyBankingLoanSop'), 'Pillar 1 must preserve handleApplyBankingLoanSop callback');
@@ -199,7 +215,10 @@ test(SUITE_T30_4, 'T1.30.4 - Pillar 2 displays top 3 variants with case count, p
   assert(src.includes('➔') || src.includes('->') || src.includes('join('), 'Must render sequence flow breadcrumbs');
 
   // Verify empty state placeholder when no variants are present
-  assert(src.includes('Belum ada varian terdeteksi'), 'Must display empty placeholder when variants list is empty');
+  assert(
+    src.includes('No variants detected yet') || src.includes('Belum ada varian terdeteksi'),
+    'Must display empty placeholder when variants list is empty'
+  );
 });
 
 test(SUITE_T30_5, 'T1.30.5 - Pillar 2 triggers onSelectGoldenVariant with valid GoldenVariantReference and wires Preview Modal', () => {
@@ -210,12 +229,12 @@ test(SUITE_T30_5, 'T1.30.5 - Pillar 2 triggers onSelectGoldenVariant with valid 
   assert(src.includes('variantId:'), 'Payload must include variantId');
   assert(src.includes('activities:'), 'Payload must include activities array');
 
-  // Verify "Gunakan Acuan" button
-  assert(src.includes('Gunakan Acuan'), 'Must render "Gunakan Acuan" button');
+  // Verify "Use as Reference" / "Gunakan Acuan" button
+  assert(src.includes('Use as Reference') || src.includes('Gunakan Acuan'), 'Must render "Use as Reference" button');
 
   // Verify VariantFlowPreviewModal integration
   assert(src.includes('VariantFlowPreviewModal'), 'Must import and wire VariantFlowPreviewModal');
-  assert(src.includes('Pratinjau Alur'), 'Must render "Pratinjau Alur" trigger');
+  assert(src.includes('Preview Flow') || src.includes('Pratinjau Alur'), 'Must render "Preview Flow" trigger');
 
   // Verify simulated payload
   const mockVariant: TraceVariant = {
@@ -246,7 +265,12 @@ test(SUITE_T30_6, 'T1.30.6 - Pillar 3 triggers onUploadBpmnXml with file content
   assert(src.includes('ref={fileInputRef}'), 'Must bind file input to fileInputRef');
 
   // Verify drop-zone / file selector triggers
-  assert(src.includes('Unggah File BPMN 2.0') || src.includes('Unggah File .bpmn'), 'Must render upload drop-zone trigger');
+  assert(
+    src.includes('Upload BPMN 2.0 File') ||
+      src.includes('Unggah File BPMN 2.0') ||
+      src.includes('Unggah File .bpmn'),
+    'Must render upload drop-zone trigger'
+  );
   assert(src.includes('onUploadBpmnXml'), 'Must invoke onUploadBpmnXml callback');
   assert(src.includes('readAsText'), 'Must read file content using FileReader as text');
 });
@@ -256,12 +280,12 @@ test(SUITE_T30_7, 'T1.30.7 - Pillar 3 triggers onLoadSampleBpmn and renders Petr
 
   // Verify sample model button
   assert(src.includes('onLoadSampleBpmn'), 'Must invoke onLoadSampleBpmn');
-  assert(src.includes('loan_model.bpmn') || src.includes('Muat Model Sampel'), 'Must render sample model button');
+  assert(src.includes('loan_model.bpmn') || src.includes('Muat Model Sampel') || src.includes('Load Sample Model'), 'Must render sample model button');
 
   // Verify capabilities tags
   assert(src.includes('Parallel Gateways [AND]'), 'Must render Parallel Gateways tag');
   assert(src.includes('Petri Net Replay'), 'Must render Petri Net Replay tag');
-  assert(src.includes('Deviasi Otomatis'), 'Must render Deviasi Otomatis tag');
+  assert(src.includes('Automated Deviations') || src.includes('Deviasi Otomatis'), 'Must render Automated Deviations tag');
 });
 
 test(SUITE_T30_8, 'T1.30.8 - Context-aware zero-log state banner renders when eventsCount === 0 with quick CTAs', () => {
@@ -272,7 +296,10 @@ test(SUITE_T30_8, 'T1.30.8 - Context-aware zero-log state banner renders when ev
 
   // Verify quick action buttons
   assert(src.includes('Import Custom CSV'), 'Must display [📁 Import Custom CSV] CTA');
-  assert(src.includes('Muat Sampel Banking Loan'), 'Must display [⚡ Muat Sampel Banking Loan] CTA');
+  assert(
+    src.includes('Load Banking Loan Sample') || src.includes('Muat Sampel Banking Loan'),
+    'Must display [⚡ Load Banking Loan Sample] CTA'
+  );
 
   // Verify callback invocations
   assert(src.includes('onOpenUpload'), 'Must wire onOpenUpload callback');
@@ -330,8 +357,16 @@ test(SUITE_T30_11, 'T1.30.11 - Deep empirical React DOM rendering verifies 3 pil
   assert(zeroLogHtml.includes('pillar-sop-rules'), 'Must render pillar 1');
   assert(zeroLogHtml.includes('pillar-golden-variant'), 'Must render pillar 2');
   assert(zeroLogHtml.includes('pillar-bpmn-ingestion'), 'Must render pillar 3');
-  assert(zeroLogHtml.includes('Belum Ada Dataset Log Peristiwa yang Aktif'), 'Zero-log banner must be visible when eventsCount === 0');
-  assert(zeroLogHtml.includes('Belum ada varian terdeteksi'), 'Empty variants placeholder must be rendered');
+  assert(
+    zeroLogHtml.includes('No Active Event Log Dataset') ||
+      zeroLogHtml.includes('Belum Ada Dataset Log Peristiwa yang Aktif'),
+    'Zero-log banner must be visible when eventsCount === 0'
+  );
+  assert(
+    zeroLogHtml.includes('No variants detected yet') ||
+      zeroLogHtml.includes('Belum ada varian terdeteksi'),
+    'Empty variants placeholder must be rendered'
+  );
   assert(zeroLogHtml.includes('bg-slate-900'), 'Dark theme token must be rendered');
 
   // 2. Render with populated events and variants
@@ -343,10 +378,23 @@ test(SUITE_T30_11, 'T1.30.11 - Deep empirical React DOM rendering verifies 3 pil
     })
   );
 
-  assert(!populatedHtml.includes('Belum Ada Dataset Log Peristiwa yang Aktif'), 'Zero-log banner must NOT be visible when eventsCount > 0');
-  assert(populatedHtml.includes('#1 Varian 1'), 'Variant 1 must be rendered');
-  assert(populatedHtml.includes('#2 Varian 2'), 'Variant 2 must be rendered');
-  assert(populatedHtml.includes('#3 Varian 3'), 'Variant 3 must be rendered');
+  assert(
+    !populatedHtml.includes('No Active Event Log Dataset') &&
+      !populatedHtml.includes('Belum Ada Dataset Log Peristiwa yang Aktif'),
+    'Zero-log banner must NOT be visible when eventsCount > 0'
+  );
+  assert(
+    populatedHtml.includes('#1 Variant 1') || populatedHtml.includes('#1 Varian 1'),
+    'Variant 1 must be rendered'
+  );
+  assert(
+    populatedHtml.includes('#2 Variant 2') || populatedHtml.includes('#2 Varian 2'),
+    'Variant 2 must be rendered'
+  );
+  assert(
+    populatedHtml.includes('#3 Variant 3') || populatedHtml.includes('#3 Varian 3'),
+    'Variant 3 must be rendered'
+  );
   assert(!populatedHtml.includes('#4 Varian 4'), 'Variant 4 must NOT be rendered (strict top 3 slicing)');
   assert(!populatedHtml.includes('#5 Varian 5'), 'Variant 5 must NOT be rendered');
   assert(populatedHtml.includes('Submit ➔ Assess ➔ Approve'), 'Flow breadcrumbs must be properly rendered');
@@ -401,8 +449,14 @@ test(SUITE_T30_13, 'T1.30.13 - Percentage scaling, boundary resilience & drag co
   );
 
   // Must format to 67% and 33%, NEVER 6667% or 3333%
-  assert(tauriHtml.includes('50 kasus · 67%'), 'Must format real Tauri 66.67% as "50 kasus · 67%"');
-  assert(tauriHtml.includes('25 kasus · 33%'), 'Must format real Tauri 33.33% as "25 kasus · 33%"');
+  assert(
+    tauriHtml.includes('50 cases · 67%') || tauriHtml.includes('50 kasus · 67%'),
+    'Must format real Tauri 66.67% as "50 cases · 67%"'
+  );
+  assert(
+    tauriHtml.includes('25 cases · 33%') || tauriHtml.includes('25 kasus · 33%'),
+    'Must format real Tauri 33.33% as "25 cases · 33%"'
+  );
   assert(!tauriHtml.includes('6667%'), 'Must NEVER render 6667%');
   assert(!tauriHtml.includes('3333%'), 'Must NEVER render 3333%');
 
@@ -419,7 +473,10 @@ test(SUITE_T30_13, 'T1.30.13 - Percentage scaling, boundary resilience & drag co
     })
   );
 
-  assert(emptyHtml.includes('(Aktivitas Kosong)'), 'Must render "(Aktivitas Kosong)" when activity list is empty');
+  assert(
+    emptyHtml.includes('(Empty Activities)') || emptyHtml.includes('(Aktivitas Kosong)'),
+    'Must render "(Empty Activities)" when activity list is empty'
+  );
 });
 
 // Standalone execution support

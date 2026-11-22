@@ -11,6 +11,7 @@ import {
   Check,
   AlertOctagon,
   Calendar,
+  Compass,
 } from 'lucide-react';
 import type { CaseAuditRecord, ConformanceRule, RuleViolation } from '../../types/conformance';
 import type { EventRecord } from '../../types/processMining';
@@ -25,6 +26,9 @@ export interface CaseTraceInspectorModalProps {
   caseEvents?: EventRecord[];
   rules?: ConformanceRule[];
   theme?: 'dark' | 'light';
+  /** Feature 33 Extensions */
+  onInspectOnCanvas?: (caseId: string) => void;
+  onWhitelistViolation?: (caseId: string, violation: RuleViolation) => void;
 }
 
 export const CaseTraceInspectorModal: React.FC<CaseTraceInspectorModalProps> = ({
@@ -36,6 +40,8 @@ export const CaseTraceInspectorModal: React.FC<CaseTraceInspectorModalProps> = (
   caseEvents,
   rules = [],
   theme = 'light',
+  onInspectOnCanvas,
+  onWhitelistViolation,
 }) => {
   const [filterMode, setFilterMode] = useState<'all' | 'violations_only'>('all');
   const titleId = useId();
@@ -240,6 +246,21 @@ export const CaseTraceInspectorModal: React.FC<CaseTraceInspectorModalProps> = (
               </div>
             </div>
 
+            {onInspectOnCanvas && caseId && (
+              <button
+                type="button"
+                onClick={() => {
+                  onInspectOnCanvas(caseId);
+                  onClose();
+                }}
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-indigo-500/10 hover:bg-indigo-500/20 text-indigo-600 dark:text-indigo-400 border border-indigo-500/30 transition-colors cursor-pointer"
+                title="Inspect this case trace on the Conformance Canvas overlay"
+              >
+                <Compass className="w-3.5 h-3.5" />
+                <span>Inspect on Canvas</span>
+              </button>
+            )}
+
             <button
               type="button"
               onClick={onClose}
@@ -301,18 +322,31 @@ export const CaseTraceInspectorModal: React.FC<CaseTraceInspectorModalProps> = (
               {caseLevelViolations.map((v, i) => (
                 <div
                   key={`case-v-${i}`}
-                  className="flex items-start gap-3 p-3.5 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-600 dark:text-rose-300 text-xs"
+                  className="flex items-start justify-between gap-3 p-3.5 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-600 dark:text-rose-300 text-xs"
                 >
-                  <AlertOctagon className="w-4 h-4 text-rose-500 shrink-0 mt-0.5" />
-                  <div className="space-y-0.5">
-                    <div className="font-bold flex items-center gap-2">
-                      <span>Trace-Level Violation:</span>
-                      <span className="px-1.5 py-0.2 text-[10px] uppercase font-mono rounded bg-rose-500/20 text-rose-500">
-                        {v.ruleType.replace('_', ' ')}
-                      </span>
+                  <div className="flex items-start gap-3">
+                    <AlertOctagon className="w-4 h-4 text-rose-500 shrink-0 mt-0.5" />
+                    <div className="space-y-0.5">
+                      <div className="font-bold flex items-center gap-2">
+                        <span>Trace-Level Violation:</span>
+                        <span className="px-1.5 py-0.2 text-[10px] uppercase font-mono rounded bg-rose-500/20 text-rose-500">
+                          {v.ruleType.replace('_', ' ')}
+                        </span>
+                      </div>
+                      <p className="text-slate-600 dark:text-slate-300">{v.description}</p>
                     </div>
-                    <p className="text-slate-600 dark:text-slate-300">{v.description}</p>
                   </div>
+                  {onWhitelistViolation && caseId && (
+                    <button
+                      type="button"
+                      onClick={() => onWhitelistViolation(caseId, v)}
+                      className="shrink-0 px-2.5 py-1 rounded-lg text-xs font-semibold bg-white dark:bg-slate-800 hover:bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/30 transition-colors cursor-pointer flex items-center gap-1"
+                      title="Whitelist this case-level violation"
+                    >
+                      <ShieldCheck className="w-3.5 h-3.5" />
+                      <span>Whitelist Violation</span>
+                    </button>
+                  )}
                 </div>
               ))}
             </div>
@@ -445,27 +479,40 @@ export const CaseTraceInspectorModal: React.FC<CaseTraceInspectorModalProps> = (
                           {violations.map((v, vIdx) => (
                             <div
                               key={`step-violation-${vIdx}`}
-                              className="p-2.5 rounded-lg bg-rose-500/10 dark:bg-rose-500/15 border border-rose-500/30 text-xs text-rose-700 dark:text-rose-300 flex items-start gap-2.5"
+                              className="p-2.5 rounded-lg bg-rose-500/10 dark:bg-rose-500/15 border border-rose-500/30 text-xs text-rose-700 dark:text-rose-300 flex items-start justify-between gap-2.5"
                             >
-                              <AlertTriangle className="w-4 h-4 text-rose-500 shrink-0 mt-0.5" />
-                              <div className="space-y-1">
-                                <div className="flex items-center gap-2">
-                                  <span className="font-bold">{v.ruleName}</span>
-                                  <span className="px-1.5 py-0.2 rounded text-[9px] uppercase font-mono font-bold bg-rose-500/20 text-rose-500">
-                                    {v.ruleType.replace('_', ' ')}
-                                  </span>
-                                  {v.actualDurationSeconds !== undefined &&
-                                    v.maxDurationSeconds !== undefined && (
-                                      <span className="font-mono text-[10px] text-rose-400">
-                                        (Actual: {formatDuration(v.actualDurationSeconds)} &gt; Max:{' '}
-                                        {formatDuration(v.maxDurationSeconds)})
-                                      </span>
-                                    )}
+                              <div className="flex items-start gap-2.5">
+                                <AlertTriangle className="w-4 h-4 text-rose-500 shrink-0 mt-0.5" />
+                                <div className="space-y-1">
+                                  <div className="flex items-center gap-2">
+                                    <span className="font-bold">{v.ruleName}</span>
+                                    <span className="px-1.5 py-0.2 rounded text-[9px] uppercase font-mono font-bold bg-rose-500/20 text-rose-500">
+                                      {v.ruleType.replace('_', ' ')}
+                                    </span>
+                                    {v.actualDurationSeconds !== undefined &&
+                                      v.maxDurationSeconds !== undefined && (
+                                        <span className="font-mono text-[10px] text-rose-400">
+                                          (Actual: {formatDuration(v.actualDurationSeconds)} &gt; Max:{' '}
+                                          {formatDuration(v.maxDurationSeconds)})
+                                        </span>
+                                      )}
+                                  </div>
+                                  <p className="text-[11px] text-slate-700 dark:text-slate-300 leading-relaxed">
+                                    {v.description}
+                                  </p>
                                 </div>
-                                <p className="text-[11px] text-slate-700 dark:text-slate-300 leading-relaxed">
-                                  {v.description}
-                                </p>
                               </div>
+                              {onWhitelistViolation && caseId && (
+                                <button
+                                  type="button"
+                                  onClick={() => onWhitelistViolation(caseId, v)}
+                                  className="shrink-0 px-2 py-1 rounded-md text-[11px] font-semibold bg-white dark:bg-slate-800 hover:bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/30 transition-colors cursor-pointer flex items-center gap-1"
+                                  title="Whitelist this step violation"
+                                >
+                                  <ShieldCheck className="w-3 h-3 text-amber-500" />
+                                  <span>Whitelist Violation</span>
+                                </button>
+                              )}
                             </div>
                           ))}
                         </div>

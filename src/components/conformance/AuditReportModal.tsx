@@ -6,14 +6,17 @@ import {
 import type {
   ConformanceAuditResult,
   ConformanceRule,
+  RankedProblemFinding,
 } from '../../types/conformance';
 import { formatDuration } from '../../services/tauriApi';
+import { computeRankedProblemFindings } from '../../utils/conformanceAnalytics';
 
 export interface AuditReportModalProps {
   isOpen: boolean;
   onClose: () => void;
   auditResult: ConformanceAuditResult;
   rules: ConformanceRule[];
+  rankedProblems?: RankedProblemFinding[];
   datasetName?: string;
   theme?: 'dark' | 'light';
 }
@@ -23,6 +26,7 @@ export const AuditReportModal: React.FC<AuditReportModalProps> = ({
   onClose,
   auditResult,
   rules,
+  rankedProblems: propRankedProblems,
   datasetName = 'Default Process Dataset',
 }) => {
   const titleId = useId();
@@ -43,6 +47,14 @@ export const AuditReportModal: React.FC<AuditReportModalProps> = ({
     const evals = auditResult.ruleEvaluations || auditResult.ruleResults || [];
     return [...evals].sort((a, b) => a.complianceRate - b.complianceRate);
   }, [auditResult]);
+
+  // Ranked problem findings
+  const highImpactProblems = useMemo(() => {
+    if (propRankedProblems && propRankedProblems.length > 0) {
+      return propRankedProblems.slice(0, 10);
+    }
+    return computeRankedProblemFindings(auditResult, [], rules, [], { maxFindings: 10 });
+  }, [propRankedProblems, auditResult, rules]);
 
   // Extract top non-compliant cases across the dataset
   const topDeviations = useMemo(() => {
@@ -314,10 +326,83 @@ export const AuditReportModal: React.FC<AuditReportModalProps> = ({
               </table>
             </div>
 
-            {/* Section 2: Top Critical Non-Compliant Cases */}
-            <div className="mb-8">
+            {/* Section 2: Top Ranked Problem Findings & SLA Overruns */}
+            <div className="mb-8" style={{ pageBreakInside: 'avoid' }}>
               <h3 className="text-xs font-bold uppercase tracking-wider text-slate-800 border-b border-slate-300 pb-2 mb-3">
-                2. Top Critical Non-Compliant Cases
+                2. Prioritized Problem Findings &amp; SLA Overruns
+              </h3>
+              {highImpactProblems.length === 0 ? (
+                <p className="text-xs text-emerald-600 italic">No prioritized problems detected. Process is 100% compliant.</p>
+              ) : (
+                <table className="w-full text-left text-xs border-collapse">
+                  <thead>
+                    <tr className="border-b border-slate-300 text-slate-600 font-semibold">
+                      <th className="py-2 pr-2">Rank</th>
+                      <th className="py-2 px-2">Severity</th>
+                      <th className="py-2 px-2">Problem Finding</th>
+                      <th className="py-2 px-2 text-right">Impact Score</th>
+                      <th className="py-2 px-2 text-right">Affected Cases</th>
+                      <th className="py-2 px-2 text-right">&Delta; Overrun</th>
+                      <th className="py-2 pl-2">Responsible Resources</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {highImpactProblems.map((finding, idx) => (
+                      <tr key={finding.id} className="border-b border-slate-100 hover:bg-slate-50/50">
+                        <td className="py-2 pr-2 font-bold text-slate-700">#{idx + 1}</td>
+                        <td className="py-2 px-2">
+                          <span
+                            className={`px-1.5 py-0.5 rounded text-[10px] font-bold uppercase ${
+                              finding.severity === 'critical'
+                                ? 'bg-rose-100 text-rose-700'
+                                : finding.severity === 'major'
+                                ? 'bg-amber-100 text-amber-700'
+                                : 'bg-blue-100 text-blue-700'
+                            }`}
+                          >
+                            {finding.severity}
+                          </span>
+                        </td>
+                        <td className="py-2 px-2 font-medium text-slate-900">
+                          <div>{finding.title}</div>
+                          {finding.description && (
+                            <div className="text-[10px] text-slate-500 font-normal">{finding.description}</div>
+                          )}
+                        </td>
+                        <td className="py-2 px-2 text-right font-bold text-slate-900">
+                          {finding.impactScore.toFixed(1)}
+                        </td>
+                        <td className="py-2 px-2 text-right">
+                          {finding.affectedCaseCount}{' '}
+                          <span className="text-[10px] text-slate-500">
+                            ({finding.affectedCasePercentage.toFixed(1)}%)
+                          </span>
+                        </td>
+                        <td className="py-2 px-2 text-right font-medium">
+                          {finding.deltaOverrunSeconds !== undefined && finding.deltaOverrunSeconds > 0 ? (
+                            <span className="text-amber-600 font-bold">
+                              +{formatDuration(finding.deltaOverrunSeconds)}
+                            </span>
+                          ) : (
+                            <span className="text-slate-400">—</span>
+                          )}
+                        </td>
+                        <td className="py-2 pl-2 text-slate-600 text-[11px]">
+                          {finding.responsibleResources && finding.responsibleResources.length > 0
+                            ? finding.responsibleResources.slice(0, 3).join(', ')
+                            : 'Unassigned'}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </div>
+
+            {/* Section 3: Top Critical Non-Compliant Cases */}
+            <div className="mb-8" style={{ pageBreakInside: 'avoid' }}>
+              <h3 className="text-xs font-bold uppercase tracking-wider text-slate-800 border-b border-slate-300 pb-2 mb-3">
+                3. Top Critical Non-Compliant Cases
               </h3>
               {topDeviations.length === 0 ? (
                 <p className="text-xs text-emerald-600 italic">No violations detected. All cases 100% compliant.</p>
