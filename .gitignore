@@ -11,7 +11,10 @@ lerna-debug.log*
 node_modules/
 dist/
 dist-ssr/
+coverage/
+*.tsbuildinfo
 *.local
+.env*
 
 # Rust & Tauri build outputs (Heavy artifacts)
 src-tauri/target/

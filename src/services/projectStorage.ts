@@ -18,9 +18,15 @@ import type {
   WhitelistedException,
   BaselineVersionSnapshot,
 } from '../types/conformance';
-import { parseAndComputeDfg } from './tauriApi';
+import {
+  parseAndComputeDfg,
+  ingestDatasetDuckDb,
+  queryProcessModelDuckDb,
+} from './tauriApi';
 
 export const PMS_SCHEMA_VERSION = '2.0.0' as const;
+export const PMS_SCHEMA_VERSION_V21 = '2.1.0' as const;
+export const DUAL_MODE_THRESHOLD_BYTES = 25 * 1024 * 1024; // 25 MB
 
 export const VALID_RULE_TYPES = new Set<RuleType>([
   'directly_follows',
@@ -351,7 +357,9 @@ export function sanitizeBaselineVersions(raw: unknown): BaselineVersionSnapshot[
 export interface SerializeProjectParams {
   name: string;
   filename: string;
-  rawCsv: string;
+  rawCsv?: string;
+  datasetPath?: string;
+  storageMode?: 'embedded' | 'external_path';
   columnMapping: {
     caseId: string;
     activity: string;
@@ -423,7 +431,7 @@ export function validatePmsProject(data: unknown): PmsProjectFile {
   const obj = data as Record<string, any>;
 
   // Check version invariant
-  if (obj.version !== PMS_SCHEMA_VERSION) {
+  if (obj.version !== PMS_SCHEMA_VERSION && obj.version !== PMS_SCHEMA_VERSION_V21) {
     throw new Error(
       `Unsupported project schema version: '${obj.version}'. Expected ${PMS_SCHEMA_VERSION}.`
     );
@@ -434,9 +442,20 @@ export function validatePmsProject(data: unknown): PmsProjectFile {
     throw new Error('Invalid project file: dataset configuration is missing.');
   }
 
+  const storageMode: 'embedded' | 'external_path' =
+    obj.dataset.storageMode === 'external_path' ? 'external_path' : 'embedded';
+
   const rawCsv = obj.dataset.rawCsv;
-  if (typeof rawCsv !== 'string' || !rawCsv.trim()) {
-    throw new Error('Invalid project file: raw CSV dataset is missing or empty.');
+  const datasetPath = obj.dataset.datasetPath;
+
+  if (storageMode === 'external_path') {
+    if (typeof datasetPath !== 'string' || !datasetPath.trim()) {
+      throw new Error('Invalid project file: external dataset path is missing or empty.');
+    }
+  } else {
+    if (typeof rawCsv !== 'string' || !rawCsv.trim()) {
+      throw new Error('Invalid project file: raw CSV dataset is missing or empty.');
+    }
   }
 
   // Check column mapping
@@ -507,7 +526,7 @@ export function validatePmsProject(data: unknown): PmsProjectFile {
   }
 
   const project: PmsProjectFile = {
-    version: PMS_SCHEMA_VERSION,
+    version: obj.version === '2.1.0' ? '2.1.0' : '2.0.0',
     name: typeof obj.name === 'string' && obj.name.trim() ? obj.name.trim() : 'Process Mining Project',
     savedAt:
       typeof obj.savedAt === 'string' && obj.savedAt.trim()
@@ -518,7 +537,9 @@ export function validatePmsProject(data: unknown): PmsProjectFile {
         typeof obj.dataset.filename === 'string' && obj.dataset.filename.trim()
           ? obj.dataset.filename.trim()
           : 'event_log.csv',
-      rawCsv,
+      ...(rawCsv ? { rawCsv } : {}),
+      ...(datasetPath ? { datasetPath } : {}),
+      storageMode,
       columnMapping: {
         caseId: caseId.trim(),
         activity: activity.trim(),
@@ -565,13 +586,24 @@ export function serializeProject(params: SerializeProjectParams): string {
     uiVersion: params.uiState.uiVersion,
   };
 
+  const isExternal =
+    params.storageMode === 'external_path' ||
+    (!params.storageMode &&
+      params.datasetPath &&
+      ((params.rawCsv?.length ?? 0) >= DUAL_MODE_THRESHOLD_BYTES || !params.rawCsv));
+
+  const effectiveStorageMode: 'embedded' | 'external_path' = isExternal ? 'external_path' : 'embedded';
+  const effectiveVersion = isExternal ? PMS_SCHEMA_VERSION_V21 : PMS_SCHEMA_VERSION;
+
   const project: PmsProjectFile = {
-    version: PMS_SCHEMA_VERSION,
+    version: effectiveVersion,
     name: params.name.trim() || 'Process Mining Project',
     savedAt: new Date().toISOString(),
     dataset: {
       filename: params.filename.trim() || 'event_log.csv',
-      rawCsv: params.rawCsv,
+      ...(effectiveStorageMode === 'embedded' ? { rawCsv: params.rawCsv || '' } : {}),
+      ...(params.datasetPath ? { datasetPath: params.datasetPath } : {}),
+      storageMode: effectiveStorageMode,
       columnMapping: {
         caseId: params.columnMapping.caseId.trim(),
         activity: params.columnMapping.activity.trim(),
@@ -656,8 +688,58 @@ export function generateDefaultProjectName(filename?: string, now?: Date): strin
 export async function loadProjectModel(
   project: PmsProjectFile
 ): Promise<{ model: ProcessModelResult; project: PmsProjectFile }> {
+  if (project.dataset.storageMode === 'external_path') {
+    if (project.dataset.rawCsv && project.dataset.rawCsv.trim()) {
+      const model = await parseAndComputeDfg({
+        csvContent: project.dataset.rawCsv,
+        caseCol: project.dataset.columnMapping.caseId,
+        activityCol: project.dataset.columnMapping.activity,
+        timeCol: project.dataset.columnMapping.timestamp,
+        resourceCol: project.dataset.columnMapping.resource,
+        additionalCols: project.dataset.columnMapping.additionalColumns,
+        activityPct: project.uiState.activityPct,
+        pathPct: project.uiState.pathPct,
+        selectedVariant: project.uiState.selectedVariantId,
+        filterCriteria: project.filters,
+        smartSliders: true,
+      });
+      return { model, project };
+    }
+
+    if (project.dataset.datasetPath) {
+      if (typeof window !== 'undefined' && ((window as any).__TAURI_INTERNALS__ || (window as any).__TAURI__)) {
+        const diag = await ingestDatasetDuckDb({
+          filePath: project.dataset.datasetPath,
+          caseCol: project.dataset.columnMapping.caseId,
+          activityCol: project.dataset.columnMapping.activity,
+          timeCol: project.dataset.columnMapping.timestamp,
+          resourceCol: project.dataset.columnMapping.resource,
+          additionalCols: project.dataset.columnMapping.additionalColumns,
+          datasetName: project.dataset.filename,
+        });
+
+        if (!diag.isSuccess) {
+          throw new Error(`Failed to load external dataset: ${diag.message}`);
+        }
+
+        const model = await queryProcessModelDuckDb({
+          activityPct: project.uiState.activityPct,
+          pathPct: project.uiState.pathPct,
+          selectedVariant: project.uiState.selectedVariantId,
+          filterCriteria: project.filters,
+        });
+
+        return { model, project };
+      } else {
+        throw new Error(
+          `External dataset file not found: '${project.dataset.datasetPath}'. Please re-locate the event log CSV.`
+        );
+      }
+    }
+  }
+
   const model = await parseAndComputeDfg({
-    csvContent: project.dataset.rawCsv,
+    csvContent: project.dataset.rawCsv || '',
     caseCol: project.dataset.columnMapping.caseId,
     activityCol: project.dataset.columnMapping.activity,
     timeCol: project.dataset.columnMapping.timestamp,

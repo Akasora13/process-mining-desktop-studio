@@ -84,9 +84,8 @@ export function getEdgeStrokeColor(
   }
   if (isTimeMode) {
     const ratio = maxDurationSeconds > 0 ? durationSeconds / maxDurationSeconds : 0;
-    if (ratio < 0.33) return '#10b981';
-    if (ratio < 0.66) return '#f59e0b';
-    return '#ef4444';
+    if (ratio < 0.66) return '#60a5fa'; // Blue-to-Coral Warm Accent: cool sapphire blue
+    return '#f43f5e';                   // Severe bottleneck: warm coral rose
   }
   const ratio = maxFrequency > 0 ? Math.max(0, Math.min(1, frequency / maxFrequency)) : 0;
   const r = Math.round(100 + (56 - 100) * ratio);

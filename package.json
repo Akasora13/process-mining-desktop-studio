@@ -1,7 +1,13 @@
 {
   "name": "process-mining-prototype",
   "private": true,
-  "version": "0.0.0",
+  "version": "0.1.0",
+  "description": "Kiln — Offline-first Process Mining Desktop Studio powered by Tauri v2, Rust, DuckDB, and React",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Akasora13/process-mining-desktop-studio.git"
+  },
   "type": "module",
   "scripts": {
     "dev": "vite",

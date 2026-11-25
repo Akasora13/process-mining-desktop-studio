@@ -11,7 +11,7 @@ import {
   ChevronUp,
   PlayCircle,
   Gauge,
-  Eye,
+  Table,
 } from 'lucide-react';
 import type { BpmnReplayResult, BpmnParseResult, BpmnDeviationDetail } from '../../types/bpmn';
 
@@ -25,6 +25,7 @@ export interface BpmnReplayDashboardProps {
   isEvaluating?: boolean;
   onSelectDeviationEdge?: (source: string, target: string) => void;
   onSelectCaseTrace?: (caseId: string) => void;
+  onInspectRawData?: (caseId: string) => void;
   onSelectGateway?: (gatewayId: string) => void;
   /** @deprecated Use onSelectDeviationEdge */
   onFocusDeviatingEdge?: (source: string, target: string) => void;
@@ -167,7 +168,11 @@ const KpiBar: React.FC<KpiBarProps> = ({ result, isDark }) => {
 
       {/* Reference Badge */}
       <span className="ml-auto text-[10px] font-semibold uppercase tracking-wider px-2 py-1 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-500 border border-slate-200 dark:border-slate-700">
-        {result.referenceType === 'bpmn' ? 'BPMN 2.0' : 'Golden Variant'}
+        {result.referenceType === 'bpmn'
+          ? 'BPMN 2.0'
+          : result.referenceType === 'synthesized_baseline'
+          ? 'Synthesized Baseline'
+          : 'Golden Variant'}
       </span>
     </div>
   );
@@ -371,6 +376,7 @@ const DeviationsTab: React.FC<DeviationsTabProps> = ({ result, onSelectDeviation
 interface CaseRosterTabProps {
   result: BpmnReplayResult;
   onSelectCaseTrace?: (caseId: string) => void;
+  onInspectRawData?: (caseId: string) => void;
   isDark: boolean;
   filterCaseIds?: string[] | null;
 }
@@ -378,6 +384,7 @@ interface CaseRosterTabProps {
 const CaseRosterTab: React.FC<CaseRosterTabProps> = ({
   result,
   onSelectCaseTrace,
+  onInspectRawData,
   isDark,
   filterCaseIds,
 }) => {
@@ -570,13 +577,13 @@ const CaseRosterTab: React.FC<CaseRosterTabProps> = ({
                         type="button"
                         onClick={(e) => {
                           e.stopPropagation();
-                          onSelectCaseTrace?.(rec.caseId);
+                          onInspectRawData?.(rec.caseId);
                         }}
-                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold bg-amber-500/10 hover:bg-amber-500/20 text-amber-500 border border-amber-500/30 transition-colors cursor-pointer"
-                        title="Show case flow & unmapped activities on canvas"
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold bg-blue-500/10 hover:bg-blue-500/20 text-blue-600 dark:text-blue-400 border border-blue-500/30 transition-colors cursor-pointer"
+                        title={`View raw ground-truth events for ${rec.caseId}`}
                       >
-                        <Eye className="w-3.5 h-3.5" />
-                        <span>Show on Canvas</span>
+                        <Table className="w-3.5 h-3.5" />
+                        <span>View Raw Data</span>
                       </button>
                     </div>
                     {rec.deviations.map((dev, dIdx) => {
@@ -658,6 +665,7 @@ export const BpmnReplayDashboard: React.FC<BpmnReplayDashboardProps> = ({
   isEvaluating = false,
   onSelectDeviationEdge,
   onSelectCaseTrace,
+  onInspectRawData,
   onSelectGateway,
   onFocusDeviatingEdge,
   onInspectCaseTrace,
@@ -779,6 +787,7 @@ export const BpmnReplayDashboard: React.FC<BpmnReplayDashboardProps> = ({
           <CaseRosterTab
             result={replayResult}
             onSelectCaseTrace={handleSelectCase}
+            onInspectRawData={onInspectRawData}
             isDark={isDark}
             filterCaseIds={filterCaseIds}
           />

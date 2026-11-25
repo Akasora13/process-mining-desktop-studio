@@ -499,6 +499,64 @@ CASE_REJ,Notify Customer,2026-09-01 09:30:00`;
   assert(rejCase !== undefined && rejCase.isCompliant && rejCase.fitness === 1.0);
 });
 
+test(SUITE_F8, 'T1.26.8.2 - Multi-incoming task loop-back evaluates as XOR-join and XOR-split with 100% fitness', async () => {
+  // Model with loopback without gateways:
+  // s -> Submit -> Verify -> Review
+  // Review -> Approve -> End
+  // Review -> RequestDocs -> Verify (loop back to Verify)
+  const xml = `<?xml version="1.0" encoding="UTF-8"?>
+  <bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL">
+    <bpmn:process id="Proc_Loop" name="Loopback Rework Process">
+      <bpmn:startEvent id="s"/>
+      <bpmn:sequenceFlow id="f_s" sourceRef="s" targetRef="tSubmit"/>
+      <bpmn:task id="tSubmit" name="Submit Application"/>
+      <bpmn:sequenceFlow id="f_sub_ver" sourceRef="tSubmit" targetRef="tVerify"/>
+      <bpmn:task id="tVerify" name="Verify Documents"/>
+      <bpmn:sequenceFlow id="f_ver_rev" sourceRef="tVerify" targetRef="tReview"/>
+      <bpmn:task id="tReview" name="Review Application"/>
+      <bpmn:sequenceFlow id="f_rev_app" sourceRef="tReview" targetRef="tApprove"/>
+      <bpmn:task id="tApprove" name="Approve Application"/>
+      <bpmn:sequenceFlow id="f_app_e" sourceRef="tApprove" targetRef="e"/>
+      <bpmn:endEvent id="e"/>
+      <!-- Loopback branch -->
+      <bpmn:sequenceFlow id="f_rev_req" sourceRef="tReview" targetRef="tReqDocs"/>
+      <bpmn:task id="tReqDocs" name="Request Additional Documents"/>
+      <bpmn:sequenceFlow id="f_req_ver" sourceRef="tReqDocs" targetRef="tVerify"/>
+    </bpmn:process>
+  </bpmn:definitions>`;
+
+  const csv = `case_id,activity,timestamp
+CASE_HAPPY,Submit Application,2026-09-01 08:00:00
+CASE_HAPPY,Verify Documents,2026-09-01 08:10:00
+CASE_HAPPY,Review Application,2026-09-01 08:20:00
+CASE_HAPPY,Approve Application,2026-09-01 08:30:00
+CASE_REWORK,Submit Application,2026-09-01 09:00:00
+CASE_REWORK,Verify Documents,2026-09-01 09:10:00
+CASE_REWORK,Review Application,2026-09-01 09:20:00
+CASE_REWORK,Request Additional Documents,2026-09-01 09:30:00
+CASE_REWORK,Verify Documents,2026-09-01 09:40:00
+CASE_REWORK,Review Application,2026-09-01 09:50:00
+CASE_REWORK,Approve Application,2026-09-01 10:00:00`;
+
+  const result = await evaluateBpmnConformance({
+    csvContent: csv,
+    bpmnXml: xml,
+  });
+
+  assertEqual(result.totalCases, 2);
+  assertEqual(result.compliantCases, 2);
+  assertEqual(result.nonCompliantCases, 0);
+  assertEqual(result.totalMissingTokens, 0);
+  assertEqual(result.totalRemainingTokens, 0);
+
+  const happyCase = result.caseRecords.find((c) => c.caseId === 'CASE_HAPPY');
+  const reworkCase = result.caseRecords.find((c) => c.caseId === 'CASE_REWORK');
+
+  assert(happyCase !== undefined && happyCase.isCompliant && happyCase.fitness === 1.0);
+  assert(reworkCase !== undefined && reworkCase.isCompliant && reworkCase.fitness === 1.0);
+  assertEqual(reworkCase!.deviations.length, 0);
+});
+
 // =============================================================================
 // F9: Structural Deviation Detection & Edge Mapping
 // =============================================================================

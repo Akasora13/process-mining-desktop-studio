@@ -59,8 +59,8 @@ test(SUITE, 'T1.17.2 - Closed Directional Arrowheads & Tip Color Synchronization
   for (const edge of timeLayout.edges) {
     const tipColor = (edge.markerEnd as any).color;
     assert(
-      ['#10b981', '#f59e0b', '#ef4444'].includes(tipColor),
-      `Tip color ${tipColor} must be in bottleneck color tiers (#10b981, #f59e0b, #ef4444)`
+      ['#60a5fa', '#f43f5e'].includes(tipColor),
+      `Tip color ${tipColor} must be in Blue-to-Coral Warm Accent tiers (#60a5fa, #f43f5e)`
     );
   }
 });
@@ -98,10 +98,10 @@ test(SUITE, 'T1.17.4 - Edge Stroke Color Interpolation & Mode Equivalence', () =
   assertEqual(getEdgeStrokeColor(true, false, 10, 100, 10, 100), '#22d3ee');
   assertEqual(getEdgeStrokeColor(true, true, 10, 100, 10, 100), '#22d3ee');
 
-  // Time mode bottlenecks
-  assertEqual(getEdgeStrokeColor(false, true, 50, 100, 10, 100), '#10b981'); // ratio 0.1 < 0.33
-  assertEqual(getEdgeStrokeColor(false, true, 50, 100, 50, 100), '#f59e0b'); // ratio 0.5 in [0.33, 0.66)
-  assertEqual(getEdgeStrokeColor(false, true, 50, 100, 90, 100), '#ef4444'); // ratio 0.9 >= 0.66
+  // Time mode bottlenecks (Blue-to-Coral Warm Accent)
+  assertEqual(getEdgeStrokeColor(false, true, 50, 100, 10, 100), '#60a5fa'); // ratio 0.1 < 0.66 (cool sapphire blue)
+  assertEqual(getEdgeStrokeColor(false, true, 50, 100, 50, 100), '#60a5fa'); // ratio 0.5 < 0.66 (cool sapphire blue)
+  assertEqual(getEdgeStrokeColor(false, true, 50, 100, 90, 100), '#f43f5e'); // ratio 0.9 >= 0.66 (warm coral rose)
 
   // Frequency mode gradient interpolation
   const lowFreqColor = getEdgeStrokeColor(false, false, 0, 100, 0, 0);

@@ -492,7 +492,7 @@ test(SUITE_D, 'T5.D.1 - Duplicate rules with different names, descriptions, or I
   assert(conflicts[0].ruleIds.includes('R_UUID_2'));
 });
 
-test(SUITE_D, 'T5.D.2 - White-box probe: Case lead-time SLA duplicate rules without activityA/activityB', () => {
+test(SUITE_D, 'T5.D.2 - Case lead-time SLA duplicate rules without activityA/activityB are flagged', () => {
   const r1: ConformanceRule = {
     id: 'SLA_LEAD_1',
     name: 'Total Case SLA 24h',
@@ -508,10 +508,30 @@ test(SUITE_D, 'T5.D.2 - White-box probe: Case lead-time SLA duplicate rules with
     isEnabled: true,
   };
 
-  // White-box observation: Since activityA is empty, validateRules requires r1Src !== ''
-  // Therefore, case lead-time SLAs do not emit duplicate_rule warning
+  // Subsumed SLA rules (24h subsumes 48h) at case level
   const conflicts = validateRulesUtil([r1, r2]);
-  assertEqual(conflicts.length, 0, 'Documented design: activity-less case SLAs are exempt from duplicate_rule checks');
+  assertEqual(conflicts.length, 1, 'Case lead-time SLAs must be checked for duplicates/subsumption');
+  assertEqual(conflicts[0].type, 'duplicate_rule');
+  assertEqual(conflicts[0].severity, 'warning');
+  assert(conflicts[0].ruleIds.includes('SLA_LEAD_1'), 'Conflict must reference SLA_LEAD_1');
+  assert(conflicts[0].ruleIds.includes('SLA_LEAD_2'), 'Conflict must reference SLA_LEAD_2');
+  assertEqual(conflicts[0].ruleIdA, 'SLA_LEAD_1', 'Tighter rule should be ruleIdA');
+  assertEqual(conflicts[0].ruleIdB, 'SLA_LEAD_2', 'Looser rule should be ruleIdB');
+
+  // Identical SLA rules (both 24h) at case level
+  const r3: ConformanceRule = {
+    id: 'SLA_LEAD_3',
+    name: 'Total Case SLA 24h Duplicate',
+    ruleType: 'sla_max_duration',
+    maxDurationSeconds: 86400,
+    isEnabled: true,
+  };
+  const identicalConflicts = validateRulesUtil([r1, r3]);
+  assertEqual(identicalConflicts.length, 1, 'Identical case-level SLAs must emit duplicate_rule warning');
+  assertEqual(identicalConflicts[0].type, 'duplicate_rule');
+  assertEqual(identicalConflicts[0].severity, 'warning');
+  assert(identicalConflicts[0].ruleIds.includes('SLA_LEAD_1'));
+  assert(identicalConflicts[0].ruleIds.includes('SLA_LEAD_3'));
 });
 
 test(SUITE_D, 'T5.D.3 - Conflicting direct successors correctly flags non-deterministic branching', () => {

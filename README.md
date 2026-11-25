@@ -8,11 +8,11 @@
 
 Ever wondered why that purchase order took 3 weeks, where customer applications quietly get stuck, or whether your operations actually comply with official SOPs? 
 
-**Kiln Process Mining Desktop Studio** is a blazing-fast, **100% offline**, enterprise-grade process intelligence platform built with **Tauri v2, Rust, React 19, TypeScript, and ELK.js**. It turns raw, messy event logs (from ERPs, CRMs, core banking, or internal CSVs) into interactive process maps, pinpoints hidden bottlenecks using outlier-resilient median metrics, replays historical workflows with 60 FPS animated token simulations, and audits organizational compliance—all right from your desktop.
+**Kiln Process Mining Desktop Studio** is a blazing-fast, **100% offline**, enterprise-grade process intelligence platform built with **Tauri v2, Rust, Embedded DuckDB, React 19, TypeScript, and ELK.js**. It turns raw, messy event logs (from ERPs, CRMs, core banking, or large-scale CSVs) into interactive process maps, pinpoints hidden bottlenecks using outlier-resilient median metrics, replays historical workflows with 60 FPS animated token simulations, and audits organizational compliance—all right from your desktop.
 
 🔒 **100% Private & Offline**: Sensitive financial, healthcare, and audit logs never leave your machine.  
-🚀 **Zero Runtime Bloat**: Native Rust compute core. No JVM, no Python environment, no heavy database installation required.  
-⏱️ **Sub-Second Speed**: Ingests hundreds of thousands of events and computes complex Directly-Follows Graphs (DFG) in milliseconds.
+🚀 **Zero Runtime Bloat**: Native Rust + bundled DuckDB compute core. No JVM, no Python environment, no external database installation required.  
+⏱️ **Enterprise Scale & Speed**: Ingests 100,000+ events directly into in-memory DuckDB via zero-IPC native file loading and computes complex Directly-Follows Graphs (DFG) in milliseconds.
 
 ---
 
@@ -25,12 +25,15 @@ Ever wondered why that purchase order took 3 weeks, where customer applications 
   * **Option B — Golden Variant Discovery**: 1-click golden path discovery with interactive step-by-step route preview (`A ➔ B ➔ C ➔ D`).
   * **Option C — Native BPMN 2.0 XML Ingestion**: Ingest standard BPMN 2.0 `.bpmn` or `.xml` process diagrams directly.
 * **Native Rust BPMN 2.0 Engine & Petri Net Token Replay**:
-  * High-performance XML parser (`quick-xml 0.37`) in `src-tauri/src/bpmn.rs` parsing tasks, sequence flows, parallel gateways (AND-split/join), and exclusive gateways (XOR-split/join) into Workflow Petri Nets.
+  * High-performance XML parser (`quick-xml 0.37`) in `src-tauri/src/bpmn.rs` and Workflow Petri Net builder supporting parallel gateways (AND-split/join), exclusive gateways (XOR-split/join), and BPMN 2.0 uncontrolled XOR-join/XOR-split multi-edge task semantics for cyclic rework loops.
   * Rozinat & van der Aalst Token Replay calculating token production ($p$), consumption ($c$), missing ($m$), and remaining ($r$) tokens to compute *Trace Fitness* and *Global Fitness* $f = \frac{1}{2}(1 - m/c) + \frac{1}{2}(1 - r/p)$.
   * Mathematically proven **Parallelism Invariance**: All valid permutations of concurrent branches (e.g., $3!, 4!, 5!$ interleavings) replay with $100\%$ fitness without false rework loops.
 * **Balanced In-Canvas Welcome Hub**: 3 equal-weight onboarding pillars with drag-and-drop BPMN upload, built-in sample loader (`loan_application_model.bpmn`), 4 industry rule presets (Banking Loan SOP, P2P Three-Way Match, Delivery SLA, Dataset Auto-Detect), and context-aware zero-log states.
-* **Human-in-the-Loop (HITL) Baseline Synthesis**: 1-click synthesis of canonical reference DAG models from 100% compliant cohort traces for official auditing.
-* **Interactive Model Editor & Visual Rule Badges**: Switch between `Audit View` and `Model Editor` with node/edge rule popovers (`NodeRulePopover.tsx`, `EdgeRulePopover.tsx`), visual status badges (`🔁 Max Nx`, `⏱️ SLA ≤ Th`, `✓ Mandatory`, `🚫 Forbidden`), anti-duplicate activity guardrails, and outward self-loop routing.
+* **Human-in-the-Loop (HITL) Baseline Synthesis & Auto-Replay**: 1-click synthesis of canonical reference DAG models from 100% compliant cohort traces, with automatic BPMN 2.0 XML export and instant Petri Net re-audit whenever the model is edited (`Save & Re-Audit`, `+ Add to Baseline`, `Integrate to Baseline`).
+* **Interactive Model Editor & Non-Overlapping 4-Quadrant Canvas HUD**:
+  * Switch between `Audit View` and `Model Editor` with node/edge rule popovers (`NodeRulePopover.tsx`, `EdgeRulePopover.tsx`), visual status badges (`🔁 Max Nx`, `⏱️ SLA ≤ Th`, `✓ Mandatory`, `🚫 Forbidden`), anti-duplicate activity guardrails, and outward self-loop routing.
+  * Dedicated non-overlapping 4-quadrant floating workspace: Top-Left Health Telemetry KPI strip, Top-Center Case Inspector HUD, Top-Right viewport controls, and Bottom-Center Model Editor dock with upward-opening popovers.
+* **Context-Aware Case Audit Roster & Forensic Drill-Down**: Unified `Case Audit Roster` automatically bridges BPMN/Synthesized Baseline replay records with declarative SOP rule violations based on the active reference model, featuring 1-click `View Raw Data` drill-down directly into the Raw Event Log Viewer filtered to that Case ID.
 * **Executive Overview & Ranked Problem Tracker**: High-level donut breakdown, categorized violation triage (SLA breaches, skipped mandatory steps, forbidden transitions, excessive rework, structural deviations), impact scoring, and prioritized problem cards with CSV export.
 * **Contextual 1-Click Auto-Whitelist with Instant Reactive Re-Audit**: 1-click whitelist exemptions from Case Audit Roster, Case Trace Inspector, and Problem Tracker with optimistic UI updates, immediate reactive re-audit, and non-blocking toast feedback with a 1-click `[Undo]` reversal.
 * **Dynamic Case Inspection Overlay on Conformance Canvas**: Temporary visual overlay for unlisted activities outside the SOP model rendered as dashed amber cards with step progression badges (`Case Extra: Step #k`), dashed amber transition edges, and `+ Add to Baseline` actions, governed by a Floating Inspector HUD.
@@ -75,9 +78,10 @@ Ever wondered why that purchase order took 3 weeks, where customer applications 
   * **Throughput Thresholds**: Minimum and maximum case lead time constraints.
 * **Interactive Filter Pill Strip**: Real-time sub-header displaying active filter pills with individual removal and "Clear All Filters" controls.
 
-### 7. 💾 Project State Persistence (.pms) & Raw Data Viewer
-* **PMS Schema 2.0.0**: Save and restore full analytical sessions (dataset, column mappings, active filters, slider positions, metric modes, and configured conformance rules) in a standalone `.pms` JSON file.
-* **Raw Event Log Viewer**: In-memory searchable, paginated modal to audit raw ingested CSV records.
+### 7. 🦆 DuckDB Storage Engine, `.pms` Persistence (v2.1.0) & Raw Data Forensic Matrix
+* **Embedded DuckDB Compute & Storage (`src-tauri/src/duckdb_engine.rs`)**: Zero-IPC CSV ingestion directly from disk into in-memory DuckDB (`duckdb 1.2`), delivering sub-second SQL slicing with 100% Rust DFG invariant parity and actionable `IngestionDiagnostic` error recovery on malformed logs.
+* **Dual-Mode Project State Persistence (`.pms` Schema `2.1.0`)**: Save and restore full analytical sessions (column mappings, active filters, slider positions, metric modes, configured conformance rules, and governance baselines) in embedded JSON mode or external file-path reference mode (`external_path`) for datasets exceeding 25 MB.
+* **Server-Side Paginated Raw Data Viewer & Conjunctive Filter Matrix**: High-scale paginated audit modal (`RawDataViewerModal.tsx`) with multi-column conjunctive filtering, dynamic attribute search, filtered CSV export, and 1-click forensic drill-down (`View Raw Data`) from Conformance Studio.
 
 ### 8. 📥 Robust Multi-Delimiter CSV Parser
 * **Automatic Delimiter Detection**: Comma (`,`), Semicolon (`;`), Tab (`\t`), and Pipe (`|`).
@@ -100,7 +104,7 @@ Ever wondered why that purchase order took 3 weeks, where customer applications 
 | Layer | Technologies | Responsibility |
 | :--- | :--- | :--- |
 | **Desktop Shell** | [Tauri v2](https://tauri.app/) (Rust) | Native Windows window management, IPC bridge, local file system security |
-| **Compute Core** | [Rust](https://www.rust-lang.org/) (`src-tauri/`) | High-speed CSV parsing, DFG graph computation, Dominant Backbone algorithm, median lead times, native BPMN 2.0 XML parsing (`quick-xml 0.37`), and Petri Net token replay |
+| **Compute & Storage Core** | [Rust](https://www.rust-lang.org/) (`src-tauri/`) & [DuckDB](https://duckdb.org/) (`1.2` bundled) | Zero-IPC CSV ingestion, server-side SQL slicing & pagination, DFG computation, Dominant Backbone algorithm, median lead times, native BPMN 2.0 XML parsing (`quick-xml 0.37`), and Petri Net token replay |
 | **Canvas & Layout** | [@xyflow/react](https://reactflow.dev/) & [ELK.js](https://github.com/kieler/elkjs) | Interactive canvas, Sugiyama hierarchical layered layout, token animations |
 | **Frontend UI** | [React 19](https://react.dev/), [TypeScript](https://www.typescriptlang.org/), [Tailwind CSS v4](https://tailwindcss.com/) | Modular studio UI, ControlToolbar, StudioHubSidebar, ConformanceStudio, Lucide icons |
 
@@ -155,8 +159,9 @@ Ever wondered why that purchase order took 3 weeks, where customer applications 
 │   ├── services/
 │   │   ├── bpmnService.ts          # BPMN 2.0 replay, parsing & export service
 │   │   ├── conformanceEngine.ts    # Exact parity TypeScript audit engine & baseline synthesis
-│   │   ├── projectStorage.ts       # .pms serialization & validation (Schema 2.0.0)
-│   │   └── tauriApi.ts             # Tauri IPC bridge + In-browser engine
+│   │   ├── projectStorage.ts       # .pms dual-mode serialization & validation (Schema 2.0.0 / 2.1.0)
+│   │   ├── sampleDatasets.ts       # Embedded offline sample event logs (Loan & Pizza datasets)
+│   │   └── tauriApi.ts             # Tauri IPC bridge + DuckDB / in-browser fallback engine
 │   ├── types/
 │   │   ├── bpmn.ts                 # BPMN 2.0 layout & Petri net token replay schemas
 │   │   ├── conformance.ts          # Conformance rule, governance & audit contracts
@@ -174,6 +179,7 @@ Ever wondered why that purchase order took 3 weeks, where customer applications 
 │   ├── src/
 │   │   ├── bpmn.rs                 # Native Rust BPMN 2.0 XML parser & Petri Net replay
 │   │   ├── conformance.rs          # Native Rust conformance checking engine
+│   │   ├── duckdb_engine.rs        # Embedded DuckDB ingestion, SQL slicing & pagination engine
 │   │   ├── lib.rs                  # Tauri command handlers & IPC registration
 │   │   ├── main.rs                 # Tauri application entrypoint
 │   │   └── process_mining.rs       # DFG algorithms, Dominant Backbone, CSV parser
@@ -181,16 +187,18 @@ Ever wondered why that purchase order took 3 weeks, where customer applications 
 │   │   ├── loan_application.csv    # 15 cases, 130 events, rework loop & bottleneck
 │   │   ├── loan_application_model.bpmn # Standard BPMN 2.0 reference model
 │   │   └── pizza_orders.csv        # 12 cases, 80+ events, restaurant fulfillment
+│   ├── tests/                      # Native Rust integration, adversarial & DuckDB scaling tests
 │   └── tauri.conf.json             # Tauri v2 desktop configuration
-└── tests/                          # 649+ Automated Unit, Boundary, and Adversarial Tests
-    ├── conformance/                # Dedicated Conformance E2E & Boundary Tests
+└── tests/                          # Automated Unit, Integration, Adversarial & Benchmark Suites
+    ├── benchmarks/                 # 100k-event DuckDB scaling benchmarks
+    ├── conformance/                # Dedicated Conformance E2E & Boundary Tests (169 tests)
     ├── harness/                    # Reference test engines and assertion helpers
-    ├── tier1/                      # 30 core feature suites (F1 - F30)
+    ├── tier1/                      # 35 core feature suites (F1 - F35)
     ├── tier2/                      # Boundary & corner cases
     ├── tier3/                      # Pairwise interaction combinations
     ├── tier4/                      # Real-world workload scenarios
-    ├── tier5_adversarial_*.ts      # Dominant backbone & dynamic attribute stress suites
-    └── runner.ts                   # Master test runner (100% pass rate)
+    ├── tier5_adversarial_*.ts      # Dominant backbone, BPMN & dynamic attribute stress suites
+    └── runner.ts                   # Master test runner (801 tests, 100% pass rate)
 ```
 
 ---
@@ -233,15 +241,15 @@ npm run tauri build
 
 ## 🧪 Testing & Quality Assurance
 
-Run the comprehensive test matrix (**726 TypeScript tests + 131 Cargo Rust tests**):
+Run the comprehensive test matrix (**801 TypeScript tests + 169 Conformance E2E tests + 134 Cargo Rust tests**):
 ```bash
-# Run TypeScript Master E2E & Conformance test runner (726 tests)
+# Run TypeScript Master E2E & Conformance test runner (801 tests)
 npx tsx tests/runner.ts
 
-# Run Dedicated Conformance E2E test runner
+# Run Dedicated Conformance E2E test runner (169 tests)
 npx tsx tests/conformance/runner.ts
 
-# Run Native Rust unit, fuzzing, and empirical challenge tests (131 tests)
+# Run Native Rust unit, fuzzing, BPMN replay, and DuckDB tests (134 tests)
 cargo test --manifest-path src-tauri/Cargo.toml
 
 # Production typecheck & Vite build verification

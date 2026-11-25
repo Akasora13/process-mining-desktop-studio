@@ -100,6 +100,7 @@ export interface ConformanceStudioProps {
   variants?: TraceVariant[];
   onBpmnReplayResult?: (result: BpmnReplayResult | null) => void;
   onFocusDeviatingEdge?: (source: string, target: string) => void;
+  onViewRawData?: (caseId?: string) => void;
   // Item 15 Governance Extensions
   whitelistedExceptions?: WhitelistedException[];
   onWhitelistedExceptionsChange?: (exceptions: WhitelistedException[]) => void;
@@ -176,6 +177,7 @@ export const ConformanceStudio: React.FC<ConformanceStudioProps> = ({
   variants: inputVariants,
   onBpmnReplayResult,
   onFocusDeviatingEdge,
+  onViewRawData,
   whitelistedExceptions: propsWhitelistedExceptions,
   onWhitelistedExceptionsChange,
   baselineVersions: propsBaselineVersions,
@@ -362,7 +364,7 @@ export const ConformanceStudio: React.FC<ConformanceStudioProps> = ({
   // ---------------------------------------------------------------------------
   const executeGoldenVariantReplay = useCallback(
     async (variant: GoldenVariantReference) => {
-      if (events.length === 0) return;
+      if (events.length === 0 && !rawCsvContent && (!totalDatasetCases || totalDatasetCases === 0)) return;
       setIsBpmnEvaluating(true);
       setBpmnEvaluationError(null);
 
@@ -384,12 +386,12 @@ export const ConformanceStudio: React.FC<ConformanceStudioProps> = ({
         setIsBpmnEvaluating(false);
       }
     },
-    [events, rawCsvContent, caseCol, activityCol, timeCol, filterCriteria, onBpmnReplayResult]
+    [events, rawCsvContent, caseCol, activityCol, timeCol, filterCriteria, onBpmnReplayResult, totalDatasetCases]
   );
 
   const executeBpmnReplay = useCallback(
-    async (xml: string) => {
-      if (events.length === 0) return;
+    async (xml: string, overrideReferenceType?: 'bpmn' | 'synthesized_baseline') => {
+      if (events.length === 0 && !rawCsvContent && (!totalDatasetCases || totalDatasetCases === 0)) return;
       setIsBpmnEvaluating(true);
       setBpmnEvaluationError(null);
 
@@ -405,8 +407,18 @@ export const ConformanceStudio: React.FC<ConformanceStudioProps> = ({
           bpmnXml: xml,
           filterCriteria,
         });
-        setBpmnReplayResult(res);
-        onBpmnReplayResult?.(res);
+        const finalRes: BpmnReplayResult = overrideReferenceType
+          ? {
+              ...res,
+              referenceType: overrideReferenceType,
+              referenceName:
+                overrideReferenceType === 'synthesized_baseline'
+                  ? 'Synthesized Baseline Graph'
+                  : res.referenceName,
+            }
+          : res;
+        setBpmnReplayResult(finalRes);
+        onBpmnReplayResult?.(finalRes);
       } catch (err) {
         console.error('BPMN replay failed:', err);
         setBpmnEvaluationError(err instanceof Error ? err.message : String(err));
@@ -414,7 +426,7 @@ export const ConformanceStudio: React.FC<ConformanceStudioProps> = ({
         setIsBpmnEvaluating(false);
       }
     },
-    [events, rawCsvContent, caseCol, activityCol, timeCol, filterCriteria, onBpmnReplayResult]
+    [events, rawCsvContent, caseCol, activityCol, timeCol, filterCriteria, onBpmnReplayResult, totalDatasetCases]
   );
 
   // Two-stage BPMN: parse without running replay, then run on demand
@@ -493,6 +505,14 @@ export const ConformanceStudio: React.FC<ConformanceStudioProps> = ({
         parseBpmnOnly(loadedBpmnXml);
       } else {
         handleLoadSampleBpmn();
+      }
+    } else if (type === 'synthesized_baseline') {
+      const currentNodes = synthesizedGraph?.nodes || [];
+      const currentEdges = synthesizedGraph?.edges || [];
+      if (currentNodes.length > 0) {
+        const processName = datasetName ? `${datasetName}_reference_model` : 'Process_Reference_Model';
+        const xml = exportGraphToBpmnXml(currentNodes, currentEdges, processName);
+        void executeBpmnReplay(xml, 'synthesized_baseline');
       }
     }
   };
@@ -580,10 +600,15 @@ export const ConformanceStudio: React.FC<ConformanceStudioProps> = ({
       const graph = synthesizeBaselineModelFromCompliantTraces(events, rules);
       setSynthesizedGraph({ nodes: graph.nodes, edges: graph.edges });
       setReferenceType('synthesized_baseline');
+      if (graph.nodes.length > 0) {
+        const processName = datasetName ? `${datasetName}_reference_model` : 'Process_Reference_Model';
+        const xml = exportGraphToBpmnXml(graph.nodes, graph.edges, processName);
+        void executeBpmnReplay(xml, 'synthesized_baseline');
+      }
     } catch (err) {
       console.error('Baseline synthesis failed:', err);
     }
-  }, [events, rules]);
+  }, [events, rules, datasetName, executeBpmnReplay]);
 
   const handleExportBpmnXml = useCallback(() => {
     const currentNodes =
@@ -662,6 +687,123 @@ export const ConformanceStudio: React.FC<ConformanceStudioProps> = ({
     };
     return computeConformanceOverviewSummary(baseAuditResult, events, rules, whitelistedExceptions);
   }, [auditResult, events, rules, whitelistedExceptions, totalCasesCount]);
+
+  // Unified Case Records for Case Audit Roster & Forensic Inspector
+  const effectiveCaseRecords = useMemo<CaseAuditRecord[]>(() => {
+    // Precompute event statistics per case for fallback
+    const caseStats = new Map<string, { count: number; duration: number; firstTime: number; lastTime: number }>();
+    for (const ev of events) {
+      const cid = ev.case_id;
+      if (!cid) continue;
+      const t = ev.timestamp ? new Date(ev.timestamp).getTime() : 0;
+      const existing = caseStats.get(cid);
+      if (!existing) {
+        caseStats.set(cid, { count: 1, duration: 0, firstTime: t, lastTime: t });
+      } else {
+        existing.count += 1;
+        if (t > 0) {
+          if (existing.firstTime === 0 || t < existing.firstTime) existing.firstTime = t;
+          if (t > existing.lastTime) existing.lastTime = t;
+          existing.duration = Math.max(0, Math.round((existing.lastTime - existing.firstTime) / 1000));
+        }
+      }
+    }
+
+    const auditRecords = auditResult?.caseAuditRecords || auditResult?.caseRecords;
+    const hasAuditRecords = Boolean(auditRecords && auditRecords.length > 0);
+    const hasReplayRecords = Boolean(bpmnReplayResult?.caseRecords && bpmnReplayResult.caseRecords.length > 0);
+
+    // If active reference model is BPMN, Synthesized Baseline, or Golden Variant, prioritize BPMN replay
+    if ((referenceType === 'synthesized_baseline' || referenceType === 'bpmn' || referenceType === 'golden_variant') && hasReplayRecords) {
+      // Build index of SOP audit violations if available to merge
+      const sopViolationsByCase = new Map<string, RuleViolation[]>();
+      if (hasAuditRecords) {
+        for (const ar of auditRecords!) {
+          if (ar.violations && ar.violations.length > 0) {
+            sopViolationsByCase.set(ar.caseId, ar.violations);
+          }
+        }
+      }
+
+      return bpmnReplayResult!.caseRecords.map((r) => {
+        const stats = caseStats.get(r.caseId);
+        const sopViolations = sopViolationsByCase.get(r.caseId) || [];
+        const bpmnViolations: RuleViolation[] = (r.deviations || []).map((d, i) => ({
+          ruleId: `bpmn_dev_${i}`,
+          ruleName: d.type === 'unmapped_activity' ? 'Unmapped Activity' : 'Structural Deviation',
+          ruleType: (d.type === 'unmapped_activity' ? 'mandatory' : 'directly_follows') as RuleType,
+          severity: 'critical' as const,
+          caseId: r.caseId,
+          description: d.description,
+          sourceActivity: d.source,
+          targetActivity: d.target,
+        }));
+        const combinedViolations = [...bpmnViolations, ...sopViolations];
+        const isCompliant = r.isCompliant && sopViolations.length === 0;
+
+        return {
+          caseId: r.caseId,
+          isCompliant,
+          fitness: r.fitness,
+          fitnessScore: r.fitnessScore,
+          totalViolations: combinedViolations.length,
+          violatedRuleIds: Array.from(new Set(combinedViolations.map((v) => v.ruleId))),
+          traceLength: stats?.count || (r.producedTokens || 0),
+          durationSeconds: stats?.duration || 0,
+          violations: combinedViolations,
+        };
+      });
+    }
+
+    // Otherwise, if in SOP Rules mode (or replay not available), use declarative SOP audit records
+    if (hasAuditRecords) {
+      return auditRecords!;
+    }
+
+    // If replay records available when in rules mode without rules
+    if (hasReplayRecords) {
+      return bpmnReplayResult!.caseRecords.map((r) => {
+        const stats = caseStats.get(r.caseId);
+        return {
+          caseId: r.caseId,
+          isCompliant: r.isCompliant,
+          fitness: r.fitness,
+          fitnessScore: r.fitnessScore,
+          totalViolations: r.deviations?.length || 0,
+          violatedRuleIds: [],
+          traceLength: stats?.count || (r.producedTokens || 0),
+          durationSeconds: stats?.duration || 0,
+          violations: (r.deviations || []).map((d, i) => ({
+            ruleId: `bpmn_dev_${i}`,
+            ruleName: d.type === 'unmapped_activity' ? 'Unmapped Activity' : 'Structural Deviation',
+            ruleType: (d.type === 'unmapped_activity' ? 'mandatory' : 'directly_follows') as RuleType,
+            severity: 'critical' as const,
+            caseId: r.caseId,
+            description: d.description,
+            sourceActivity: d.source,
+            targetActivity: d.target,
+          })),
+        };
+      });
+    }
+
+    // Baseline fallback: dataset events exist
+    if (caseStats.size > 0) {
+      return Array.from(caseStats.entries()).map(([cid, stats]) => ({
+        caseId: cid,
+        isCompliant: true,
+        fitness: 1.0,
+        fitnessScore: 100,
+        totalViolations: 0,
+        violatedRuleIds: [],
+        traceLength: stats.count,
+        durationSeconds: stats.duration,
+        violations: [],
+      }));
+    }
+
+    return [];
+  }, [auditResult, bpmnReplayResult, events, referenceType]);
 
   const rankedProblems = useMemo(() => {
     if (!auditResult && !bpmnReplayResult) return [];
@@ -778,12 +920,12 @@ export const ConformanceStudio: React.FC<ConformanceStudioProps> = ({
   }, [canvasInspectedCaseId, events]);
 
   const canvasInspectedViolationsCount = useMemo(() => {
-    if (!canvasInspectedCaseId || !auditResult) return 0;
-    const rec = (auditResult.caseAuditRecords || auditResult.caseRecords || []).find(
+    if (!canvasInspectedCaseId) return 0;
+    const rec = effectiveCaseRecords.find(
       (c) => c.caseId === canvasInspectedCaseId
     );
     return rec?.violations?.length || 0;
-  }, [canvasInspectedCaseId, auditResult]);
+  }, [canvasInspectedCaseId, effectiveCaseRecords]);
 
   const executeEvaluation = useCallback(
     async (customExceptions?: WhitelistedException[]) => {
@@ -937,6 +1079,15 @@ export const ConformanceStudio: React.FC<ConformanceStudioProps> = ({
       setSynthesizedGraph({ nodes: currentNodes, edges: currentEdges });
       setReferenceType('synthesized_baseline');
       void executeEvaluation();
+      if (currentNodes.length > 0) {
+        try {
+          const processName = datasetName ? `${datasetName}_reference_model` : 'Process_Reference_Model';
+          const xml = exportGraphToBpmnXml(currentNodes, currentEdges, processName);
+          void executeBpmnReplay(xml, 'synthesized_baseline');
+        } catch (err) {
+          console.warn('Replay for adopted activity baseline failed:', err);
+        }
+      }
     },
     [
       referenceType,
@@ -945,6 +1096,8 @@ export const ConformanceStudio: React.FC<ConformanceStudioProps> = ({
       selectedGoldenVariant,
       canvasInspectedActivities,
       executeEvaluation,
+      datasetName,
+      executeBpmnReplay,
     ]
   );
 
@@ -1110,9 +1263,18 @@ export const ConformanceStudio: React.FC<ConformanceStudioProps> = ({
       if (referenceType !== 'synthesized_baseline') {
         setReferenceType('synthesized_baseline');
       }
-      executeEvaluation();
+      void executeEvaluation();
+      if (currentNodes.length > 0) {
+        try {
+          const processName = datasetName ? `${datasetName}_reference_model` : 'Process_Reference_Model';
+          const xml = exportGraphToBpmnXml(currentNodes, currentEdges, processName);
+          void executeBpmnReplay(xml, 'synthesized_baseline');
+        } catch (err) {
+          console.warn('Replay for integrated baseline failed:', err);
+        }
+      }
     },
-    [referenceType, synthesizedGraph, bpmnGraph, executeEvaluation]
+    [referenceType, synthesizedGraph, bpmnGraph, executeEvaluation, datasetName, executeBpmnReplay]
   );
 
   const handleOpenCreateRule = (template?: RuleType) => {
@@ -1172,10 +1334,9 @@ export const ConformanceStudio: React.FC<ConformanceStudioProps> = ({
   const handleCloseInspector = () => setInspectingCaseId(null);
 
   const inspectingCaseRecord = useMemo<CaseAuditRecord | null>(() => {
-    if (!inspectingCaseId || !auditResult) return null;
-    const records = auditResult.caseAuditRecords || auditResult.caseRecords || [];
-    return records.find((c) => c.caseId === inspectingCaseId) || null;
-  }, [inspectingCaseId, auditResult]);
+    if (!inspectingCaseId) return null;
+    return effectiveCaseRecords.find((c) => c.caseId === inspectingCaseId) || null;
+  }, [inspectingCaseId, effectiveCaseRecords]);
 
   const inspectingCaseEvents = useMemo<EventRecord[]>(() => {
     if (!inspectingCaseId) return [];
@@ -1185,7 +1346,7 @@ export const ConformanceStudio: React.FC<ConformanceStudioProps> = ({
   // ---------------------------------------------------------------------------
   // Render: Empty Log (only when not on clean slate welcome hub)
   // ---------------------------------------------------------------------------
-  if (events.length === 0 && (referenceType !== 'rules' || rules.length > 0 || synthesizedGraph)) {
+  if (events.length === 0 && !rawCsvContent && (!totalDatasetCases || totalDatasetCases === 0) && (referenceType !== 'rules' || rules.length > 0 || synthesizedGraph)) {
     return (
       <div className="flex-1 flex flex-col items-center justify-center p-8 text-center min-h-full">
         <div
@@ -1925,10 +2086,10 @@ export const ConformanceStudio: React.FC<ConformanceStudioProps> = ({
           </div>
         )}
 
-        {/* Floating Glassmorphic Top KPI Strip */}
-        <div className="absolute top-4 left-6 right-6 z-20 pointer-events-none flex justify-center">
+        {/* Floating Glassmorphic Top KPI Strip — top-left telemetry */}
+        <div className="absolute top-4 left-4 z-20 pointer-events-none">
           <div
-            className={`pointer-events-auto flex items-center gap-4 sm:gap-6 px-4 py-2 rounded-2xl border shadow-lg backdrop-blur-md transition-all ${
+            className={`pointer-events-auto flex items-center gap-3 sm:gap-4 px-3.5 py-1.5 rounded-2xl border shadow-lg backdrop-blur-md transition-all ${
               isDark
                 ? 'bg-slate-900/90 border-slate-800/80 text-slate-100'
                 : 'bg-white/90 border-slate-200/80 text-slate-800'
@@ -1936,12 +2097,12 @@ export const ConformanceStudio: React.FC<ConformanceStudioProps> = ({
           >
             {/* KPI 1: Model Alignment Fitness */}
             <div className="flex items-center gap-2">
-              <div className="w-2 h-2 rounded-full bg-blue-500" />
+              <div className="w-2 h-2 rounded-full bg-blue-500 shrink-0" />
               <div>
-                <div className="text-[10px] uppercase font-bold tracking-wider text-slate-400">
+                <div className="text-[9px] uppercase font-bold tracking-wider text-slate-400 leading-tight">
                   Model Fitness
                 </div>
-                <div className="text-sm font-black tracking-tight text-blue-600 dark:text-blue-400">
+                <div className="text-xs sm:text-sm font-black tracking-tight text-blue-600 dark:text-blue-400">
                   {bpmnReplayResult
                     ? `${Math.round(bpmnReplayResult.overallFitness * 100)}%`
                     : auditResult
@@ -1951,16 +2112,16 @@ export const ConformanceStudio: React.FC<ConformanceStudioProps> = ({
               </div>
             </div>
 
-            <div className="h-6 w-px bg-slate-200 dark:bg-slate-800" />
+            <div className="h-5 w-px bg-slate-200 dark:bg-slate-800" />
 
             {/* KPI 2: Rule Compliance Score */}
             <div className="flex items-center gap-2">
-              <div className="w-2 h-2 rounded-full bg-emerald-500" />
+              <div className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" />
               <div>
-                <div className="text-[10px] uppercase font-bold tracking-wider text-slate-400">
+                <div className="text-[9px] uppercase font-bold tracking-wider text-slate-400 leading-tight">
                   Rule Compliance
                 </div>
-                <div className="text-sm font-black tracking-tight text-emerald-600 dark:text-emerald-400">
+                <div className="text-xs sm:text-sm font-black tracking-tight text-emerald-600 dark:text-emerald-400">
                   {auditResult && auditResult.totalCases > 0
                     ? `${Math.round((auditResult.compliantCases / auditResult.totalCases) * 100)}%`
                     : '100%'}
@@ -1968,21 +2129,27 @@ export const ConformanceStudio: React.FC<ConformanceStudioProps> = ({
               </div>
             </div>
 
-            <div className="h-6 w-px bg-slate-200 dark:bg-slate-800" />
+            <div className="h-5 w-px bg-slate-200 dark:bg-slate-800" />
 
             {/* KPI 3: Strict Compliant Cases */}
             <div className="flex items-center gap-2">
-              <div className="w-2 h-2 rounded-full bg-indigo-500" />
+              <div className="w-2 h-2 rounded-full bg-indigo-500 shrink-0" />
               <div>
-                <div className="text-[10px] uppercase font-bold tracking-wider text-slate-400">
+                <div className="text-[9px] uppercase font-bold tracking-wider text-slate-400 leading-tight">
                   Compliant Cases
                 </div>
-                <div className="text-sm font-bold tracking-tight text-slate-700 dark:text-slate-300">
-                  {auditResult
-                    ? `${auditResult.compliantCases} / ${auditResult.totalCases}`
-                    : bpmnReplayResult
-                    ? `${bpmnReplayResult.compliantCases} / ${bpmnReplayResult.totalCases}`
-                    : `${events.length > 0 ? (totalDatasetCases ?? new Set(events.map((e) => e.case_id)).size) : 0} Cases`}
+                <div className="text-xs sm:text-sm font-bold tracking-tight text-slate-700 dark:text-slate-300">
+                  {referenceType === 'synthesized_baseline' || referenceType === 'bpmn' || referenceType === 'golden_variant'
+                    ? (bpmnReplayResult
+                        ? `${bpmnReplayResult.compliantCases} / ${bpmnReplayResult.totalCases}`
+                        : auditResult
+                        ? `${auditResult.compliantCases} / ${auditResult.totalCases}`
+                        : `${events.length > 0 ? (totalDatasetCases ?? new Set(events.map((e) => e.case_id)).size) : 0} Cases`)
+                    : (auditResult
+                        ? `${auditResult.compliantCases} / ${auditResult.totalCases}`
+                        : bpmnReplayResult
+                        ? `${bpmnReplayResult.compliantCases} / ${bpmnReplayResult.totalCases}`
+                        : `${events.length > 0 ? (totalDatasetCases ?? new Set(events.map((e) => e.case_id)).size) : 0} Cases`)}
                 </div>
               </div>
             </div>
@@ -1990,11 +2157,11 @@ export const ConformanceStudio: React.FC<ConformanceStudioProps> = ({
             {/* Conflict Warnings Pill */}
             {conflictWarnings.length > 0 && (
               <>
-                <div className="h-6 w-px bg-slate-200 dark:bg-slate-800" />
+                <div className="h-5 w-px bg-slate-200 dark:bg-slate-800" />
                 <button
                   type="button"
                   onClick={() => setActiveDrawer('rules')}
-                  className="px-2 py-0.5 rounded-lg bg-rose-500/15 border border-rose-500/30 text-rose-500 text-[10px] font-bold flex items-center gap-1 hover:bg-rose-500/25 cursor-pointer"
+                  className="px-2 py-0.5 rounded-lg bg-rose-500/15 border border-rose-500/30 text-rose-500 text-[10px] font-bold flex items-center gap-1 hover:bg-rose-500/25 cursor-pointer shrink-0"
                 >
                   <AlertTriangle className="w-3 h-3" />
                   {conflictWarnings.length} Conflict{conflictWarnings.length > 1 ? 's' : ''}
@@ -2026,12 +2193,21 @@ export const ConformanceStudio: React.FC<ConformanceStudioProps> = ({
             selectedCaseTrace={activeTrace}
             theme={theme}
             isEditMode={canvasMode === 'editor'}
-            onSaveModel={(nodes, edges) => {
+            onSaveModel={async (nodes, edges) => {
               setSynthesizedGraph({ nodes, edges });
               if (referenceType !== 'synthesized_baseline') {
                 setReferenceType('synthesized_baseline');
               }
-              executeEvaluation();
+              void executeEvaluation();
+              if (nodes.length > 0) {
+                try {
+                  const processName = datasetName ? `${datasetName}_reference_model` : 'Process_Reference_Model';
+                  const xml = exportGraphToBpmnXml(nodes, edges, processName);
+                  await executeBpmnReplay(xml, 'synthesized_baseline');
+                } catch (err) {
+                  console.warn('Replay for saved baseline failed:', err);
+                }
+              }
             }}
             rules={rules}
             auditResult={auditResult}
@@ -2195,17 +2371,17 @@ export const ConformanceStudio: React.FC<ConformanceStudioProps> = ({
                     investigatingProblem
                       ? (() => {
                           const allowedSet = new Set(investigatingProblem.affectedCaseIds);
-                          return (auditResult?.caseAuditRecords || auditResult?.caseRecords || []).filter((c) =>
+                          return effectiveCaseRecords.filter((c) =>
                             allowedSet.has(c.caseId)
                           );
                         })()
-                      : caseRosterFilterRuleId !== 'all' && auditResult
-                      ? (auditResult.caseAuditRecords || auditResult.caseRecords || []).filter(
+                      : caseRosterFilterRuleId !== 'all'
+                      ? effectiveCaseRecords.filter(
                           (c) =>
                             c.violations.some((v: RuleViolation) => v.ruleId === caseRosterFilterRuleId) ||
                             Boolean(c.violatedRuleIds?.includes(caseRosterFilterRuleId))
                         )
-                      : auditResult?.caseAuditRecords || auditResult?.caseRecords || []
+                      : effectiveCaseRecords
                   }
                   rules={rules}
                   onInspectTrace={handleInspectTrace}
@@ -2241,6 +2417,7 @@ export const ConformanceStudio: React.FC<ConformanceStudioProps> = ({
                     onFocusDeviatingEdge={onFocusDeviatingEdge}
                     onSelectCaseTrace={handleSelectCaseTrace}
                     onInspectCaseTrace={handleSelectCaseTrace}
+                    onInspectRawData={onViewRawData}
                     onSelectGateway={handleSelectGateway}
                     initialTab={investigatingProblem ? 'roster' : undefined}
                     filterCaseIds={investigatingProblem ? investigatingProblem.affectedCaseIds : null}
@@ -2331,6 +2508,7 @@ export const ConformanceStudio: React.FC<ConformanceStudioProps> = ({
           setViewMode('canvas');
           setActiveDrawer(null);
         }}
+        onViewRawData={onViewRawData}
         onWhitelistViolation={(caseId, violation) => {
           handleAutoWhitelistViolation({
             caseId,

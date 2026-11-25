@@ -9,13 +9,13 @@ import {
   CheckCircle2,
   ArrowRight,
 } from 'lucide-react';
-import type { ParseCsvParams } from '../types/processMining';
+import type { ParseCsvParams, IngestionDiagnostic } from '../types/processMining';
 import { parseCsvRows } from '../services/tauriApi';
 
 export interface UploadModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onSubmit: (params: ParseCsvParams & { additionalColumns?: string[] }) => Promise<void>;
+  onSubmit: (params: ParseCsvParams & { additionalColumns?: string[]; filePath?: string }) => Promise<void>;
   initialFile?: {
     name: string;
     size: number;
@@ -171,6 +171,8 @@ export const UploadModal: React.FC<UploadModalProps> = ({
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [nativePath, setNativePath] = useState<string | null>(null);
+  const [diagnostic, setDiagnostic] = useState<IngestionDiagnostic | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -197,6 +199,8 @@ export const UploadModal: React.FC<UploadModalProps> = ({
     setResourceCols([]);
     setAdditionalCols([]);
     setErrorMessage(null);
+    setNativePath(null);
+    setDiagnostic(null);
     setIsSubmitting(false);
   }, []);
 
@@ -282,6 +286,10 @@ export const UploadModal: React.FC<UploadModalProps> = ({
     const file = e.target.files?.[0];
     if (!file) return;
 
+    if ((file as any).path) {
+      setNativePath((file as any).path);
+    }
+
     const reader = new FileReader();
     reader.onload = (event) => {
       const content = (event.target?.result as string) || '';
@@ -309,6 +317,10 @@ export const UploadModal: React.FC<UploadModalProps> = ({
 
     const file = e.dataTransfer.files?.[0];
     if (!file) return;
+
+    if ((file as any).path) {
+      setNativePath((file as any).path);
+    }
 
     const reader = new FileReader();
     reader.onload = (event) => {
@@ -381,10 +393,12 @@ export const UploadModal: React.FC<UploadModalProps> = ({
 
     setIsSubmitting(true);
     setErrorMessage(null);
+    setDiagnostic(null);
 
     try {
       await onSubmit({
         csvContent,
+        filePath: nativePath || undefined,
         caseCol,
         activityCol,
         timeCol,
@@ -397,9 +411,14 @@ export const UploadModal: React.FC<UploadModalProps> = ({
       });
       handleReset();
       onClose();
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      setErrorMessage(msg);
+    } catch (err: any) {
+      if (err && typeof err === 'object' && ('errorType' in err || 'recommendation' in err)) {
+        setDiagnostic(err as IngestionDiagnostic);
+        setErrorMessage(err.message || 'CSV Ingestion Failed');
+      } else {
+        const msg = err instanceof Error ? err.message : String(err);
+        setErrorMessage(msg);
+      }
     } finally {
       setIsSubmitting(false);
     }
@@ -467,14 +486,36 @@ export const UploadModal: React.FC<UploadModalProps> = ({
 
         {/* Modal Body */}
         <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-6 space-y-5">
-          {/* Error Banner */}
+          {/* Actionable Error Diagnostics Card */}
           {errorMessage && (
-            <div className="p-3.5 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-300 text-xs flex items-start gap-2.5">
-              <AlertCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
-              <div>
-                <strong className="font-semibold block mb-0.5">Import Error</strong>
-                <span>{errorMessage}</span>
+            <div className="p-4 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-300 text-xs space-y-2">
+              <div className="flex items-start gap-2.5">
+                <AlertCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+                <div className="flex-1">
+                  <div className="flex items-center gap-2 flex-wrap mb-1">
+                    <strong className="font-semibold text-rose-200">
+                      {diagnostic?.errorType ? diagnostic.errorType : 'Import Error'}
+                    </strong>
+                    {diagnostic?.lineNumber !== undefined && (
+                      <span className="px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-300 font-mono text-[10px]">
+                        Line {diagnostic.lineNumber}
+                      </span>
+                    )}
+                    {diagnostic?.columnName && (
+                      <span className="px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-300 font-mono text-[10px]">
+                        Column: {diagnostic.columnName}
+                      </span>
+                    )}
+                  </div>
+                  <div className="text-rose-300 leading-relaxed">{errorMessage}</div>
+                </div>
               </div>
+              {diagnostic?.recommendation && (
+                <div className="mt-2 pt-2 border-t border-rose-500/20 text-rose-200 text-[11px] bg-rose-950/30 p-2.5 rounded-lg flex items-start gap-1.5">
+                  <span className="font-semibold text-amber-300 shrink-0">Tip:</span>
+                  <span>{diagnostic.recommendation}</span>
+                </div>
+              )}
             </div>
           )}
 

@@ -71,6 +71,7 @@ export interface FilterParams {
 
 export interface ParseCsvParams extends FilterParams {
   csvContent: string;
+  filePath?: string; // Native file system path for DuckDB direct ingestion
   caseCol: string;
   activityCol: string;
   timeCol: string;
@@ -191,12 +192,14 @@ export interface PmsActiveReferenceModel {
 }
 
 export interface PmsProjectFile {
-  version: '2.0.0';
+  version: '2.0.0' | '2.1.0';
   name: string;
   savedAt: string;
   dataset: {
     filename: string;
-    rawCsv: string;
+    rawCsv?: string;
+    datasetPath?: string;
+    storageMode?: 'embedded' | 'external_path';
     columnMapping: {
       caseId: string;
       activity: string;
@@ -222,6 +225,56 @@ export interface PmsProjectFile {
   whitelistedExceptions?: import('./conformance').WhitelistedException[];
   /** Item #15: Baseline Version Snapshots History */
   baselineVersions?: import('./conformance').BaselineVersionSnapshot[];
+}
+
+// =============================================================================
+// 5b. DuckDB Enterprise Ingestion & Pagination Contracts (Item #11)
+// =============================================================================
+
+export interface IngestionDiagnostic {
+  isSuccess: boolean;
+  errorType?: string;
+  message: string;
+  lineNumber?: number;
+  columnName?: string;
+  recommendation?: string;
+}
+
+export interface RawDataPageQuery {
+  offset: number;
+  limit: number;
+  search?: string;
+  columnFilters?: Record<string, string>;
+  sortColumn?: string;
+  sortDirection?: 'asc' | 'desc';
+  filterCriteria?: FilterCriteria;
+}
+
+export interface RawDataPageResult {
+  events: EventRecord[];
+  totalCount: number;
+  filteredCount: number;
+  pageIndex: number;
+  pageSize: number;
+  customAttributeKeys?: string[];
+}
+
+export interface DuckDbDatasetInfo {
+  hasActiveDataset: boolean;
+  totalEvents: number;
+  totalCases: number;
+  datasetName: string;
+}
+
+export interface IngestDuckDbParams {
+  filePath?: string;
+  csvContent?: string;
+  caseCol: string;
+  activityCol: string;
+  timeCol: string;
+  resourceCol?: string | string[];
+  additionalCols?: string[];
+  datasetName?: string;
 }
 
 // =============================================================================

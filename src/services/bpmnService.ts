@@ -510,12 +510,50 @@ function buildWorkFlowNetFromParsed(model: ParsedBpmnInternal): TsWorkFlowNet {
   for (const task of model.tasks) {
     const inFlows = model.nodeIncoming.get(task.id) || [];
     const outFlows = model.nodeOutgoing.get(task.id) || [];
+
+    // Place for task input
+    let taskInPlace: string;
+    if (inFlows.length <= 1) {
+      taskInPlace = inFlows.length === 1 ? `p_flow_${inFlows[0]}` : sourcePlace;
+    } else {
+      // BPMN 2.0 Uncontrolled XOR-Join: multiple incoming flows merge into a single task entry place
+      taskInPlace = `p_task_in_${task.id}`;
+      places.set(taskInPlace, { id: taskInPlace, name: `${task.name} Input` });
+      inFlows.forEach((flowId, i) => {
+        transitions.set(`tau_task_xor_in_${task.id}_${i}`, {
+          id: `tau_task_xor_in_${task.id}_${i}`,
+          isSilent: true,
+          preset: [`p_flow_${flowId}`],
+          postset: [taskInPlace],
+        });
+      });
+    }
+
+    // Place for task output
+    let taskOutPlaces: string[];
+    if (outFlows.length <= 1) {
+      taskOutPlaces = outFlows.length === 1 ? [`p_flow_${outFlows[0]}`] : [sinkPlace];
+    } else {
+      // BPMN 2.0 / Process Diagram XOR-Split: task finishes and routes token to the active branch via directed XOR split
+      const taskOutPlace = `p_task_out_${task.id}`;
+      places.set(taskOutPlace, { id: taskOutPlace, name: `${task.name} Output` });
+      outFlows.forEach((flowId, i) => {
+        transitions.set(`tau_xor_split_task_${task.id}_${i}`, {
+          id: `tau_xor_split_task_${task.id}_${i}`,
+          isSilent: true,
+          preset: [taskOutPlace],
+          postset: [`p_flow_${flowId}`],
+        });
+      });
+      taskOutPlaces = [taskOutPlace];
+    }
+
     transitions.set(`t_task_${task.id}`, {
       id: `t_task_${task.id}`,
       label: task.name,
       isSilent: false,
-      preset: inFlows.map((f) => `p_flow_${f}`),
-      postset: outFlows.map((f) => `p_flow_${f}`),
+      preset: [taskInPlace],
+      postset: taskOutPlaces,
     });
   }
 

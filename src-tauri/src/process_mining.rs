@@ -171,6 +171,19 @@ pub struct NodeDetailMetrics {
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
+pub struct TransitionRecord {
+    pub source: String,
+    pub target: String,
+    pub frequency: usize,
+    pub case_count: usize,
+    pub median_duration_seconds: f64,
+    pub mean_duration_seconds: f64,
+    pub min_duration_seconds: f64,
+    pub max_duration_seconds: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
 pub struct SimulationToken {
     pub case_id: String,
     pub source_node: String,
@@ -755,6 +768,408 @@ pub fn build_process_model(
     build_process_model_extended(events, activity_pct, path_pct, selected_variant, false)
 }
 
+/// Computes the active edges from candidate valid edges applying smart sliders and the Dominant Backbone algorithm
+/// ensuring 0 disconnected islands at 0% Path.
+pub fn compute_dominant_backbone_edges(
+    valid_edges: &[DfgEdge],
+    candidate_activities: &[String],
+    kept_activities: &HashSet<String>,
+    variants: &[TraceVariant],
+    start_activities: &HashSet<String>,
+    end_activities: &HashSet<String>,
+    path_pct: f64,
+    smart_sliders: bool,
+) -> Vec<DfgEdge> {
+    if smart_sliders {
+        let mut hp_forward_set = HashSet::new();
+        let mut pos_map: HashMap<String, f64> = HashMap::new();
+        if !variants.is_empty() {
+            let hp = &variants[0].activities;
+            for (i, act) in hp.iter().enumerate() {
+                pos_map.entry(act.clone()).or_insert(i as f64);
+                if i + 1 < hp.len() && act != &hp[i + 1] {
+                    hp_forward_set.insert((act.clone(), hp[i + 1].clone()));
+                }
+            }
+        }
+
+        for _ in 0..5 {
+            for edge in valid_edges {
+                if let Some(&src_pos) = pos_map.get(&edge.source) {
+                    if !pos_map.contains_key(&edge.target) {
+                        pos_map.insert(edge.target.clone(), src_pos + 0.5);
+                    }
+                }
+                if let Some(&tgt_pos) = pos_map.get(&edge.target) {
+                    if !pos_map.contains_key(&edge.source) {
+                        pos_map.insert(edge.source.clone(), (tgt_pos - 0.5).max(0.0));
+                    }
+                }
+            }
+        }
+
+        let mut e_hp_forward = Vec::new();
+        let mut e_forward_branches = Vec::new();
+        let mut e_rework = Vec::new();
+
+        for edge in valid_edges {
+            if hp_forward_set.contains(&(edge.source.clone(), edge.target.clone())) {
+                e_hp_forward.push(edge.clone());
+            } else {
+                let src_pos = pos_map.get(&edge.source).copied().unwrap_or(999.0);
+                let tgt_pos = pos_map.get(&edge.target).copied().unwrap_or(999.0);
+
+                if edge.source == edge.target || src_pos >= tgt_pos {
+                    e_rework.push(edge.clone());
+                } else {
+                    e_forward_branches.push(edge.clone());
+                }
+            }
+        }
+
+        e_forward_branches.sort_by(|a, b| {
+            b.frequency.cmp(&a.frequency).then_with(|| a.id.cmp(&b.id))
+        });
+        e_rework.sort_by(|a, b| {
+            b.frequency.cmp(&a.frequency).then_with(|| a.id.cmp(&b.id))
+        });
+
+        // Dominant Backbone Algorithm:
+        let mut dominant_edge_ids: HashSet<String> = HashSet::new();
+        let mut dominant_edges: Vec<DfgEdge> = Vec::new();
+
+        let edge_comparator = |a: &&DfgEdge, b: &&DfgEdge| -> std::cmp::Ordering {
+            // 1. Primary: Frequency descending
+            if b.frequency != a.frequency {
+                return b.frequency.cmp(&a.frequency);
+            }
+            // 2. Tie-break: Least recursive path
+            let a_is_loop = a.source == a.target;
+            let b_is_loop = b.source == b.target;
+            let a_src_pos = pos_map.get(&a.source).copied().unwrap_or(999.0);
+            let a_tgt_pos = pos_map.get(&a.target).copied().unwrap_or(999.0);
+            let b_src_pos = pos_map.get(&b.source).copied().unwrap_or(999.0);
+            let b_tgt_pos = pos_map.get(&b.target).copied().unwrap_or(999.0);
+            let a_is_fwd = !a_is_loop && a_src_pos < a_tgt_pos;
+            let b_is_fwd = !b_is_loop && b_src_pos < b_tgt_pos;
+
+            let a_rec_score = if a_is_fwd { 0 } else if !a_is_loop { 1 } else { 2 };
+            let b_rec_score = if b_is_fwd { 0 } else if !b_is_loop { 1 } else { 2 };
+            if a_rec_score != b_rec_score {
+                return a_rec_score.cmp(&b_rec_score);
+            }
+
+            // 3. Tie-break: Faster lead time
+            let med_cmp = a.median_duration_seconds.partial_cmp(&b.median_duration_seconds).unwrap_or(std::cmp::Ordering::Equal);
+            if med_cmp != std::cmp::Ordering::Equal {
+                return med_cmp;
+            }
+            let mean_cmp = a.mean_duration_seconds.partial_cmp(&b.mean_duration_seconds).unwrap_or(std::cmp::Ordering::Equal);
+            if mean_cmp != std::cmp::Ordering::Equal {
+                return mean_cmp;
+            }
+
+            // 4. Deterministic edge ID ascending
+            a.id.cmp(&b.id)
+        };
+
+        for act in candidate_activities {
+            if !kept_activities.contains(act) {
+                continue;
+            }
+
+            let is_start_node = start_activities.contains(act);
+            let is_end_node = end_activities.contains(act);
+            let is_pure_start = is_start_node && !is_end_node;
+            let is_pure_end = is_end_node && !is_start_node;
+
+            let mut candidate_out: Vec<&DfgEdge> = valid_edges
+                .iter()
+                .filter(|e| &e.source == act && kept_activities.contains(&e.target))
+                .collect();
+
+            let mut candidate_in: Vec<&DfgEdge> = valid_edges
+                .iter()
+                .filter(|e| &e.target == act && kept_activities.contains(&e.source))
+                .collect();
+
+            let needs_out = (!is_pure_end || candidate_in.is_empty()) && !candidate_out.is_empty();
+            let needs_in = (!is_pure_start || candidate_out.is_empty()) && !candidate_in.is_empty();
+
+            if needs_out {
+                candidate_out.sort_by(edge_comparator);
+                let best_out = candidate_out[0];
+                if dominant_edge_ids.insert(best_out.id.clone()) {
+                    dominant_edges.push(best_out.clone());
+                }
+            }
+
+            if needs_in {
+                candidate_in.sort_by(edge_comparator);
+                let best_in = candidate_in[0];
+                if dominant_edge_ids.insert(best_in.id.clone()) {
+                    dominant_edges.push(best_in.clone());
+                }
+            }
+        }
+
+        let mut base_edges = e_hp_forward;
+        for d_edge in dominant_edges {
+            if !base_edges.iter().any(|e| e.id == d_edge.id) {
+                base_edges.push(d_edge);
+            }
+        }
+
+        let base_edge_ids: HashSet<String> = base_edges.iter().map(|e| e.id.clone()).collect();
+        let remaining_forward: Vec<DfgEdge> = e_forward_branches
+            .into_iter()
+            .filter(|e| !base_edge_ids.contains(&e.id))
+            .collect();
+        let remaining_rework: Vec<DfgEdge> = e_rework
+            .into_iter()
+            .filter(|e| !base_edge_ids.contains(&e.id))
+            .collect();
+
+        let clamped_path_pct = if path_pct.is_finite() {
+            path_pct.clamp(0.0, 1.0)
+        } else {
+            1.0
+        };
+
+        let mut kept_e = base_edges;
+        if clamped_path_pct <= 0.5 {
+            let alpha = clamped_path_pct / 0.5;
+            let k_forward = ((remaining_forward.len() as f64) * alpha).round() as usize;
+            let k_forward = k_forward.min(remaining_forward.len());
+            kept_e.extend(remaining_forward[..k_forward].iter().cloned());
+        } else {
+            kept_e.extend(remaining_forward);
+            let beta = (clamped_path_pct - 0.5) / 0.5;
+            let k_rework = ((remaining_rework.len() as f64) * beta).round() as usize;
+            let k_rework = k_rework.min(remaining_rework.len());
+            kept_e.extend(remaining_rework[..k_rework].iter().cloned());
+        }
+        kept_e
+    } else {
+        let n_edges = valid_edges.len();
+        let clamped_path_pct = if path_pct.is_finite() {
+            path_pct.clamp(0.0, 1.0)
+        } else {
+            1.0
+        };
+        let mut keep_edge_count = ((n_edges as f64) * clamped_path_pct).round() as usize;
+        if clamped_path_pct > 0.0 && keep_edge_count == 0 && n_edges > 0 {
+            keep_edge_count = 1;
+        }
+        let keep_edge_count = keep_edge_count.min(n_edges);
+        valid_edges[..keep_edge_count].to_vec()
+    }
+}
+
+/// Builds the complete ProcessModelResult from DuckDB-aggregated transition cohorts
+/// preserving 100% mathematical parity for Dominant Backbone and Smart Sliders.
+pub fn build_process_model_from_transitions(
+    summary: ProcessMiningSummary,
+    variants: Vec<TraceVariant>,
+    nodes: Vec<DfgNode>,
+    transitions: Vec<TransitionRecord>,
+    activity_pct: f64,
+    path_pct: f64,
+    smart_sliders: bool,
+    simulation_tokens: Option<Vec<SimulationToken>>,
+) -> Result<ProcessModelResult, String> {
+    if nodes.is_empty() {
+        return Ok(ProcessModelResult {
+            summary,
+            nodes: Vec::new(),
+            edges: Vec::new(),
+            variants,
+            edge_details: Some(Vec::new()),
+            node_details: Some(Vec::new()),
+            simulation_tokens: Some(Vec::new()),
+            filter_criteria: None,
+        });
+    }
+
+    // 1. Filter activities based on activity_pct with Happy Path floor
+    let candidate_activities: Vec<String> = nodes.iter().map(|n| n.id.clone()).collect();
+    let n_act = candidate_activities.len();
+    let clamped_act_pct = if activity_pct.is_finite() {
+        activity_pct.clamp(0.0, 1.0)
+    } else {
+        1.0
+    };
+
+    let kept_activities: HashSet<String> = if smart_sliders && !variants.is_empty() {
+        let hp = &variants[0].activities;
+        let hp_set: HashSet<String> = hp.iter().cloned().collect();
+        let secondary: Vec<String> = candidate_activities
+            .iter()
+            .filter(|a| !hp_set.contains(*a))
+            .cloned()
+            .collect();
+        let k_sec = ((secondary.len() as f64) * clamped_act_pct).ceil() as usize;
+        let k_sec = k_sec.min(secondary.len());
+
+        let mut kept = hp_set;
+        for sec in &secondary[..k_sec] {
+            kept.insert(sec.clone());
+        }
+        kept
+    } else {
+        let keep_act_count = if n_act == 0 {
+            0
+        } else {
+            ((n_act as f64) * clamped_act_pct).ceil() as usize
+        };
+        let keep_act_count = keep_act_count.clamp(if n_act > 0 { 1 } else { 0 }, n_act);
+        candidate_activities[..keep_act_count].iter().cloned().collect()
+    };
+
+    let filtered_nodes: Vec<DfgNode> = nodes
+        .into_iter()
+        .filter(|n| kept_activities.contains(&n.id))
+        .collect();
+
+    // 2. Form valid candidate edges from transitions
+    let mut valid_edges: Vec<DfgEdge> = Vec::new();
+    let mut transition_metrics_map: HashMap<(String, String), &TransitionRecord> = HashMap::new();
+
+    for tr in &transitions {
+        if kept_activities.contains(&tr.source) && kept_activities.contains(&tr.target) {
+            let edge_id = format!("{}->{}", tr.source, tr.target);
+            valid_edges.push(DfgEdge {
+                id: edge_id,
+                source: tr.source.clone(),
+                target: tr.target.clone(),
+                frequency: tr.frequency,
+                mean_duration_seconds: tr.mean_duration_seconds,
+                median_duration_seconds: tr.median_duration_seconds,
+                human_mean_duration: format_duration(tr.mean_duration_seconds),
+                human_median_duration: format_duration(tr.median_duration_seconds),
+            });
+            transition_metrics_map.insert((tr.source.clone(), tr.target.clone()), tr);
+        }
+    }
+
+    valid_edges.sort_by(|a, b| b.frequency.cmp(&a.frequency).then_with(|| a.id.cmp(&b.id)));
+
+    // 3. Dominant Backbone & Path Percentage Filter
+    let start_activities: HashSet<String> = filtered_nodes.iter().filter(|n| n.is_start).map(|n| n.id.clone()).collect();
+    let end_activities: HashSet<String> = filtered_nodes.iter().filter(|n| n.is_end).map(|n| n.id.clone()).collect();
+
+    let edges = compute_dominant_backbone_edges(
+        &valid_edges,
+        &candidate_activities,
+        &kept_activities,
+        &variants,
+        &start_activities,
+        &end_activities,
+        path_pct,
+        smart_sliders,
+    );
+
+    // 4. Compute Node & Edge Detail Metrics
+    let max_median = edges.iter().map(|e| e.median_duration_seconds).fold(0.0_f64, f64::max).max(1.0);
+    let mut edge_details = Vec::new();
+
+    for edge in &edges {
+        let tr = transition_metrics_map.get(&(edge.source.clone(), edge.target.clone()));
+        let min_dur = tr.map(|t| t.min_duration_seconds).unwrap_or(0.0);
+        let max_dur = tr.map(|t| t.max_duration_seconds).unwrap_or(0.0);
+        let case_count = tr.map(|t| t.case_count).unwrap_or(edge.frequency);
+        let case_pct = if summary.total_cases > 0 {
+            (case_count as f64 / summary.total_cases as f64) * 100.0
+        } else {
+            0.0
+        };
+
+        let ratio = edge.median_duration_seconds / max_median;
+        let severity = if ratio < 0.33 {
+            "normal"
+        } else if ratio < 0.66 {
+            "moderate"
+        } else {
+            "bottleneck"
+        };
+
+        edge_details.push(EdgeDetailMetrics {
+            id: edge.id.clone(),
+            source: edge.source.clone(),
+            target: edge.target.clone(),
+            total_calls: edge.frequency,
+            case_count,
+            case_pct,
+            median_duration_seconds: edge.median_duration_seconds,
+            mean_duration_seconds: edge.mean_duration_seconds,
+            min_duration_seconds: min_dur,
+            max_duration_seconds: max_dur,
+            human_median_duration: edge.human_median_duration.clone(),
+            human_mean_duration: edge.human_mean_duration.clone(),
+            human_min_duration: format_duration(min_dur),
+            human_max_duration: format_duration(max_dur),
+            severity: severity.to_string(),
+            cases: Vec::new(),
+            attributes: None,
+        });
+    }
+
+    let mut node_details = Vec::new();
+    for node in &filtered_nodes {
+        let mut in_deg = 0;
+        let mut out_deg = 0;
+        let mut preds = Vec::new();
+        let mut succs = Vec::new();
+
+        for edge in &edges {
+            if edge.target == node.id {
+                in_deg += 1;
+                preds.push(edge.source.clone());
+            }
+            if edge.source == node.id {
+                out_deg += 1;
+                succs.push(edge.target.clone());
+            }
+        }
+        preds.sort();
+        preds.dedup();
+        succs.sort();
+        succs.dedup();
+
+        let case_pct = if summary.total_cases > 0 {
+            (node.case_frequency as f64 / summary.total_cases as f64) * 100.0
+        } else {
+            0.0
+        };
+
+        node_details.push(NodeDetailMetrics {
+            id: node.id.clone(),
+            label: node.label.clone(),
+            absolute_frequency: node.absolute_frequency,
+            case_count: node.case_frequency,
+            case_pct,
+            in_degree: in_deg,
+            out_degree: out_deg,
+            predecessors: preds,
+            successors: succs,
+            resources: Vec::new(),
+            case_ids: Vec::new(),
+            attributes: None,
+        });
+    }
+
+    Ok(ProcessModelResult {
+        summary,
+        nodes: filtered_nodes,
+        edges,
+        variants,
+        edge_details: Some(edge_details),
+        node_details: Some(node_details),
+        simulation_tokens,
+        filter_criteria: None,
+    })
+}
+
 /// Extended builder supporting smart sliders, detailed metrics, and simulation tokens.
 pub fn build_process_model_extended(
     events: &[EventRecord],
@@ -1074,197 +1489,16 @@ pub fn build_process_model_extended(
             .then_with(|| a.id.cmp(&b.id))
     });
 
-    let edges: Vec<DfgEdge> = if smart_sliders {
-        let mut hp_forward_set = HashSet::new();
-        let mut pos_map: HashMap<String, f64> = HashMap::new();
-        if !variants.is_empty() {
-            let hp = &variants[0].activities;
-            for (i, act) in hp.iter().enumerate() {
-                pos_map.entry(act.clone()).or_insert(i as f64);
-                if i + 1 < hp.len() && act != &hp[i + 1] {
-                    hp_forward_set.insert((act.clone(), hp[i + 1].clone()));
-                }
-            }
-        }
-
-        for _ in 0..5 {
-            for edge in &valid_edges {
-                if let Some(&src_pos) = pos_map.get(&edge.source) {
-                    if !pos_map.contains_key(&edge.target) {
-                        pos_map.insert(edge.target.clone(), src_pos + 0.5);
-                    }
-                }
-                if let Some(&tgt_pos) = pos_map.get(&edge.target) {
-                    if !pos_map.contains_key(&edge.source) {
-                        pos_map.insert(edge.source.clone(), (tgt_pos - 0.5).max(0.0));
-                    }
-                }
-            }
-        }
-
-        let mut e_hp_forward = Vec::new();
-        let mut e_forward_branches = Vec::new();
-        let mut e_rework = Vec::new();
-
-        for edge in &valid_edges {
-            if hp_forward_set.contains(&(edge.source.clone(), edge.target.clone())) {
-                e_hp_forward.push(edge.clone());
-            } else {
-                let src_pos = pos_map.get(&edge.source).copied().unwrap_or(999.0);
-                let tgt_pos = pos_map.get(&edge.target).copied().unwrap_or(999.0);
-
-                if edge.source == edge.target || src_pos >= tgt_pos {
-                    e_rework.push(edge.clone());
-                } else {
-                    e_forward_branches.push(edge.clone());
-                }
-            }
-        }
-
-        e_forward_branches.sort_by(|a, b| {
-            b.frequency.cmp(&a.frequency).then_with(|| a.id.cmp(&b.id))
-        });
-        e_rework.sort_by(|a, b| {
-            b.frequency.cmp(&a.frequency).then_with(|| a.id.cmp(&b.id))
-        });
-
-        // 7a. Dominant Backbone Algorithm:
-        // Ensure every visible activity retains its dominant inbound and outbound transitions so that
-        // zero disconnected islands form at 0% Path.
-        let mut dominant_edge_ids: HashSet<String> = HashSet::new();
-        let mut dominant_edges: Vec<DfgEdge> = Vec::new();
-
-        let edge_comparator = |a: &&DfgEdge, b: &&DfgEdge| -> std::cmp::Ordering {
-            // 1. Primary: Frequency descending (highest volume first)
-            if b.frequency != a.frequency {
-                return b.frequency.cmp(&a.frequency);
-            }
-            // 2. Tie-break: Least recursive path (forward transition > backward rework > self-loop)
-            let a_is_loop = a.source == a.target;
-            let b_is_loop = b.source == b.target;
-            let a_src_pos = pos_map.get(&a.source).copied().unwrap_or(999.0);
-            let a_tgt_pos = pos_map.get(&a.target).copied().unwrap_or(999.0);
-            let b_src_pos = pos_map.get(&b.source).copied().unwrap_or(999.0);
-            let b_tgt_pos = pos_map.get(&b.target).copied().unwrap_or(999.0);
-            let a_is_fwd = !a_is_loop && a_src_pos < a_tgt_pos;
-            let b_is_fwd = !b_is_loop && b_src_pos < b_tgt_pos;
-
-            let a_rec_score = if a_is_fwd { 0 } else if !a_is_loop { 1 } else { 2 };
-            let b_rec_score = if b_is_fwd { 0 } else if !b_is_loop { 1 } else { 2 };
-            if a_rec_score != b_rec_score {
-                return a_rec_score.cmp(&b_rec_score);
-            }
-
-            // 3. Tie-break: Faster lead time (lower median duration, then lower mean duration)
-            let med_cmp = a.median_duration_seconds.partial_cmp(&b.median_duration_seconds).unwrap_or(std::cmp::Ordering::Equal);
-            if med_cmp != std::cmp::Ordering::Equal {
-                return med_cmp;
-            }
-            let mean_cmp = a.mean_duration_seconds.partial_cmp(&b.mean_duration_seconds).unwrap_or(std::cmp::Ordering::Equal);
-            if mean_cmp != std::cmp::Ordering::Equal {
-                return mean_cmp;
-            }
-
-            // 4. Deterministic edge ID ascending
-            a.id.cmp(&b.id)
-        };
-
-        for act in &candidate_activities {
-            if !kept_activities.contains(act) {
-                continue;
-            }
-
-            let is_start_node = start_activities.contains(act);
-            let is_end_node = end_activities.contains(act);
-            let is_pure_start = is_start_node && !is_end_node;
-            let is_pure_end = is_end_node && !is_start_node;
-
-            // Dominant Outbound Transition:
-            // Mandatory for intermediate activities and pure start nodes; optional for pure end nodes.
-            let mut candidate_out: Vec<&DfgEdge> = valid_edges
-                .iter()
-                .filter(|e| &e.source == act && kept_activities.contains(&e.target))
-                .collect();
-
-            // Dominant Inbound Transition:
-            // Mandatory for intermediate activities and pure end nodes; optional for pure start nodes.
-            let mut candidate_in: Vec<&DfgEdge> = valid_edges
-                .iter()
-                .filter(|e| &e.target == act && kept_activities.contains(&e.source))
-                .collect();
-
-            let needs_out = (!is_pure_end || candidate_in.is_empty()) && !candidate_out.is_empty();
-            let needs_in = (!is_pure_start || candidate_out.is_empty()) && !candidate_in.is_empty();
-
-            if needs_out {
-                candidate_out.sort_by(edge_comparator);
-                let best_out = candidate_out[0];
-                if dominant_edge_ids.insert(best_out.id.clone()) {
-                    dominant_edges.push(best_out.clone());
-                }
-            }
-
-            if needs_in {
-                candidate_in.sort_by(edge_comparator);
-                let best_in = candidate_in[0];
-                if dominant_edge_ids.insert(best_in.id.clone()) {
-                    dominant_edges.push(best_in.clone());
-                }
-            }
-        }
-
-        // Base edges comprise happy path forward edges plus dominant backbone edges
-        let mut base_edges = e_hp_forward;
-        for d_edge in dominant_edges {
-            if !base_edges.iter().any(|e| e.id == d_edge.id) {
-                base_edges.push(d_edge);
-            }
-        }
-
-        let base_edge_ids: HashSet<String> = base_edges.iter().map(|e| e.id.clone()).collect();
-        let remaining_forward: Vec<DfgEdge> = e_forward_branches
-            .into_iter()
-            .filter(|e| !base_edge_ids.contains(&e.id))
-            .collect();
-        let remaining_rework: Vec<DfgEdge> = e_rework
-            .into_iter()
-            .filter(|e| !base_edge_ids.contains(&e.id))
-            .collect();
-
-        let clamped_path_pct = if path_pct.is_finite() {
-            path_pct.clamp(0.0, 1.0)
-        } else {
-            1.0
-        };
-
-        let mut kept_e = base_edges;
-        if clamped_path_pct <= 0.5 {
-            let alpha = clamped_path_pct / 0.5;
-            let k_forward = ((remaining_forward.len() as f64) * alpha).round() as usize;
-            let k_forward = k_forward.min(remaining_forward.len());
-            kept_e.extend(remaining_forward[..k_forward].iter().cloned());
-        } else {
-            kept_e.extend(remaining_forward);
-            let beta = (clamped_path_pct - 0.5) / 0.5;
-            let k_rework = ((remaining_rework.len() as f64) * beta).round() as usize;
-            let k_rework = k_rework.min(remaining_rework.len());
-            kept_e.extend(remaining_rework[..k_rework].iter().cloned());
-        }
-        kept_e
-    } else {
-        let n_edges = valid_edges.len();
-        let clamped_path_pct = if path_pct.is_finite() {
-            path_pct.clamp(0.0, 1.0)
-        } else {
-            1.0
-        };
-        let mut keep_edge_count = ((n_edges as f64) * clamped_path_pct).round() as usize;
-        if clamped_path_pct > 0.0 && keep_edge_count == 0 && n_edges > 0 {
-            keep_edge_count = 1;
-        }
-        let keep_edge_count = keep_edge_count.min(n_edges);
-        valid_edges[..keep_edge_count].to_vec()
-    };
+    let edges: Vec<DfgEdge> = compute_dominant_backbone_edges(
+        &valid_edges,
+        &candidate_activities,
+        &kept_activities,
+        &variants,
+        &start_activities,
+        &end_activities,
+        path_pct,
+        smart_sliders,
+    );
 
     // 8. Compute Edge Details
     let max_median_duration = edges

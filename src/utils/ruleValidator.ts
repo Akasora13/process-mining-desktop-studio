@@ -98,10 +98,23 @@ export function validateRules(rules: ConformanceRule[]): RuleConflictWarning[] {
       const r2Tgt = getRuleTarget(r2);
 
       // Category 6: Duplicate & Subsumed Rules
-      if (r1.ruleType === r2.ruleType && r1Src === r2Src && r1Tgt === r2Tgt && r1Src !== '') {
+      const isCaseSla =
+        r1.ruleType === 'sla_max_duration' &&
+        r1Src === '' &&
+        r1Tgt === '' &&
+        r2Src === '' &&
+        r2Tgt === '';
+      const isStandardDuplicate =
+        r1Src === r2Src && r1Tgt === r2Tgt && r1Src !== '';
+
+      if (r1.ruleType === r2.ruleType && (isStandardDuplicate || isCaseSla)) {
         if (r1.ruleType === 'sla_max_duration') {
           const d1 = r1.maxDurationSeconds ?? 0;
           const d2 = r2.maxDurationSeconds ?? 0;
+          const targetDesc = isCaseSla
+            ? 'total case lead time'
+            : `'${r1Src}' -> '${r1Tgt}'`;
+
           if (d1 === d2) {
             warnings.push({
               type: 'duplicate_rule',
@@ -112,7 +125,7 @@ export function validateRules(rules: ConformanceRule[]): RuleConflictWarning[] {
               ruleIdB: r2.id,
               ruleNameA: r1.name,
               ruleNameB: r2.name,
-              message: `Redundancy: Rule '${r1.name}' and rule '${r2.name}' define identical SLA thresholds (${d1}s) for '${r1Src}' -> '${r1Tgt}'.`,
+              message: `Redundancy: Rule '${r1.name}' and rule '${r2.name}' define identical SLA thresholds (${d1}s) for ${targetDesc}.`,
             });
           } else {
             const [tighter, looser] = d1 < d2 ? [r1, r2] : [r2, r1];
@@ -125,7 +138,7 @@ export function validateRules(rules: ConformanceRule[]): RuleConflictWarning[] {
               ruleIdB: looser.id,
               ruleNameA: tighter.name,
               ruleNameB: looser.name,
-              message: `Redundancy: Rule '${tighter.name}' (SLA <= ${tighter.maxDurationSeconds}s) subsumes rule '${looser.name}' (SLA <= ${looser.maxDurationSeconds}s) for '${r1Src}' -> '${r1Tgt}'.`,
+              message: `Redundancy: Rule '${tighter.name}' (SLA <= ${tighter.maxDurationSeconds}s) subsumes rule '${looser.name}' (SLA <= ${looser.maxDurationSeconds}s) for ${targetDesc}.`,
             });
           }
         } else {

@@ -33,6 +33,9 @@ import './tier1/test_f29_conformance_refinement_governance.js';
 import './tier1/test_f30_welcome_hub_clean_slate.js';
 import './tier1/test_f31_conformance_overview_and_problem_tracker.js';
 import './tier1/test_f32_conformance_canvas_connectors.js';
+import './tier1/test_f33_conformance_autowhitelist_overlay.js';
+import './tier1/test_f34_duckdb_engine.js';
+import './tier1/test_f35_conformance_forensics_and_raw_data_filter.js';
 
 // Tier 2 imports
 import './tier2/test_tier2_boundaries.js';

@@ -24,6 +24,9 @@ import {
   parseCsvToEvents,
   sliceEventLog,
   SAMPLE_DATASETS,
+  ingestDatasetDuckDb,
+  queryProcessModelDuckDb,
+  queryAllEventsDuckDb,
 } from './services/tauriApi';
 import {
   serializeProject,
@@ -77,6 +80,8 @@ export type ActiveDataset =
       name: string;
       filename: string;
       rawCsv: string;
+      filePath?: string;
+      storageMode?: 'embedded' | 'external_path';
       caseCol: string;
       activityCol: string;
       timeCol: string;
@@ -87,6 +92,8 @@ export type ActiveDataset =
       name: string;
       filename: string;
       rawCsv: string;
+      filePath?: string;
+      storageMode?: 'embedded' | 'external_path';
       caseCol: string;
       activityCol: string;
       timeCol: string;
@@ -147,6 +154,7 @@ function ProcessMiningStudio() {
   // Active dataset state (null by default on clean decoupled startup)
   const [currentDataset, setCurrentDataset] = useState<ActiveDataset | null>(null);
   const [projectName, setProjectName] = useState<string | null>(null);
+  const [isDuckDbActive, setIsDuckDbActive] = useState<boolean>(false);
 
   // Raw & sliced event records backing the dataset
   const [rawEvents, setRawEvents] = useState<EventRecord[]>([]);
@@ -173,6 +181,7 @@ function ProcessMiningStudio() {
   const [isUploadOpen, setIsUploadOpen] = useState<boolean>(false);
   const [isSaveModalOpen, setIsSaveModalOpen] = useState<boolean>(false);
   const [isRawDataOpen, setIsRawDataOpen] = useState<boolean>(false);
+  const [rawDataInitialCaseId, setRawDataInitialCaseId] = useState<string | null>(null);
   const [initialUploadFile, setInitialUploadFile] = useState<{
     name: string;
     size: number;
@@ -231,20 +240,39 @@ function ProcessMiningStudio() {
     pathPct: number;
     datasetType: string;
     csvContent?: string;
+    isDuckDbActive?: boolean;
   }>({
     activityPct: 1.0,
     pathPct: 1.0,
     datasetType: 'none',
   });
 
-  // Calculate distinct activities across the entire dataset
+  // Extract all distinct activities from raw event log, variants, or process model
   const allActivities = useMemo(() => {
     const set = new Set<string>();
-    for (const e of rawEvents) {
-      set.add(e.activity);
+    if (rawEvents.length > 0) {
+      for (const e of rawEvents) {
+        set.add(e.activity);
+      }
+    } else if (model?.variants && model.variants.length > 0) {
+      for (const v of model.variants) {
+        if (Array.isArray(v.activities)) {
+          for (const act of v.activities) {
+            set.add(act);
+          }
+        }
+      }
+    } else if (model?.nodes) {
+      for (const n of model.nodes) {
+        if (n.label) {
+          set.add(n.label);
+        } else if (n.id) {
+          set.add(n.id);
+        }
+      }
     }
     return Array.from(set).sort();
-  }, [rawEvents]);
+  }, [rawEvents, model]);
 
   // Dynamically compute sliced events based on active filters and selected variant
   const slicedEvents = useMemo(() => {
@@ -265,12 +293,16 @@ function ProcessMiningStudio() {
     return filtered;
   }, [rawEvents, filterCriteria, selectedVariantId, model]);
 
+  // 1. Memoized strictly on model and BPMN concurrency pairs (independent of simulationTime)
+  const enrichedSimulationTokens = useMemo(() => {
+    const rawTokens = model?.simulationTokens || model?.simulation_tokens || [];
+    return enrichConcurrentSimulationTokens(rawTokens, bpmnReplayResult?.concurrencyPairs);
+  }, [model, bpmnReplayResult]);
+
   // Simulation bounds calculation from tokens (with multi-particle splitting for concurrency pairs)
   const simBounds = useMemo(() => {
-    const rawTokens = model?.simulationTokens || model?.simulation_tokens || [];
-    const tokens = enrichConcurrentSimulationTokens(rawTokens, bpmnReplayResult?.concurrencyPairs);
-    return calculateSimulationBounds(tokens);
-  }, [model, bpmnReplayResult]);
+    return calculateSimulationBounds(enrichedSimulationTokens);
+  }, [enrichedSimulationTokens]);
 
   // Adjust simulation time when model bounds change
   const [prevMinTime, setPrevMinTime] = useState(simBounds.minTime);
@@ -281,12 +313,10 @@ function ProcessMiningStudio() {
     }
   }
 
-  // Active tokens at current simulated time (concurrent branches split into simultaneous particles)
+  // 2. Active tokens at current simulated time (lightweight range-check only)
   const activeTokens = useMemo(() => {
-    const rawTokens = model?.simulationTokens || model?.simulation_tokens || [];
-    const tokens = enrichConcurrentSimulationTokens(rawTokens, bpmnReplayResult?.concurrencyPairs);
-    return getActiveTokensAtTime(tokens, simulationTime);
-  }, [model, bpmnReplayResult, simulationTime]);
+    return getActiveTokensAtTime(enrichedSimulationTokens, simulationTime);
+  }, [enrichedSimulationTokens, simulationTime]);
 
   // Simulation Animation Frame Loop
   const lastFrameTimeRef = useRef<number | null>(null);
@@ -342,19 +372,38 @@ function ProcessMiningStudio() {
     [isPlaying]
   );
 
+  const [duckDbConformanceEvents, setDuckDbConformanceEvents] = useState<EventRecord[]>([]);
+
   // Reactive Conformance Audit Recalculation
   useEffect(() => {
     let isCancelled = false;
 
     async function runAudit() {
-      if (slicedEvents.length === 0 || conformanceRules.length === 0) {
+      let eventsToAudit = slicedEvents;
+
+      if (isDuckDbActive) {
+        try {
+          setIsConformanceLoading(true);
+          const duckEvents = await queryAllEventsDuckDb(filterCriteria);
+          if (isCancelled) return;
+          setDuckDbConformanceEvents(duckEvents);
+          eventsToAudit = duckEvents;
+        } catch (err) {
+          console.error('Failed to query events from DuckDB for conformance:', err);
+          if (!isCancelled) setIsConformanceLoading(false);
+          return;
+        }
+      }
+
+      if (eventsToAudit.length === 0 || conformanceRules.length === 0) {
         setConformanceResult(null);
+        setIsConformanceLoading(false);
         return;
       }
 
       setIsConformanceLoading(true);
       try {
-        const result = await evaluateConformance(slicedEvents, conformanceRules);
+        const result = await evaluateConformance(eventsToAudit, conformanceRules);
         if (!isCancelled) {
           setConformanceResult(result);
         }
@@ -372,7 +421,7 @@ function ProcessMiningStudio() {
     return () => {
       isCancelled = true;
     };
-  }, [slicedEvents, conformanceRules]);
+  }, [slicedEvents, conformanceRules, isDuckDbActive, filterCriteria]);
 
   // Canvas Viewport Actions
   const handleFitView = useCallback(() => {
@@ -490,32 +539,45 @@ function ProcessMiningStudio() {
   }, []);
 
   // Slicing filter handlers
-  const handleApplyFilterCriteria = useCallback(async (criteria: FilterCriteria) => {
-    setFilterCriteria(criteria);
-    if (!currentDataset) return;
+  const handleApplyFilterCriteria = useCallback(
+    async (criteria: FilterCriteria) => {
+      setFilterCriteria(criteria);
+      if (!currentDataset) return;
 
-    setLoading(true);
-    setError(null);
-    try {
-      const result = await parseAndComputeDfg({
-        csvContent: currentDataset.rawCsv,
-        caseCol: currentDataset.caseCol,
-        activityCol: currentDataset.activityCol,
-        timeCol: currentDataset.timeCol,
-        resourceCol: currentDataset.resourceCol,
-        activityPct,
-        pathPct,
-        selectedVariant: selectedVariantId,
-        filterCriteria: criteria,
-        smartSliders: true,
-      });
-      setModel(result);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setLoading(false);
-    }
-  }, [currentDataset, activityPct, pathPct, selectedVariantId]);
+      setLoading(true);
+      setError(null);
+      try {
+        let result: ProcessModelResult;
+        if (isDuckDbActive) {
+          result = await queryProcessModelDuckDb({
+            activityPct,
+            pathPct,
+            selectedVariant: selectedVariantId,
+            filterCriteria: criteria,
+          });
+        } else {
+          result = await parseAndComputeDfg({
+            csvContent: currentDataset.rawCsv,
+            caseCol: currentDataset.caseCol,
+            activityCol: currentDataset.activityCol,
+            timeCol: currentDataset.timeCol,
+            resourceCol: currentDataset.resourceCol,
+            activityPct,
+            pathPct,
+            selectedVariant: selectedVariantId,
+            filterCriteria: criteria,
+            smartSliders: true,
+          });
+        }
+        setModel(result);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : String(err));
+      } finally {
+        setLoading(false);
+      }
+    },
+    [currentDataset, activityPct, pathPct, selectedVariantId, isDuckDbActive]
+  );
 
   const handleRemoveFilter = useCallback(
     async (key: keyof FilterCriteria, value?: string) => {
@@ -647,52 +709,114 @@ function ProcessMiningStudio() {
   );
 
   const handleUploadSubmit = useCallback(
-    async (params: ParseCsvParams) => {
+    async (params: ParseCsvParams & { additionalColumns?: string[] }) => {
       setLoading(true);
       setError(null);
 
       try {
-        const events = parseCsvToEvents(
-          params.csvContent,
-          params.caseCol,
-          params.activityCol,
-          params.timeCol,
-          params.resourceCol
-        );
-
-        const result = await parseAndComputeDfg({
-          ...params,
-          smartSliders: true,
-        });
-
         const name = initialUploadFile?.name || 'Custom Dataset';
-        manualNodePositionsRef.current = {};
-        setRawEvents(events);
-        setFilterCriteria(undefined);
-        setSelectedVariantId(null);
-        setSelectedElement(null);
-        setSelectedEdgeId(null);
-        setPopoverPosition(null);
-        setActivityPct(params.activityPct ?? 1.0);
-        setPathPct(params.pathPct ?? 1.0);
-        setProjectName(name);
-        setCurrentDataset({
-          type: 'custom',
-          name,
-          filename: initialUploadFile?.name || 'custom_dataset.csv',
-          rawCsv: params.csvContent,
-          caseCol: params.caseCol,
-          activityCol: params.activityCol,
-          timeCol: params.timeCol,
-          resourceCol: params.resourceCol,
-        });
+        const hasNativePath = Boolean(params.filePath);
 
-        setModel(result);
-        setIsUploadOpen(false);
-        setIsHubOpen(false);
-        setInitialUploadFile(null);
-        isInitialMount.current = false;
+        if (hasNativePath && params.filePath) {
+          // Path 1: Native DuckDB Ingestion (Enterprise direct disk stream)
+          const diag = await ingestDatasetDuckDb({
+            filePath: params.filePath,
+            caseCol: params.caseCol,
+            activityCol: params.activityCol,
+            timeCol: params.timeCol,
+            resourceCol: params.resourceCol,
+            additionalCols: params.additionalCols || params.additionalColumns,
+            datasetName: name,
+          });
+
+          if (!diag.isSuccess) {
+            throw diag; // Propagate IngestionDiagnostic to UploadModal for rich error display
+          }
+
+          const result = await queryProcessModelDuckDb({
+            activityPct: params.activityPct ?? 1.0,
+            pathPct: params.pathPct ?? 1.0,
+            selectedVariant: null,
+            filterCriteria: undefined,
+          });
+
+          manualNodePositionsRef.current = {};
+          setRawEvents([]); // Zero out React state to maintain <30MB heap
+          setIsDuckDbActive(true);
+          setFilterCriteria(undefined);
+          setSelectedVariantId(null);
+          setSelectedElement(null);
+          setSelectedEdgeId(null);
+          setPopoverPosition(null);
+          setActivityPct(params.activityPct ?? 1.0);
+          setPathPct(params.pathPct ?? 1.0);
+          setProjectName(name);
+          setCurrentDataset({
+            type: 'custom',
+            name,
+            filename: initialUploadFile?.name || 'custom_dataset.csv',
+            rawCsv: '',
+            filePath: params.filePath,
+            storageMode: 'external_path',
+            caseCol: params.caseCol,
+            activityCol: params.activityCol,
+            timeCol: params.timeCol,
+            resourceCol: params.resourceCol,
+          });
+
+          setModel(result);
+          setIsUploadOpen(false);
+          setIsHubOpen(false);
+          setInitialUploadFile(null);
+          isInitialMount.current = false;
+        } else {
+          // Path 2: Client-side / Web Fallback Ingestion
+          const events = parseCsvToEvents(
+            params.csvContent,
+            params.caseCol,
+            params.activityCol,
+            params.timeCol,
+            params.resourceCol
+          );
+
+          const result = await parseAndComputeDfg({
+            ...params,
+            smartSliders: true,
+          });
+
+          manualNodePositionsRef.current = {};
+          setRawEvents(events);
+          setIsDuckDbActive(false);
+          setFilterCriteria(undefined);
+          setSelectedVariantId(null);
+          setSelectedElement(null);
+          setSelectedEdgeId(null);
+          setPopoverPosition(null);
+          setActivityPct(params.activityPct ?? 1.0);
+          setPathPct(params.pathPct ?? 1.0);
+          setProjectName(name);
+          setCurrentDataset({
+            type: 'custom',
+            name,
+            filename: initialUploadFile?.name || 'custom_dataset.csv',
+            rawCsv: params.csvContent,
+            storageMode: 'embedded',
+            caseCol: params.caseCol,
+            activityCol: params.activityCol,
+            timeCol: params.timeCol,
+            resourceCol: params.resourceCol,
+          });
+
+          setModel(result);
+          setIsUploadOpen(false);
+          setIsHubOpen(false);
+          setInitialUploadFile(null);
+          isInitialMount.current = false;
+        }
       } catch (err) {
+        if (err && typeof err === 'object' && ('errorType' in err || 'recommendation' in err)) {
+          throw err;
+        }
         const msg = err instanceof Error ? err.message : String(err);
         setError(msg);
         throw err;
@@ -709,18 +833,25 @@ function ProcessMiningStudio() {
     setError(null);
 
     try {
-      const events = parseCsvToEvents(
-        project.dataset.rawCsv,
-        project.dataset.columnMapping.caseId,
-        project.dataset.columnMapping.activity,
-        project.dataset.columnMapping.timestamp,
-        project.dataset.columnMapping.resource
-      );
+      const isExternal =
+        project.dataset.storageMode === 'external_path' || Boolean(project.dataset.datasetPath);
+      const rawCsv = project.dataset.rawCsv || '';
+      const events =
+        !isExternal && rawCsv
+          ? parseCsvToEvents(
+              rawCsv,
+              project.dataset.columnMapping.caseId,
+              project.dataset.columnMapping.activity,
+              project.dataset.columnMapping.timestamp,
+              project.dataset.columnMapping.resource
+            )
+          : [];
 
       const { model: loadedModel } = await loadProjectModel(project);
 
       manualNodePositionsRef.current = {};
       setRawEvents(events);
+      setIsDuckDbActive(isExternal);
       setFilterCriteria(project.filters);
       setActivityPct(project.uiState.activityPct);
       setPathPct(project.uiState.pathPct);
@@ -743,7 +874,9 @@ function ProcessMiningStudio() {
         type: 'project',
         name: project.name,
         filename: project.dataset.filename,
-        rawCsv: project.dataset.rawCsv,
+        rawCsv,
+        filePath: project.dataset.datasetPath,
+        storageMode: project.dataset.storageMode,
         caseCol: project.dataset.columnMapping.caseId,
         activityCol: project.dataset.columnMapping.activity,
         timeCol: project.dataset.columnMapping.timestamp,
@@ -770,6 +903,8 @@ function ProcessMiningStudio() {
         name,
         filename: currentDataset.filename,
         rawCsv: currentDataset.rawCsv,
+        datasetPath: 'filePath' in currentDataset ? currentDataset.filePath : undefined,
+        storageMode: 'storageMode' in currentDataset ? currentDataset.storageMode : undefined,
         columnMapping: {
           caseId: currentDataset.caseCol,
           activity: currentDataset.activityCol,
@@ -831,7 +966,8 @@ function ProcessMiningStudio() {
       lastQueriedRef.current.activityPct === activityPct &&
       lastQueriedRef.current.pathPct === pathPct &&
       lastQueriedRef.current.datasetType === currentDataset.type &&
-      lastQueriedRef.current.csvContent === currentDataset.rawCsv;
+      lastQueriedRef.current.isDuckDbActive === isDuckDbActive &&
+      (isDuckDbActive || lastQueriedRef.current.csvContent === currentDataset.rawCsv);
 
     if (isSameAsLast) {
       return;
@@ -844,18 +980,28 @@ function ProcessMiningStudio() {
       setError(null);
 
       try {
-        const result = await parseAndComputeDfg({
-          csvContent: currentDataset.rawCsv,
-          caseCol: currentDataset.caseCol,
-          activityCol: currentDataset.activityCol,
-          timeCol: currentDataset.timeCol,
-          resourceCol: currentDataset.resourceCol,
-          activityPct,
-          pathPct,
-          selectedVariant: null,
-          filterCriteria,
-          smartSliders: true,
-        });
+        let result: ProcessModelResult;
+        if (isDuckDbActive) {
+          result = await queryProcessModelDuckDb({
+            activityPct,
+            pathPct,
+            selectedVariant: selectedVariantId,
+            filterCriteria,
+          });
+        } else {
+          result = await parseAndComputeDfg({
+            csvContent: currentDataset.rawCsv,
+            caseCol: currentDataset.caseCol,
+            activityCol: currentDataset.activityCol,
+            timeCol: currentDataset.timeCol,
+            resourceCol: currentDataset.resourceCol,
+            activityPct,
+            pathPct,
+            selectedVariant: selectedVariantId,
+            filterCriteria,
+            smartSliders: true,
+          });
+        }
 
         if (!isCancelled) {
           lastQueriedRef.current = {
@@ -863,6 +1009,7 @@ function ProcessMiningStudio() {
             pathPct,
             datasetType: currentDataset.type,
             csvContent: currentDataset.rawCsv,
+            isDuckDbActive,
           };
           setModel(result);
         }
@@ -881,7 +1028,7 @@ function ProcessMiningStudio() {
       isCancelled = true;
       clearTimeout(timer);
     };
-  }, [activityPct, pathPct, currentDataset, filterCriteria]);
+  }, [activityPct, pathPct, currentDataset, filterCriteria, isDuckDbActive, selectedVariantId]);
 
   // ELK Layout Calculation and Reactive State Update
   useEffect(() => {
@@ -1123,9 +1270,12 @@ function ProcessMiningStudio() {
         isLoading={loading || isConformanceLoading}
         onSaveProjectClick={() => setIsSaveModalOpen(true)}
         onLoadProjectClick={handleLoadProjectClick}
-        onViewRawDataClick={() => setIsRawDataOpen(true)}
+        onViewRawDataClick={() => {
+          setRawDataInitialCaseId(null);
+          setIsRawDataOpen(true);
+        }}
         onOpenHub={() => setIsHubOpen(true)}
-        rawEventCount={rawEvents.length}
+        rawEventCount={rawEvents.length > 0 ? rawEvents.length : (model?.summary?.total_events ?? 0)}
         filterCriteria={filterCriteria}
         onRemoveFilter={handleRemoveFilter}
         onClearAllFilters={handleClearAllFilters}
@@ -1354,7 +1504,7 @@ function ProcessMiningStudio() {
           onRulesChange={setConformanceRules}
           auditResult={conformanceResult}
           isLoading={isConformanceLoading}
-          events={slicedEvents}
+          events={isDuckDbActive ? duckDbConformanceEvents : slicedEvents}
           allActivities={allActivities}
           datasetName={projectName || currentDataset?.name || 'Current Dataset'}
           totalDatasetCases={model?.summary.total_cases}
@@ -1369,6 +1519,10 @@ function ProcessMiningStudio() {
           variants={model?.variants ?? []}
           onBpmnReplayResult={setBpmnReplayResult}
           onFocusDeviatingEdge={handleFocusDeviatingEdge}
+          onViewRawData={(caseId) => {
+            setRawDataInitialCaseId(caseId || null);
+            setIsRawDataOpen(true);
+          }}
         />
       </div>
     </div>
@@ -1406,11 +1560,21 @@ function ProcessMiningStudio() {
       {/* Raw Event Log Viewer Modal */}
       <RawDataViewerModal
         isOpen={isRawDataOpen}
-        onClose={() => setIsRawDataOpen(false)}
-        allEvents={rawEvents}
-        slicedEvents={slicedEvents}
-        isFiltered={rawEvents.length !== slicedEvents.length || Boolean(filterCriteria)}
+        onClose={() => {
+          setIsRawDataOpen(false);
+          setRawDataInitialCaseId(null);
+        }}
+        initialCaseId={rawDataInitialCaseId}
+        allEvents={isDuckDbActive ? [] : rawEvents}
+        slicedEvents={isDuckDbActive ? [] : slicedEvents}
+        isFiltered={
+          isDuckDbActive
+            ? Boolean(filterCriteria && Object.keys(filterCriteria).length > 0)
+            : (rawEvents.length !== slicedEvents.length || Boolean(filterCriteria))
+        }
         datasetName={projectName || currentDataset?.name || 'Current Dataset'}
+        useServerPagination={isDuckDbActive}
+        filterCriteria={filterCriteria}
       />
     </div>
   );

@@ -12,6 +12,7 @@ import {
   AlertOctagon,
   Calendar,
   Compass,
+  Table,
 } from 'lucide-react';
 import type { CaseAuditRecord, ConformanceRule, RuleViolation } from '../../types/conformance';
 import type { EventRecord } from '../../types/processMining';
@@ -28,6 +29,7 @@ export interface CaseTraceInspectorModalProps {
   theme?: 'dark' | 'light';
   /** Feature 33 Extensions */
   onInspectOnCanvas?: (caseId: string) => void;
+  onViewRawData?: (caseId: string) => void;
   onWhitelistViolation?: (caseId: string, violation: RuleViolation) => void;
 }
 
@@ -41,6 +43,7 @@ export const CaseTraceInspectorModal: React.FC<CaseTraceInspectorModalProps> = (
   rules = [],
   theme = 'light',
   onInspectOnCanvas,
+  onViewRawData,
   onWhitelistViolation,
 }) => {
   const [filterMode, setFilterMode] = useState<'all' | 'violations_only'>('all');
@@ -258,6 +261,18 @@ export const CaseTraceInspectorModal: React.FC<CaseTraceInspectorModalProps> = (
               >
                 <Compass className="w-3.5 h-3.5" />
                 <span>Inspect on Canvas</span>
+              </button>
+            )}
+
+            {onViewRawData && caseId && (
+              <button
+                type="button"
+                onClick={() => onViewRawData(caseId)}
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-blue-500/10 hover:bg-blue-500/20 text-blue-600 dark:text-blue-400 border border-blue-500/30 transition-colors cursor-pointer"
+                title="View raw ingested event logs for this case"
+              >
+                <Table className="w-3.5 h-3.5" />
+                <span>View Raw Data</span>
               </button>
             )}
 
