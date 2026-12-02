@@ -10,13 +10,17 @@ import type {
   ConformanceCategoryBreakdown,
   ConformanceOverviewSummary,
   ConformanceRule,
+  DualPerspectiveVerdict,
   ProblemCategory,
   ProblemSeverity,
   RankedProblemFinding,
+  RuleType,
+  RuleVerdictStatus,
   RuleViolation,
+  TopologyVerdictStatus,
   WhitelistedException,
 } from '../types/conformance';
-import type { BpmnReplayResult } from '../types/bpmn';
+import type { BpmnReplayResult, ReferenceModelType } from '../types/bpmn';
 import type { EventRecord } from '../types/processMining';
 import {
   isRuleActive,
@@ -445,7 +449,7 @@ export function computeRankedProblemFindings(
         category: 'structural_deviation',
         severity,
         title: `Unmapped Activity: ${act}`,
-        description: `Activity '${act}' was executed in practice but is not defined in the reference SOP diagram.`,
+        description: `Activity '${act}' was executed in practice but is not defined in the Graph Baseline diagram.`,
         ruleType: 'structural_deviation' as any,
         sourceActivity: act,
         affectedCaseCount,
@@ -486,7 +490,7 @@ export function computeRankedProblemFindings(
         category: 'structural_deviation',
         severity,
         title: `Disallowed Transition: ${source} → ${target}`,
-        description: `Direct transition from '${source}' to '${target}' is not permitted by the official SOP process model.`,
+        description: `Direct transition from '${source}' to '${target}' is not permitted by the Graph Baseline model.`,
         ruleType: 'structural_deviation' as any,
         sourceActivity: source,
         targetActivity: target,
@@ -755,4 +759,338 @@ export function exportFindingsToCsv(findings: RankedProblemFinding[], _totalCase
   });
 
   return [headers.join(','), ...rows].join('\r\n');
+}
+
+function sanitizeScore(val: number | undefined, fallback: number): number {
+  if (typeof val !== 'number' || !Number.isFinite(val)) return fallback;
+  return Math.max(0, Math.min(100, Math.round(val * 10) / 10));
+}
+
+/**
+ * Pure Dual-Perspective Case Merger.
+ * Separates Graph Baseline topological route alignment from declarative SOP Business Rule compliance.
+ */
+export function buildDualPerspectiveCaseRecords(params: {
+  events: EventRecord[];
+  auditResult: ConformanceAuditResult | null;
+  bpmnReplayResult: BpmnReplayResult | null;
+  referenceType: ReferenceModelType;
+  whitelistedExceptions?: WhitelistedException[];
+}): CaseAuditRecord[] {
+  const { events, auditResult, bpmnReplayResult, referenceType, whitelistedExceptions = [] } = params;
+
+  const caseStats = new Map<string, { count: number; duration: number; firstTime: number; lastTime: number }>();
+  for (const ev of events || []) {
+    const cid = ev.case_id;
+    if (!cid) continue;
+    const t = ev.timestamp ? new Date(ev.timestamp).getTime() : 0;
+    const existing = caseStats.get(cid);
+    if (!existing) {
+      caseStats.set(cid, { count: 1, duration: 0, firstTime: t, lastTime: t });
+    } else {
+      existing.count += 1;
+      if (t > 0 && Number.isFinite(t)) {
+        if (existing.firstTime === 0 || t < existing.firstTime) existing.firstTime = t;
+        if (t > existing.lastTime) existing.lastTime = t;
+        existing.duration = Math.max(0, Math.round((existing.lastTime - existing.firstTime) / 1000));
+      }
+    }
+  }
+
+  const whitelistedCaseIds = new Set<string>();
+  for (const w of whitelistedExceptions || []) {
+    if (w && w.type === 'case' && w.caseId) {
+      whitelistedCaseIds.add(w.caseId);
+    }
+  }
+
+  const auditRecords = auditResult?.caseAuditRecords || auditResult?.caseRecords || [];
+  const hasAuditRecords = auditRecords.length > 0;
+  const auditByCase = new Map<string, CaseAuditRecord>();
+  for (const ar of auditRecords) {
+    if (ar && ar.caseId) {
+      auditByCase.set(ar.caseId, ar);
+    }
+  }
+
+  const buildRuleStatus = (ar?: CaseAuditRecord, forcedWhitelisted?: boolean): RuleVerdictStatus => {
+    if (!ar) {
+      return { isCompliant: true, complianceScore: 100, violationsCount: 0 };
+    }
+    const caseWhitelisted = Boolean(forcedWhitelisted || ar.isWhitelisted || whitelistedCaseIds.has(ar.caseId));
+    const rawViolationsCount =
+      typeof ar.totalViolations === 'number' && Number.isFinite(ar.totalViolations)
+        ? ar.totalViolations
+        : (ar.violations?.length ?? 0);
+    const isRuleCompliant = caseWhitelisted
+      ? true
+      : typeof ar.isCompliant === 'boolean'
+        ? ar.isCompliant
+        : rawViolationsCount === 0;
+    const rawScore =
+      typeof ar.fitnessScore === 'number' && Number.isFinite(ar.fitnessScore)
+        ? ar.fitnessScore
+        : typeof ar.fitness === 'number' && Number.isFinite(ar.fitness)
+          ? ar.fitness * 100
+          : isRuleCompliant
+            ? 100
+            : 0;
+    return {
+      isCompliant: isRuleCompliant,
+      complianceScore: caseWhitelisted ? 100 : sanitizeScore(rawScore, isRuleCompliant ? 100 : 0),
+      violationsCount: caseWhitelisted ? 0 : rawViolationsCount,
+    };
+  };
+
+  const hasReplayRecords = Boolean(bpmnReplayResult?.caseRecords && bpmnReplayResult.caseRecords.length > 0);
+  const isGraphMode =
+    referenceType === 'synthesized_baseline' || referenceType === 'bpmn' || referenceType === 'golden_variant';
+
+  if ((isGraphMode && hasReplayRecords) || (!hasAuditRecords && hasReplayRecords)) {
+    return bpmnReplayResult!.caseRecords.map((r) => {
+      const stats = caseStats.get(r.caseId);
+      const ar = auditByCase.get(r.caseId);
+      const isWhitelisted = Boolean(ar?.isWhitelisted || whitelistedCaseIds.has(r.caseId));
+      const deviations = r.deviations || [];
+      const topologyAligned = Boolean(r.isCompliant);
+      const rawTopoScore =
+        typeof r.fitnessScore === 'number' && Number.isFinite(r.fitnessScore)
+          ? r.fitnessScore
+          : typeof r.fitness === 'number' && Number.isFinite(r.fitness)
+            ? r.fitness * 100
+            : topologyAligned
+              ? 100
+              : 0;
+      const topoScore = sanitizeScore(rawTopoScore, topologyAligned ? 100 : 0);
+
+      const topologyStatus: TopologyVerdictStatus = {
+        isAligned: topologyAligned,
+        fitnessScore: topoScore,
+        deviationsCount: deviations.length,
+        hasAlternativeOrLoop: !topologyAligned || deviations.length > 0,
+      };
+
+      const ruleStatus = buildRuleStatus(ar, isWhitelisted);
+
+      let overallVerdict: DualPerspectiveVerdict;
+      if (isWhitelisted) {
+        overallVerdict = 'whitelisted';
+      } else if (!ruleStatus.isCompliant) {
+        overallVerdict = 'sop_violation';
+      } else if (!topologyStatus.isAligned) {
+        overallVerdict = 'alternative_route_sop_compliant';
+      } else {
+        overallVerdict = 'compliant';
+      }
+
+      const isCompliant = isWhitelisted ? true : topologyStatus.isAligned && ruleStatus.isCompliant;
+      const sopViolations = ar?.violations || [];
+      const bpmnViolations: RuleViolation[] = deviations.map((d, i) => ({
+        ruleId: `bpmn_dev_${i}`,
+        ruleName: d.type === 'unmapped_activity' ? 'Unmapped Activity' : 'Structural Deviation',
+        ruleType: (d.type === 'unmapped_activity' ? 'mandatory' : 'directly_follows') as RuleType,
+        severity: 'critical' as const,
+        caseId: r.caseId,
+        description: d.description,
+        sourceActivity: d.source || d.activity,
+        targetActivity: d.target,
+      }));
+      const combinedViolations = [...bpmnViolations, ...sopViolations];
+      const totalViolations = isWhitelisted
+        ? 0
+        : bpmnViolations.length + (ruleStatus.isCompliant ? 0 : Math.max(ruleStatus.violationsCount, sopViolations.length));
+
+      return {
+        caseId: r.caseId,
+        isCompliant,
+        fitness: Math.max(0, Math.min(1, topoScore / 100)),
+        fitnessScore: topoScore,
+        totalViolations,
+        violatedRuleIds: isWhitelisted
+          ? []
+          : Array.from(new Set(combinedViolations.map((v) => v.ruleId))),
+        traceLength: stats?.count || (r.producedTokens || 0),
+        durationSeconds: stats?.duration || 0,
+        violations: combinedViolations,
+        primaryResource: ar?.primaryResource,
+        involvedResources: ar?.involvedResources,
+        isWhitelisted: isWhitelisted || undefined,
+        whitelistReason: ar?.whitelistReason,
+        topologyStatus,
+        ruleStatus,
+        overallVerdict,
+      };
+    });
+  }
+
+  if (hasAuditRecords) {
+    return auditRecords.map((ar) => {
+      const isWhitelisted = Boolean(ar.isWhitelisted || whitelistedCaseIds.has(ar.caseId));
+      const ruleStatus = buildRuleStatus(ar, isWhitelisted);
+      const isCompliant = isWhitelisted ? true : ruleStatus.isCompliant;
+      const overallVerdict: DualPerspectiveVerdict = isWhitelisted
+        ? 'whitelisted'
+        : isCompliant
+          ? 'compliant'
+          : 'sop_violation';
+      const sanitizedScore = isWhitelisted
+        ? 100
+        : sanitizeScore(
+            typeof ar.fitnessScore === 'number' && Number.isFinite(ar.fitnessScore)
+              ? ar.fitnessScore
+              : typeof ar.fitness === 'number' && Number.isFinite(ar.fitness)
+                ? ar.fitness * 100
+                : undefined,
+            isCompliant ? 100 : 0
+          );
+
+      return {
+        ...ar,
+        isCompliant,
+        isWhitelisted: isWhitelisted || ar.isWhitelisted,
+        fitness: Math.max(0, Math.min(1, sanitizedScore / 100)),
+        fitnessScore: sanitizedScore,
+        totalViolations: isWhitelisted ? 0 : ar.totalViolations,
+        ruleStatus,
+        overallVerdict,
+      };
+    });
+  }
+
+  if (caseStats.size > 0) {
+    return Array.from(caseStats.entries()).map(([cid, stats]) => {
+      const isWhitelisted = whitelistedCaseIds.has(cid);
+      return {
+        caseId: cid,
+        isCompliant: true,
+        fitness: 1.0,
+        fitnessScore: 100,
+        totalViolations: 0,
+        violatedRuleIds: [],
+        traceLength: stats.count,
+        durationSeconds: stats.duration,
+        violations: [],
+        isWhitelisted: isWhitelisted || undefined,
+        ruleStatus: { isCompliant: true, complianceScore: 100, violationsCount: 0 },
+        overallVerdict: isWhitelisted ? 'whitelisted' : 'compliant',
+      };
+    });
+  }
+
+  return [];
+}
+
+/**
+ * Extracts the actual violating destination activity from a RuleViolation.
+ * Checks terminal `has no following activity` BEFORE reading `targetActivity`
+ * because the TS conformance engine stores the *expected* target on terminal breaches.
+ */
+export function extractViolatingDestination(violation: RuleViolation): string | null {
+  if (!violation) return null;
+  const desc = violation.description || '';
+  if (/has no following activity/i.test(desc)) {
+    return '(Terminal / End)';
+  }
+  if (violation.targetActivity?.trim()) {
+    return violation.targetActivity.trim();
+  }
+  const precedenceMatch = desc.match(
+    /Activity '(.+?)' at step \d+ occurred without prior '(.+?)'/
+  );
+  if (precedenceMatch?.[1]) {
+    return precedenceMatch[1].trim() || null;
+  }
+  const match =
+    desc.match(/was directly followed by '(.+?)', expected '/) ||
+    desc.match(/was directly followed by '(.+?)'\.?$/) ||
+    desc.match(/occurred without prior '(.+?)'\.?$/) ||
+    desc.match(/occurred at step \d+ but was never followed by '(.+?)'\.?$/) ||
+    desc.match(/was never followed by '(.+?)'\.?$/) ||
+    desc.match(/Forbidden transition from '(.+?)' to '(.+?)' occurred at step/) ||
+    desc.match(/Forbidden transition from '(.+?)' to '(.+?)'\.?$/);
+  return (match?.[2] ?? match?.[1])?.trim() || null;
+}
+
+export interface RuleBreachSummary {
+  totalViolations: number;
+  actualTargets: Array<{ target: string; count: number }>;
+  primaryTargetLabel: string | null;
+  tooltipDetails: string;
+}
+
+/**
+ * Aggregates actual violating destination activities for a given rule across all case records.
+ */
+export function summarizeRuleBreachTargets(
+  rule: ConformanceRule,
+  auditResult?: ConformanceAuditResult | null
+): RuleBreachSummary {
+  const emptySummary: RuleBreachSummary = {
+    totalViolations: 0,
+    actualTargets: [],
+    primaryTargetLabel: null,
+    tooltipDetails: '',
+  };
+  if (!auditResult) {
+    return emptySummary;
+  }
+
+  const ruleEval =
+    auditResult.ruleResults?.find((r) => r.ruleId === rule.id) ??
+    auditResult.ruleEvaluations?.find((r) => r.ruleId === rule.id);
+  if (ruleEval && ruleEval.violationCount === 0) {
+    return emptySummary;
+  }
+
+  const records = auditResult.caseAuditRecords || auditResult.caseRecords || [];
+  const targetCounts = new Map<string, number>();
+  let totalViolations = 0;
+
+  for (const rec of records) {
+    if (rec.totalViolations === 0) continue;
+    if (Array.isArray(rec.violatedRuleIds)) {
+      if (!rec.violatedRuleIds.includes(rule.id)) continue;
+    } else if (rec.isWhitelisted) {
+      continue;
+    }
+    for (const v of rec.violations || []) {
+      if (v.ruleId !== rule.id) continue;
+      totalViolations += 1;
+      const dest = extractViolatingDestination(v);
+      if (dest) {
+        targetCounts.set(dest, (targetCounts.get(dest) || 0) + 1);
+      }
+    }
+  }
+
+  if (totalViolations === 0) {
+    return emptySummary;
+  }
+
+  const actualTargets = Array.from(targetCounts.entries())
+    .map(([target, count]) => ({ target, count }))
+    .sort((a, b) => b.count - a.count || a.target.localeCompare(b.target));
+
+  let primaryTargetLabel: string | null = null;
+  if (actualTargets.length === 1) {
+    primaryTargetLabel = `→ ${actualTargets[0].target}`;
+  } else if (actualTargets.length > 1) {
+    primaryTargetLabel = `→ ${actualTargets[0].target} (+${actualTargets.length - 1} more)`;
+  }
+
+  const ruleLabel = rule.name || getRuleSource(rule) || rule.id;
+  const breachWord = totalViolations === 1 ? 'breach' : 'breaches';
+  const tooltipDetails =
+    actualTargets.length > 0
+      ? `${ruleLabel} — ${totalViolations} ${breachWord}: ${actualTargets
+          .map((t) => `→ ${t.target} (${t.count})`)
+          .join(', ')}`
+      : `${ruleLabel} — ${totalViolations} ${breachWord}`;
+
+  return {
+    totalViolations,
+    actualTargets,
+    primaryTargetLabel,
+    tooltipDetails,
+  };
 }

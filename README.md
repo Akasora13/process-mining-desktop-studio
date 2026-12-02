@@ -30,10 +30,11 @@ Ever wondered why that purchase order took 3 weeks, where customer applications 
   * Mathematically proven **Parallelism Invariance**: All valid permutations of concurrent branches (e.g., $3!, 4!, 5!$ interleavings) replay with $100\%$ fitness without false rework loops.
 * **Balanced In-Canvas Welcome Hub**: 3 equal-weight onboarding pillars with drag-and-drop BPMN upload, built-in sample loader (`loan_application_model.bpmn`), 4 industry rule presets (Banking Loan SOP, P2P Three-Way Match, Delivery SLA, Dataset Auto-Detect), and context-aware zero-log states.
 * **Human-in-the-Loop (HITL) Baseline Synthesis & Auto-Replay**: 1-click synthesis of canonical reference DAG models from 100% compliant cohort traces, with automatic BPMN 2.0 XML export and instant Petri Net re-audit whenever the model is edited (`Save & Re-Audit`, `+ Add to Baseline`, `Integrate to Baseline`).
-* **Interactive Model Editor & Non-Overlapping 4-Quadrant Canvas HUD**:
-  * Switch between `Audit View` and `Model Editor` with node/edge rule popovers (`NodeRulePopover.tsx`, `EdgeRulePopover.tsx`), visual status badges (`🔁 Max Nx`, `⏱️ SLA ≤ Th`, `✓ Mandatory`, `🚫 Forbidden`), anti-duplicate activity guardrails, and outward self-loop routing.
-  * Dedicated non-overlapping 4-quadrant floating workspace: Top-Left Health Telemetry KPI strip, Top-Center Case Inspector HUD, Top-Right viewport controls, and Bottom-Center Model Editor dock with upward-opening popovers.
-* **Context-Aware Case Audit Roster & Forensic Drill-Down**: Unified `Case Audit Roster` automatically bridges BPMN/Synthesized Baseline replay records with declarative SOP rule violations based on the active reference model, featuring 1-click `View Raw Data` drill-down directly into the Raw Event Log Viewer filtered to that Case ID.
+* **Interactive Model Editor, Split-Pane Workspace & Responsive Canvas HUD**:
+  * Switch between `Audit View` (strictly read-only inspection) and `Model Editor` with node/edge rule popovers (`NodeRulePopover.tsx`, `EdgeRulePopover.tsx`), visual status badges (`🔁 Max Nx`, `⏱️ SLA ≤ Th`, `✓ Mandatory`, `🚫 Forbidden`), anti-duplicate activity guardrails, strict graph validation gate, and outward self-loop routing.
+  * True flex split-pane workspace for right-side conformance drawers (`Model Alignment Diagnostics`, `Case Audit Roster`, `SOP Declarative Rules`) and unobstructed `RuleBuilderDrawer` (no canvas fade/blur), paired with a non-overlapping wrapping top HUD (Health Telemetry KPI strip + `Inspecting Case` pill) and centered Model Editor dock (`Save & Re-Audit` preserves editor mode and active case inspection).
+  * Local editor draft adoption for `CASE EXTRA` activities (`+ Add` promotes the node in-place without prematurely re-auditing or auto-wiring edges, while filtering unadopted temporary overlays on `Save & Re-Audit`).
+* **Dual-Perspective Case Audit Roster & Forensic Drill-Down**: Unified `Case Audit Roster` automatically bridges BPMN/Synthesized Baseline replay records with declarative SOP rule violations (`Aligned`, `Alternative Route (SOP Compliant)`, `SOP Violation`, `Whitelisted`), featuring 1-click `View Raw Data` drill-down directly into the Raw Event Log Viewer filtered to that Case ID.
 * **Executive Overview & Ranked Problem Tracker**: High-level donut breakdown, categorized violation triage (SLA breaches, skipped mandatory steps, forbidden transitions, excessive rework, structural deviations), impact scoring, and prioritized problem cards with CSV export.
 * **Contextual 1-Click Auto-Whitelist with Instant Reactive Re-Audit**: 1-click whitelist exemptions from Case Audit Roster, Case Trace Inspector, and Problem Tracker with optimistic UI updates, immediate reactive re-audit, and non-blocking toast feedback with a 1-click `[Undo]` reversal.
 * **Dynamic Case Inspection Overlay on Conformance Canvas**: Temporary visual overlay for unlisted activities outside the SOP model rendered as dashed amber cards with step progression badges (`Case Extra: Step #k`), dashed amber transition edges, and `+ Add to Baseline` actions, governed by a Floating Inspector HUD.
@@ -193,12 +194,12 @@ Ever wondered why that purchase order took 3 weeks, where customer applications 
     ├── benchmarks/                 # 100k-event DuckDB scaling benchmarks
     ├── conformance/                # Dedicated Conformance E2E & Boundary Tests (169 tests)
     ├── harness/                    # Reference test engines and assertion helpers
-    ├── tier1/                      # 35 core feature suites (F1 - F35)
+    ├── tier1/                      # 37 core feature suites (F1 - F37)
     ├── tier2/                      # Boundary & corner cases
     ├── tier3/                      # Pairwise interaction combinations
     ├── tier4/                      # Real-world workload scenarios
     ├── tier5_adversarial_*.ts      # Dominant backbone, BPMN & dynamic attribute stress suites
-    └── runner.ts                   # Master test runner (801 tests, 100% pass rate)
+    └── runner.ts                   # Master test runner (824 tests, 100% pass rate)
 ```
 
 ---
@@ -241,9 +242,9 @@ npm run tauri build
 
 ## 🧪 Testing & Quality Assurance
 
-Run the comprehensive test matrix (**801 TypeScript tests + 169 Conformance E2E tests + 134 Cargo Rust tests**):
+Run the comprehensive test matrix (**824 TypeScript tests + 169 Conformance E2E tests + Native Cargo Rust tests**):
 ```bash
-# Run TypeScript Master E2E & Conformance test runner (801 tests)
+# Run TypeScript Master E2E & Conformance test runner (824 tests)
 npx tsx tests/runner.ts
 
 # Run Dedicated Conformance E2E test runner (169 tests)

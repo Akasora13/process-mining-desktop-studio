@@ -19,6 +19,7 @@ import React, {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from 'react';
 import {
@@ -58,12 +59,18 @@ import {
   Link2,
   Trash2,
   Save,
+  AlertTriangle,
+  RotateCcw,
 } from 'lucide-react';
 
 import {
   calculateBpmnLayout,
   buildGoldenVariantGraph,
   buildAugmentedCaseGraph,
+  augmentDeviationOverlay,
+  validateEditableModelGraph,
+  promoteTemporaryCaseNodeInDraft,
+  sanitizeEditableGraphForSave,
 } from '../../utils/bpmnLayout';
 import type {
   BpmnLayoutNode,
@@ -74,6 +81,7 @@ import type {
 import type { StructuralDeviationEdge, GoldenVariantReference } from '../../types/bpmn';
 import type { ConformanceRule, ConformanceAuditResult } from '../../types/conformance';
 import { getRuleSource } from '../../types/conformance';
+import { summarizeRuleBreachTargets } from '../../utils/conformanceAnalytics';
 import { formatDuration } from '../../services/tauriApi';
 import { NodeRulePopover } from './NodeRulePopover';
 import { EdgeRulePopover } from './EdgeRulePopover';
@@ -91,6 +99,9 @@ export interface NodeRuleBadgeInfo {
   badgeLabel: string;
   violationCount: number;
   isBreached: boolean;
+  actualTargets?: Array<{ target: string; count: number }>;
+  actualTargetSummary?: string | null;
+  tooltipText?: string;
 }
 
 /**
@@ -156,6 +167,8 @@ function ReferenceTaskNode({ data }: NodeProps<Node<BpmnNodeData>>) {
   const isTracePath = Boolean(data.isTracePath);
   const isEditMode = Boolean((data as any).isEditMode);
   const isTemporary = Boolean((data as any).isTemporaryCaseActivity);
+  const isOffBaselineDeviation = Boolean(data.isOffBaselineDeviation);
+  const isValidationError = Boolean(data.isValidationError);
   const caseStepIndices = (data as any).caseStepIndices as number[] | undefined;
   const onAdoptToBaseline = (data as any).onAdoptToBaseline as ((act: string) => void) | undefined;
   const nodeRules = ((data as any).nodeRules as NodeRuleBadgeInfo[]) || [];
@@ -163,7 +176,11 @@ function ReferenceTaskNode({ data }: NodeProps<Node<BpmnNodeData>>) {
   const onAttachRule = (data as any).onAttachRule as ((act: string) => void) | undefined;
 
   const statusTitle =
-    isStart && isEnd
+    isValidationError
+      ? 'Disconnected / Invalid Node'
+      : isOffBaselineDeviation
+      ? 'Off-Baseline Deviation Activity (Read-Only)'
+      : isStart && isEnd
       ? 'Process Start & End Activity'
       : isStart
       ? 'Process Start Activity'
@@ -179,9 +196,19 @@ function ReferenceTaskNode({ data }: NodeProps<Node<BpmnNodeData>>) {
 
   return (
     <div className="relative group">
-      {/* Floating Start / End & Case Extra Badges */}
-      {(isStart || isEnd || isTemporary) && (
+      {/* Floating Start / End, Case Extra, Off-Baseline & Validation Error Badges */}
+      {(isStart || isEnd || isTemporary || isOffBaselineDeviation || isValidationError) && (
         <div className="absolute -top-2.5 left-2 flex items-center gap-1 z-20 pointer-events-none">
+          {isValidationError && (
+            <span className="px-1.5 py-0.2 rounded text-[9px] font-bold uppercase tracking-wider bg-rose-600 text-white shadow-xs">
+              Disconnected
+            </span>
+          )}
+          {isOffBaselineDeviation && (
+            <span className="px-1.5 py-0.2 rounded text-[9px] font-bold uppercase tracking-wider bg-rose-600 text-white shadow-xs">
+              Off-Baseline
+            </span>
+          )}
           {isStart && (
             <span
               data-testid="badge-conformance-start"
@@ -210,7 +237,11 @@ function ReferenceTaskNode({ data }: NodeProps<Node<BpmnNodeData>>) {
         style={{ width: 160, height: 44 }}
         className={clsx(
           'relative flex items-center px-3 rounded-lg border select-none transition-all duration-200',
-          isTemporary
+          isValidationError
+            ? 'bg-rose-50 dark:bg-rose-950/60 border-rose-500 ring-2 ring-rose-500/50 text-rose-800 dark:text-rose-200'
+            : isOffBaselineDeviation
+            ? 'bg-rose-50 dark:bg-rose-950/40 border-rose-500 border-dashed ring-1 ring-rose-400/40 text-rose-800 dark:text-rose-200'
+            : isTemporary
             ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-500 border-dashed ring-1 ring-amber-400/40 text-amber-800 dark:text-amber-200'
             : isDeviating
             ? 'bg-rose-50 dark:bg-rose-950/40 border-rose-500 ring-1 ring-rose-400/40'
@@ -256,7 +287,9 @@ function ReferenceTaskNode({ data }: NodeProps<Node<BpmnNodeData>>) {
         <span
           className={clsx(
             'flex-1 text-xs font-semibold truncate tracking-tight',
-            isTemporary
+            isOffBaselineDeviation
+              ? 'text-rose-700 dark:text-rose-300'
+              : isTemporary
               ? 'text-amber-900 dark:text-amber-200'
               : isDeviating
               ? 'text-rose-700 dark:text-rose-300'
@@ -269,15 +302,17 @@ function ReferenceTaskNode({ data }: NodeProps<Node<BpmnNodeData>>) {
           {data.label}
         </span>
 
-        {/* Quick Adopt to Baseline Button for Temporary Activity */}
-        {isTemporary && typeof onAdoptToBaseline === 'function' && (
+        {/* Quick Adopt to Baseline Button for Temporary Activity (Model Editor Only) */}
+        {isEditMode && isTemporary && typeof onAdoptToBaseline === 'function' && !isOffBaselineDeviation && (
           <button
             type="button"
+            onPointerDown={(e) => e.stopPropagation()}
+            onMouseDown={(e) => e.stopPropagation()}
             onClick={(e) => {
               e.stopPropagation();
               onAdoptToBaseline(data.label);
             }}
-            className="shrink-0 ml-1 px-1.5 py-0.5 rounded bg-amber-600 hover:bg-amber-500 text-white text-[10px] font-bold shadow-xs cursor-pointer flex items-center gap-0.5 transition-colors"
+            className="nodrag nopan relative z-30 shrink-0 ml-1 px-1.5 py-0.5 rounded bg-amber-600 hover:bg-amber-500 text-white text-[10px] font-bold shadow-xs cursor-pointer flex items-center gap-0.5 transition-colors"
             title={`Adopt "${data.label}" into baseline SOP`}
           >
             <Plus className="w-2.5 h-2.5 stroke-[3]" />
@@ -286,14 +321,16 @@ function ReferenceTaskNode({ data }: NodeProps<Node<BpmnNodeData>>) {
         )}
 
         {/* Quick Add Rule Context Button (Editor Mode) */}
-        {isEditMode && typeof onAttachRule === 'function' && (
+        {isEditMode && typeof onAttachRule === 'function' && !isOffBaselineDeviation && (
           <button
             type="button"
+            onPointerDown={(e) => e.stopPropagation()}
+            onMouseDown={(e) => e.stopPropagation()}
             onClick={(e) => {
               e.stopPropagation();
               onAttachRule(data.label);
             }}
-            className="opacity-0 group-hover:opacity-100 p-0.5 rounded bg-blue-500 text-white hover:bg-blue-600 transition-opacity text-[10px] cursor-pointer"
+            className="nodrag nopan relative z-30 opacity-0 group-hover:opacity-100 p-0.5 rounded bg-blue-500 text-white hover:bg-blue-600 transition-opacity text-[10px] cursor-pointer"
             title="Attach Rule to this Activity"
           >
             +Rule
@@ -305,7 +342,9 @@ function ReferenceTaskNode({ data }: NodeProps<Node<BpmnNodeData>>) {
           title={statusTitle}
           className={clsx(
             'shrink-0 ml-1.5 w-1.5 h-1.5 rounded-full',
-            isTemporary
+            isOffBaselineDeviation
+              ? 'bg-rose-500'
+              : isTemporary
               ? 'bg-amber-500'
               : isDeviating
               ? 'bg-rose-500'
@@ -354,6 +393,8 @@ function ReferenceTaskNode({ data }: NodeProps<Node<BpmnNodeData>>) {
             <button
               key={rb.rule.id}
               type="button"
+              onPointerDown={(e) => e.stopPropagation()}
+              onMouseDown={(e) => e.stopPropagation()}
               onClick={(e) => {
                 e.stopPropagation();
                 if (typeof onRuleClick === 'function') {
@@ -361,15 +402,20 @@ function ReferenceTaskNode({ data }: NodeProps<Node<BpmnNodeData>>) {
                 }
               }}
               className={clsx(
-                'inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9px] font-medium border shadow-xs transition-colors cursor-pointer select-none',
+                'nodrag nopan relative z-30 inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9px] font-medium border shadow-xs transition-colors cursor-pointer select-none',
                 rb.isBreached
                   ? 'bg-rose-50 dark:bg-rose-950/80 border-rose-400 text-rose-700 dark:text-rose-300 hover:bg-rose-100 hover:border-rose-500'
                   : 'bg-blue-50 dark:bg-blue-950/60 border-blue-300 text-blue-700 dark:text-blue-300 hover:bg-blue-100'
               )}
-              title={rb.rule.name}
+              title={rb.tooltipText || rb.rule.name}
             >
               <span>{rb.badgeIcon}</span>
               <span>{rb.badgeLabel}</span>
+              {rb.isBreached && rb.actualTargetSummary && (
+                <span className="truncate max-w-[200px] font-semibold text-rose-700 dark:text-rose-200">
+                  ({rb.actualTargetSummary})
+                </span>
+              )}
               {rb.isBreached && (
                 <span className="font-bold text-rose-600 dark:text-rose-400 ml-0.5">
                   ⚠️ {rb.violationCount}
@@ -778,19 +824,28 @@ interface InnerCanvasProps {
   onConnect?: (connection: Connection) => void;
   onNodesChange?: OnNodesChange<Node<BpmnNodeData>>;
   onEdgesChange?: OnEdgesChange<Edge<BpmnEdgeData>>;
+  onSwitchToEditor?: () => void;
+  validationErrors?: string[];
+  hasUnsavedChanges?: boolean;
+  onDiscardChanges?: () => void;
   /** Feature 33 Case Inspection Overlay */
   inspectedCaseId?: string | null;
   inspectedCaseActivities?: string[] | null;
   inspectedCaseViolationsCount?: number;
   onExitInspection?: () => void;
   onOpenTraceModal?: () => void;
+  /** In-canvas auto-focus targets */
+  selectedDeviation?: StructuralDeviationEdge | null;
+  selectedCaseTrace?: string[] | null;
+  /** Optional responsive top-left HUD content (e.g. KPI strip) */
+  topLeftHud?: React.ReactNode;
 }
 
 function InnerCanvas({
   nodes,
   edges,
   theme,
-  isEditMode,
+  isEditMode = false,
   allActivities = [],
   rules = [],
   auditResult = null,
@@ -805,17 +860,83 @@ function InnerCanvas({
   onConnect,
   onNodesChange,
   onEdgesChange,
+  onSwitchToEditor,
+  validationErrors = [],
+  hasUnsavedChanges = false,
+  onDiscardChanges,
   inspectedCaseId,
   inspectedCaseActivities,
   inspectedCaseViolationsCount,
   onExitInspection,
   onOpenTraceModal,
+  selectedDeviation,
+  selectedCaseTrace,
+  topLeftHud,
 }: InnerCanvasProps) {
   const { fitView, zoomIn, zoomOut } = useReactFlow();
   const [isAddNodeOpen, setIsAddNodeOpen] = useState(false);
   const [isConnectOpen, setIsConnectOpen] = useState(false);
   const [connectSource, setConnectSource] = useState('');
   const [connectTarget, setConnectTarget] = useState('');
+  const lastFocusedKeyRef = useRef<string>('');
+
+  useEffect(() => {
+    if (nodes.length === 0) return;
+
+    let focusKey = '';
+    const targetKeys: string[] = [];
+
+    if (selectedDeviation?.source) {
+      const src = selectedDeviation.source.trim();
+      const tgt = selectedDeviation.target?.trim() || '';
+      focusKey = `dev:${src}->${tgt}`;
+      if (src && src !== '(Terminal / End)') targetKeys.push(src);
+      if (tgt && tgt !== '(Terminal / End)') targetKeys.push(tgt);
+    } else if (selectedCaseTrace && selectedCaseTrace.length > 0) {
+      focusKey = `trace:${selectedCaseTrace.join('|')}`;
+      for (const item of selectedCaseTrace) {
+        const trimmed = item.trim();
+        if (trimmed && trimmed !== '(Terminal / End)') targetKeys.push(trimmed);
+      }
+    }
+
+    if (!focusKey) {
+      lastFocusedKeyRef.current = '';
+      return;
+    }
+
+    if (lastFocusedKeyRef.current === focusKey) return;
+
+    const matchesKey = (key: string) => {
+      const norm = key.toLowerCase();
+      return nodes.some(
+        (n) => n.id === key || (n.data?.label && n.data.label.trim().toLowerCase() === norm)
+      );
+    };
+
+    if (!isEditMode && selectedDeviation && targetKeys.length > 0 && !targetKeys.every(matchesKey)) {
+      return;
+    }
+
+    const normTargets = new Set(targetKeys.map((k) => k.toLowerCase()));
+    const matchedNodes = nodes.filter(
+      (n) =>
+        targetKeys.includes(n.id) ||
+        (n.data?.label && normTargets.has(n.data.label.trim().toLowerCase()))
+    );
+
+    if (matchedNodes.length === 0) return;
+
+    lastFocusedKeyRef.current = focusKey;
+    const rafId = requestAnimationFrame(() => {
+      void fitView({
+        nodes: matchedNodes.map((n) => ({ id: n.id })),
+        padding: 0.45,
+        duration: 350,
+      });
+    });
+    return () => cancelAnimationFrame(rafId);
+  }, [nodes, isEditMode, selectedDeviation, selectedCaseTrace, fitView]);
 
   // Dual Granularity Popover State
   const [activeNodePopover, setActiveNodePopover] = useState<{
@@ -860,10 +981,12 @@ function InnerCanvas({
         edges={edges}
         onNodesChange={onNodesChange}
         onEdgesChange={onEdgesChange}
-        onConnect={onConnect}
+        onConnect={isEditMode ? onConnect : undefined}
         connectionMode={ConnectionMode.Loose}
         isValidConnection={isValidConnectionProp}
         nodesConnectable={isEditMode ?? true}
+        elementsSelectable={true}
+        deleteKeyCode={isEditMode ? ['Backspace', 'Delete'] : null}
         onNodeClick={(e, node) => {
           if (node.type === 'referenceTask') {
             setActiveNodePopover({ node, anchor: { x: e.clientX, y: e.clientY } });
@@ -884,6 +1007,7 @@ function InnerCanvas({
         fitViewOptions={{ padding: 0.25, duration: 400 }}
         minZoom={0.15}
         maxZoom={2.5}
+        elevateNodesOnSelect={true}
         colorMode={theme === 'dark' ? 'dark' : 'light'}
         proOptions={{ hideAttribution: false }}
       >
@@ -932,175 +1056,212 @@ function InnerCanvas({
         </div>
       )}
 
-      {/* Editor Floating Toolbar — bottom-center dock */}
-      {isEditMode && (
-        <div className="absolute bottom-6 left-1/2 -translate-x-1/2 z-40 flex items-center gap-2 p-1.5 rounded-2xl bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border border-slate-200 dark:border-slate-800 shadow-2xl transition-all">
-          {/* Add Activity Button & Popover (Opens Upward) */}
-          <div className="relative">
-            <button
-              type="button"
-              onClick={() => setIsAddNodeOpen(!isAddNodeOpen)}
-              className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-blue-600 hover:bg-blue-500 text-white flex items-center gap-1.5 transition-colors cursor-pointer shadow-sm"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              Add Activity
-            </button>
-            {isAddNodeOpen && (
-              <div className="absolute bottom-full left-0 mb-2 w-64 max-h-56 overflow-y-auto rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-2xl p-1.5 z-50 animate-in fade-in slide-in-from-bottom-2 duration-150">
-                <div className="p-1.5 text-[10px] font-semibold text-slate-400 uppercase tracking-wider">
-                  Available Activities
+      {/* Validation Error Banner (Strict Save Gate) */}
+      {isEditMode && validationErrors.length > 0 && (
+        <div className="absolute bottom-20 left-4 right-4 z-40 flex justify-center pointer-events-none">
+          <div className="pointer-events-auto max-w-lg w-full px-3.5 py-2.5 rounded-xl bg-rose-50/95 dark:bg-rose-950/90 border border-rose-300 dark:border-rose-700 text-rose-800 dark:text-rose-200 shadow-xl backdrop-blur-md flex items-start gap-2.5 text-xs">
+            <AlertTriangle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
+            <div className="space-y-0.5 min-w-0">
+              <div className="font-bold">Model Validation Failed — Cannot Save &amp; Re-Audit</div>
+              {validationErrors.map((err, idx) => (
+                <div key={idx} className="text-[11px] leading-snug opacity-90">
+                  {err}
                 </div>
-                {selectableActivities.length === 0 ? (
-                  <p className="px-2.5 py-3 text-xs italic text-slate-400 text-center">
-                    All activities already placed in model
-                  </p>
-                ) : (
-                  selectableActivities.map((act) => (
-                    <button
-                      key={act}
-                      type="button"
-                      onClick={() => {
-                        if (onAddActivity) onAddActivity(act);
-                        setIsAddNodeOpen(false);
-                      }}
-                      className="w-full text-left px-2.5 py-1.5 text-xs rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-200 truncate transition-colors cursor-pointer"
-                    >
-                      {act}
-                    </button>
-                  ))
-                )}
-              </div>
-            )}
+              ))}
+            </div>
           </div>
-
-          {/* Connect Transition (Opens Upward) */}
-          <div className="relative">
-            <button
-              type="button"
-              onClick={() => setIsConnectOpen(!isConnectOpen)}
-              className="px-3 py-1.5 rounded-xl text-xs font-semibold border border-slate-200 dark:border-slate-700 hover:border-slate-300 dark:hover:border-slate-600 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 flex items-center gap-1.5 transition-colors cursor-pointer"
-            >
-              <Link2 className="w-3.5 h-3.5 text-indigo-500" />
-              Connect Sequence
-            </button>
-            {isConnectOpen && (
-              <div className="absolute bottom-full left-0 mb-2 w-72 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-2xl p-3 z-50 space-y-2 animate-in fade-in slide-in-from-bottom-2 duration-150">
-                <div className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider">
-                  Connect Sequence Transition
-                </div>
-                <div>
-                  <label className="text-[10px] text-slate-500 block mb-0.5">Source Node</label>
-                  <select
-                    value={connectSource}
-                    onChange={(e) => setConnectSource(e.target.value)}
-                    className="w-full px-2 py-1 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-800 dark:text-slate-200"
-                  >
-                    <option value="">Select source...</option>
-                    {nodes.map((n) => (
-                      <option key={n.id} value={n.id}>
-                        {n.data.label || n.id}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label className="text-[10px] text-slate-500 block mb-0.5">Target Node</label>
-                  <select
-                    value={connectTarget}
-                    onChange={(e) => setConnectTarget(e.target.value)}
-                    className="w-full px-2 py-1 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-800 dark:text-slate-200"
-                  >
-                    <option value="">Select target...</option>
-                    {nodes.map((n) => (
-                      <option key={n.id} value={n.id}>
-                        {n.data.label || n.id}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <button
-                  type="button"
-                  disabled={!connectSource || !connectTarget}
-                  onClick={() => {
-                    if (onConnectSequence) onConnectSequence(connectSource, connectTarget);
-                    setIsConnectOpen(false);
-                    setConnectSource('');
-                    setConnectTarget('');
-                  }}
-                  className="w-full py-1 text-xs font-bold rounded-lg bg-indigo-600 text-white hover:bg-indigo-500 disabled:opacity-40 cursor-pointer"
-                >
-                  Create Edge
-                </button>
-              </div>
-            )}
-          </div>
-
-          {/* Delete Element */}
-          <button
-            type="button"
-            onClick={onDeleteSelected}
-            className="px-3 py-1.5 rounded-xl text-xs font-semibold border border-rose-200 dark:border-rose-900/40 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 flex items-center gap-1.5 transition-colors cursor-pointer"
-          >
-            <Trash2 className="w-3.5 h-3.5" />
-            Delete Selected
-          </button>
-
-          <div className="h-4 w-px bg-slate-200 dark:bg-slate-700 my-auto" />
-
-          {/* Save & Re-Audit */}
-          <button
-            type="button"
-            onClick={onSaveAndReAudit}
-            className="px-3.5 py-1.5 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-500 text-white flex items-center gap-1.5 transition-colors cursor-pointer shadow-sm"
-          >
-            <Save className="w-3.5 h-3.5" />
-            Save & Re-Audit
-          </button>
         </div>
       )}
 
-      {/* Floating Inspector HUD — pinned top-center */}
-      {inspectedCaseId && (
-        <div className="absolute top-4 left-1/2 -translate-x-1/2 z-40 flex items-center gap-3 px-4 py-2 rounded-2xl bg-white/95 dark:bg-slate-900/95 border border-amber-400 dark:border-amber-600 shadow-xl backdrop-blur-md animate-in fade-in slide-in-from-top-2 duration-200">
-          <div className="flex items-center gap-2">
-            <span className="w-2.5 h-2.5 rounded-full bg-amber-500 animate-pulse shrink-0" />
-            <span className="text-xs font-bold text-slate-800 dark:text-slate-100 whitespace-nowrap">
-              🔍 Inspecting Case: <span className="font-mono text-amber-600 dark:text-amber-400">{inspectedCaseId}</span>
-            </span>
-            {inspectedCaseActivities && (
-              <span className="text-[11px] text-slate-500 dark:text-slate-400 whitespace-nowrap hidden sm:inline">
-                • {inspectedCaseActivities.length} steps
-              </span>
-            )}
-            {typeof inspectedCaseViolationsCount === 'number' && inspectedCaseViolationsCount > 0 && (
-              <span className="text-[11px] text-rose-500 font-semibold whitespace-nowrap">
-                • {inspectedCaseViolationsCount} violation{inspectedCaseViolationsCount > 1 ? 's' : ''}
-              </span>
-            )}
-          </div>
-          <div className="h-4 w-px bg-slate-200 dark:bg-slate-700" />
-          <div className="flex items-center gap-1.5 shrink-0">
-            {onOpenTraceModal && (
+      {/* Editor Floating Toolbar — bottom-center dock */}
+      {isEditMode && (
+        <div className="absolute bottom-6 left-4 right-4 z-40 flex justify-center pointer-events-none">
+          <div className="pointer-events-auto flex flex-wrap items-center justify-center gap-1.5 sm:gap-2 p-1.5 rounded-2xl bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border border-slate-200 dark:border-slate-800 shadow-2xl transition-all max-w-full">
+            {/* Add Activity Button & Popover (Opens Upward) */}
+            <div className="relative">
               <button
                 type="button"
-                onClick={onOpenTraceModal}
-                className="px-2.5 py-1 rounded-lg text-xs font-semibold bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-900/60 cursor-pointer transition-colors whitespace-nowrap"
-                title="View full trace details in modal"
+                onClick={() => setIsAddNodeOpen(!isAddNodeOpen)}
+                className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-blue-600 hover:bg-blue-500 text-white flex items-center gap-1.5 transition-colors cursor-pointer shadow-sm"
               >
-                View Trace Details
+                <Plus className="w-3.5 h-3.5" />
+                Add Activity
               </button>
-            )}
-            {onExitInspection && (
+              {isAddNodeOpen && (
+                <div className="absolute bottom-full left-0 mb-2 w-64 max-h-56 overflow-y-auto rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-2xl p-1.5 z-50 animate-in fade-in slide-in-from-bottom-2 duration-150">
+                  <div className="p-1.5 text-[10px] font-semibold text-slate-400 uppercase tracking-wider">
+                    Available Activities
+                  </div>
+                  {selectableActivities.length === 0 ? (
+                    <p className="px-2.5 py-3 text-xs italic text-slate-400 text-center">
+                      All activities already placed in model
+                    </p>
+                  ) : (
+                    selectableActivities.map((act) => (
+                      <button
+                        key={act}
+                        type="button"
+                        onClick={() => {
+                          if (onAddActivity) onAddActivity(act);
+                          setIsAddNodeOpen(false);
+                        }}
+                        className="w-full text-left px-2.5 py-1.5 text-xs rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-200 truncate transition-colors cursor-pointer"
+                      >
+                        {act}
+                      </button>
+                    ))
+                  )}
+                </div>
+              )}
+            </div>
+
+            {/* Connect Transition (Opens Upward) */}
+            <div className="relative">
               <button
                 type="button"
-                onClick={onExitInspection}
-                className="px-2.5 py-1 rounded-lg text-xs font-semibold bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 cursor-pointer transition-colors whitespace-nowrap"
-                title="Exit case inspection overlay"
+                onClick={() => setIsConnectOpen(!isConnectOpen)}
+                className="px-3 py-1.5 rounded-xl text-xs font-semibold border border-slate-200 dark:border-slate-700 hover:border-slate-300 dark:hover:border-slate-600 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 flex items-center gap-1.5 transition-colors cursor-pointer"
               >
-                ✕ Exit Inspection
+                <Link2 className="w-3.5 h-3.5 text-indigo-500" />
+                Connect Sequence
+              </button>
+              {isConnectOpen && (
+                <div className="absolute bottom-full left-0 mb-2 w-72 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-2xl p-3 z-50 space-y-2 animate-in fade-in slide-in-from-bottom-2 duration-150">
+                  <div className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider">
+                    Connect Sequence Transition
+                  </div>
+                  <div>
+                    <label className="text-[10px] text-slate-500 block mb-0.5">Source Node</label>
+                    <select
+                      value={connectSource}
+                      onChange={(e) => setConnectSource(e.target.value)}
+                      className="w-full px-2 py-1 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-800 dark:text-slate-200"
+                    >
+                      <option value="">Select source...</option>
+                      {nodes.map((n) => (
+                        <option key={n.id} value={n.id}>
+                          {n.data.label || n.id}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="text-[10px] text-slate-500 block mb-0.5">Target Node</label>
+                    <select
+                      value={connectTarget}
+                      onChange={(e) => setConnectTarget(e.target.value)}
+                      className="w-full px-2 py-1 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-800 dark:text-slate-200"
+                    >
+                      <option value="">Select target...</option>
+                      {nodes.map((n) => (
+                        <option key={n.id} value={n.id}>
+                          {n.data.label || n.id}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={!connectSource || !connectTarget}
+                    onClick={() => {
+                      if (onConnectSequence) onConnectSequence(connectSource, connectTarget);
+                      setIsConnectOpen(false);
+                      setConnectSource('');
+                      setConnectTarget('');
+                    }}
+                    className="w-full py-1 text-xs font-bold rounded-lg bg-indigo-600 text-white hover:bg-indigo-500 disabled:opacity-40 cursor-pointer"
+                  >
+                    Create Edge
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {/* Delete Element */}
+            <button
+              type="button"
+              onClick={onDeleteSelected}
+              className="px-3 py-1.5 rounded-xl text-xs font-semibold border border-rose-200 dark:border-rose-900/40 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 flex items-center gap-1.5 transition-colors cursor-pointer"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              Delete Selected
+            </button>
+
+            <div className="h-4 w-px bg-slate-200 dark:bg-slate-700 my-auto" />
+
+            {hasUnsavedChanges && onDiscardChanges && (
+              <button
+                type="button"
+                onClick={onDiscardChanges}
+                className="px-2.5 py-1.5 rounded-xl text-xs font-semibold border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-1 transition-colors cursor-pointer"
+                title="Discard unsaved model edits"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                Discard
               </button>
             )}
+
+            {/* Save & Re-Audit */}
+            <button
+              type="button"
+              onClick={onSaveAndReAudit}
+              className="px-3.5 py-1.5 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-500 text-white flex items-center gap-1.5 transition-colors cursor-pointer shadow-sm"
+            >
+              <Save className="w-3.5 h-3.5" />
+              Save & Re-Audit
+            </button>
           </div>
+        </div>
+      )}
+
+      {/* Responsive Top HUD — KPI Strip + Case Inspection Pill */}
+      {(topLeftHud || inspectedCaseId) && (
+        <div className="absolute top-4 left-4 right-14 z-40 pointer-events-none flex flex-wrap items-start justify-between gap-2.5">
+          {topLeftHud ? <div className="pointer-events-auto max-w-full">{topLeftHud}</div> : <div />}
+
+          {inspectedCaseId && (
+            <div className="pointer-events-auto flex flex-wrap items-center gap-2 sm:gap-3 px-3.5 py-2 rounded-2xl bg-white/95 dark:bg-slate-900/95 border border-amber-400 dark:border-amber-600 shadow-xl backdrop-blur-md animate-in fade-in slide-in-from-top-2 duration-200 max-w-full">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="w-2.5 h-2.5 rounded-full bg-amber-500 animate-pulse shrink-0" />
+                <span className="text-xs font-bold text-slate-800 dark:text-slate-100 whitespace-nowrap">
+                  🔍 Inspecting Case: <span className="font-mono text-amber-600 dark:text-amber-400">{inspectedCaseId}</span>
+                </span>
+                {inspectedCaseActivities && (
+                  <span className="text-[11px] text-slate-500 dark:text-slate-400 whitespace-nowrap hidden sm:inline">
+                    • {inspectedCaseActivities.length} steps
+                  </span>
+                )}
+                {typeof inspectedCaseViolationsCount === 'number' && inspectedCaseViolationsCount > 0 && (
+                  <span className="text-[11px] text-rose-500 font-semibold whitespace-nowrap">
+                    • {inspectedCaseViolationsCount} violation{inspectedCaseViolationsCount > 1 ? 's' : ''}
+                  </span>
+                )}
+              </div>
+              <div className="h-4 w-px bg-slate-200 dark:bg-slate-700 hidden sm:block" />
+              <div className="flex items-center gap-1.5 shrink-0">
+                {onOpenTraceModal && (
+                  <button
+                    type="button"
+                    onClick={onOpenTraceModal}
+                    className="px-2.5 py-1 rounded-lg text-xs font-semibold bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-900/60 cursor-pointer transition-colors whitespace-nowrap"
+                    title="View full trace details in modal"
+                  >
+                    View Trace Details
+                  </button>
+                )}
+                {onExitInspection && (
+                  <button
+                    type="button"
+                    onClick={onExitInspection}
+                    className="px-2.5 py-1 rounded-lg text-xs font-semibold bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 cursor-pointer transition-colors whitespace-nowrap"
+                    title="Exit case inspection overlay"
+                  >
+                    ✕ Exit Inspection
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
         </div>
       )}
 
@@ -1122,8 +1283,10 @@ function InnerCanvas({
           rules={rules}
           auditResult={auditResult}
           onClose={() => setActiveNodePopover(null)}
-          onSaveRule={onSaveRule}
-          onDeleteRule={onDeleteRule}
+          onSaveRule={isEditMode ? onSaveRule : undefined}
+          onDeleteRule={isEditMode ? onDeleteRule : undefined}
+          readOnly={!isEditMode}
+          onSwitchToEditor={onSwitchToEditor}
           theme={theme}
         />
       )}
@@ -1135,9 +1298,11 @@ function InnerCanvas({
           rules={rules}
           auditResult={auditResult}
           onClose={() => setActiveEdgePopover(null)}
-          onSaveRule={onSaveRule}
-          onDeleteRule={onDeleteRule}
-          onIntegrateToBaseline={onIntegrateToBaseline}
+          onSaveRule={isEditMode ? onSaveRule : undefined}
+          onDeleteRule={isEditMode ? onDeleteRule : undefined}
+          onIntegrateToBaseline={isEditMode ? onIntegrateToBaseline : undefined}
+          readOnly={!isEditMode}
+          onSwitchToEditor={onSwitchToEditor}
           theme={theme}
         />
       )}
@@ -1181,6 +1346,14 @@ export interface ReferenceModelCanvasProps {
   onExitInspection?: () => void;
   onAdoptActivityToBaseline?: (activityName: string) => void;
   onOpenTraceModal?: () => void;
+  /** Feature 36 Strict Model Editor Segregation & Dirty Draft Protection */
+  onDirtyChange?: (dirty: boolean) => void;
+  discardDraftSignal?: number;
+  saveDraftSignal?: number;
+  /** Optional responsive top-left HUD content (e.g. KPI strip) */
+  topLeftHud?: React.ReactNode;
+  /** Invoked when Save & Re-Audit validation blocks saving */
+  onSaveValidationFailed?: () => void;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -1212,13 +1385,137 @@ export const ReferenceModelCanvas: React.FC<ReferenceModelCanvasProps> = ({
   onExitInspection,
   onAdoptActivityToBaseline,
   onOpenTraceModal,
+  onDirtyChange,
+  discardDraftSignal,
+  saveDraftSignal,
+  topLeftHud,
+  onSaveValidationFailed,
 }) => {
   const [nodes, setNodes, onNodesChange] = useNodesState<Node<BpmnNodeData>>([]);
   const [edges, setEdges, onEdgesChange] = useEdgesState<Edge<BpmnEdgeData>>([]);
+  const [validationErrors, setValidationErrors] = useState<string[]>([]);
+  const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
+  const isDirtyRef = useRef(false);
+  const nodesRef = useRef<Node<BpmnNodeData>[]>(nodes);
+  const edgesRef = useRef<Edge<BpmnEdgeData>[]>(edges);
+  const inspectedCaseKey = inspectedCaseId
+    ? `${inspectedCaseId}::${(inspectedCaseActivities || []).join('|')}`
+    : '';
+  const prevInspectedCaseKeyRef = useRef<string>(inspectedCaseKey);
+  const lastDiscardSignalRef = useRef<number | undefined>(discardDraftSignal);
+  const lastSaveSignalRef = useRef<number | undefined>(saveDraftSignal);
+
+  useEffect(() => {
+    nodesRef.current = nodes;
+    edgesRef.current = edges;
+  }, [nodes, edges]);
+
+  const markDirty = useCallback(
+    (dirty: boolean) => {
+      isDirtyRef.current = dirty;
+      setHasUnsavedChanges(dirty);
+      onDirtyChange?.(dirty);
+    },
+    [onDirtyChange]
+  );
+
+  const clearValidationErrors = useCallback(() => {
+    setValidationErrors((prev) => (prev.length > 0 ? [] : prev));
+    setNodes((nds) =>
+      nds.some((n) => n.data?.isValidationError)
+        ? nds.map((n) =>
+            n.data?.isValidationError ? { ...n, data: { ...n.data, isValidationError: false } } : n
+          )
+        : nds
+    );
+  }, [setNodes]);
 
   // ── Layout computation ──────────────────────────────────────────────────────
 
   const computeLayout = useCallback(async () => {
+    if (isEditMode && isDirtyRef.current) {
+      if (prevInspectedCaseKeyRef.current === inspectedCaseKey) {
+        return;
+      }
+      prevInspectedCaseKeyRef.current = inspectedCaseKey;
+
+      // Re-synthesize only the temporary case overlay onto the current dirty draft,
+      // preserving all unsaved baseline nodes, edges, positions, and selections.
+      const { baselineNodes, baselineEdges } = sanitizeEditableGraphForSave(
+        nodesRef.current,
+        edgesRef.current
+      );
+      const preservedById = new Map(
+        baselineNodes.map((n) => [
+          n.id,
+          {
+            position: n.position,
+            selected: n.selected,
+            isValidationError: n.data?.isValidationError,
+          },
+        ])
+      );
+
+      let draftNodes: BpmnLayoutNode[] = baselineNodes.map((n) => ({
+        id: n.id,
+        label: n.data.label,
+        kind: n.data.kind || 'task',
+        eventSubKind: n.data.eventSubKind,
+        gatewaySubKind: n.data.gatewaySubKind,
+        stepIndex: n.data.stepIndex,
+        position: { x: n.position.x, y: n.position.y },
+        isStart: n.data.isStart,
+        isEnd: n.data.isEnd,
+        isValidationError: n.data.isValidationError,
+      }));
+      let draftEdges: BpmnLayoutEdge[] = baselineEdges.map((e) => ({
+        id: e.id,
+        source: e.source,
+        target: e.target,
+        sourceHandle: e.sourceHandle ?? undefined,
+        targetHandle: e.targetHandle ?? undefined,
+      }));
+
+      if (inspectedCaseId && inspectedCaseActivities && inspectedCaseActivities.length > 0) {
+        const augmented = buildAugmentedCaseGraph(
+          draftNodes,
+          draftEdges,
+          inspectedCaseActivities,
+          {
+            inspectedCaseId,
+            onAdoptToBaseline: onAdoptActivityToBaseline,
+          }
+        );
+        draftNodes = augmented.nodes;
+        draftEdges = augmented.edges;
+      }
+
+      try {
+        const { nodes: n, edges: e } = await calculateBpmnLayout(draftNodes, draftEdges);
+        const mergedNodes = n.map((node) => {
+          const preserved = preservedById.get(node.id);
+          if (!preserved) return node;
+          return {
+            ...node,
+            position: preserved.position,
+            selected: preserved.selected,
+            data: {
+              ...node.data,
+              isValidationError: preserved.isValidationError,
+            },
+          };
+        });
+        nodesRef.current = mergedNodes;
+        edgesRef.current = e;
+        setNodes(mergedNodes);
+        setEdges(e);
+      } catch (err) {
+        console.error('[ReferenceModelCanvas] Dirty draft overlay layout error:', err);
+      }
+      return;
+    }
+    prevInspectedCaseKeyRef.current = inspectedCaseKey;
+
     let layoutNodes: BpmnLayoutNode[];
     let layoutEdges: BpmnLayoutEdge[];
 
@@ -1230,6 +1527,8 @@ export const ReferenceModelCanvas: React.FC<ReferenceModelCanvasProps> = ({
       layoutNodes = bpmnNodes;
       layoutEdges = bpmnEdges;
     } else {
+      nodesRef.current = [];
+      edgesRef.current = [];
       setNodes([]);
       setEdges([]);
       return;
@@ -1254,11 +1553,18 @@ export const ReferenceModelCanvas: React.FC<ReferenceModelCanvasProps> = ({
         inspectedCaseActivities,
         {
           inspectedCaseId,
-          onAdoptToBaseline: onAdoptActivityToBaseline,
+          onAdoptToBaseline: isEditMode ? onAdoptActivityToBaseline : undefined,
         }
       );
       layoutNodes = augmented.nodes;
       layoutEdges = augmented.edges;
+    }
+
+    // Augment read-only off-baseline deviation node/edge when investigating a missing activity
+    if (!isEditMode && selectedDeviation) {
+      const devOverlay = augmentDeviationOverlay(layoutNodes, layoutEdges, selectedDeviation);
+      layoutNodes = devOverlay.nodes;
+      layoutEdges = devOverlay.edges;
     }
 
     // Derive trace node ids from activities list (best-effort id match)
@@ -1277,12 +1583,15 @@ export const ReferenceModelCanvas: React.FC<ReferenceModelCanvasProps> = ({
         layoutEdges,
         { deviatingEdges, traceNodeIds }
       );
+      nodesRef.current = n;
+      edgesRef.current = e;
       setNodes(n);
       setEdges(e);
     } catch (err) {
       console.error('[ReferenceModelCanvas] Layout error:', err);
     }
   }, [
+    isEditMode,
     goldenVariant,
     bpmnNodes,
     bpmnEdges,
@@ -1290,21 +1599,70 @@ export const ReferenceModelCanvas: React.FC<ReferenceModelCanvasProps> = ({
     selectedCaseTrace,
     inspectedCaseId,
     inspectedCaseActivities,
+    inspectedCaseKey,
     onAdoptActivityToBaseline,
     setNodes,
     setEdges,
   ]);
 
   useEffect(() => {
+    if (!isEditMode && isDirtyRef.current) {
+      markDirty(false);
+      setValidationErrors([]);
+    }
     void computeLayout();
-  }, [computeLayout]);
+  }, [isEditMode, computeLayout, markDirty]);
+
+  const handleNodesChange: OnNodesChange<Node<BpmnNodeData>> = useCallback(
+    (changes) => {
+      onNodesChange(changes);
+      if (
+        isEditMode &&
+        changes.some((c) => c.type === 'remove' || c.type === 'add' || (c.type === 'position' && c.dragging))
+      ) {
+        markDirty(true);
+        clearValidationErrors();
+      }
+    },
+    [isEditMode, onNodesChange, markDirty, clearValidationErrors]
+  );
+
+  const handleEdgesChange: OnEdgesChange<Edge<BpmnEdgeData>> = useCallback(
+    (changes) => {
+      onEdgesChange(changes);
+      if (isEditMode && changes.some((c) => c.type === 'remove' || c.type === 'add')) {
+        markDirty(true);
+        clearValidationErrors();
+      }
+    },
+    [isEditMode, onEdgesChange, markDirty, clearValidationErrors]
+  );
+
+  const handleAdoptTemporaryNode = useCallback(
+    (activityName: string) => {
+      if (!isEditMode) return;
+      const result = promoteTemporaryCaseNodeInDraft(
+        nodesRef.current,
+        edgesRef.current,
+        activityName
+      );
+      if (!result.promotedNodeId) return;
+      nodesRef.current = result.nodes;
+      edgesRef.current = result.edges;
+      setNodes(result.nodes);
+      setEdges(result.edges);
+      markDirty(true);
+      clearValidationErrors();
+    },
+    [isEditMode, setNodes, setEdges, markDirty, clearValidationErrors]
+  );
 
   // Enrich nodes with rules & callbacks
   const enrichedNodes = useMemo(() => {
     return nodes.map((node) => {
       const actName = node.data.label;
       const matchingRules = (rules || []).filter(
-        (r) => getRuleSource(r) === actName
+        (r) => getRuleSource(r).trim().toLowerCase() === actName.trim().toLowerCase()
       );
 
       const nodeRules: NodeRuleBadgeInfo[] = matchingRules.map((r) => {
@@ -1324,14 +1682,17 @@ export const ReferenceModelCanvas: React.FC<ReferenceModelCanvasProps> = ({
           badgeLabel = 'Forbidden';
         } else if (r.ruleType === 'directly_follows') {
           badgeIcon = '→';
-          badgeLabel = `Next: ${r.targetActivity || r.activityB || ''}`;
+          badgeLabel = `Must Next: ${r.targetActivity || r.activityB || ''}`;
         } else if (r.ruleType === 'eventually_follows') {
           badgeIcon = '┄▶';
           badgeLabel = `Before: ${r.targetActivity || r.activityB || ''}`;
         }
 
-        const rRes = auditResult?.ruleResults?.find((res) => res.ruleId === r.id);
-        const violationCount = rRes?.violationCount || 0;
+        const rRes =
+          auditResult?.ruleResults?.find((res) => res.ruleId === r.id) ??
+          auditResult?.ruleEvaluations?.find((res) => res.ruleId === r.id);
+        const breachSummary = summarizeRuleBreachTargets(r, auditResult);
+        const violationCount = rRes?.violationCount ?? breachSummary.totalViolations ?? 0;
         const isBreached = violationCount > 0;
 
         return {
@@ -1340,6 +1701,9 @@ export const ReferenceModelCanvas: React.FC<ReferenceModelCanvasProps> = ({
           badgeLabel,
           violationCount,
           isBreached,
+          actualTargets: isBreached ? breachSummary.actualTargets : [],
+          actualTargetSummary: isBreached ? breachSummary.primaryTargetLabel : null,
+          tooltipText: (isBreached && breachSummary.tooltipDetails) || r.name,
         };
       });
 
@@ -1350,17 +1714,22 @@ export const ReferenceModelCanvas: React.FC<ReferenceModelCanvasProps> = ({
           isEditMode,
           nodeRules,
           onRuleClick: onNodeRuleClick,
-          onAttachRule: onAttachRuleToNode,
-          onAdoptToBaseline: onAdoptActivityToBaseline ?? (node.data as any).onAdoptToBaseline,
+          onAttachRule: isEditMode ? onAttachRuleToNode : undefined,
+          onAdoptToBaseline:
+            isEditMode &&
+            (typeof onAdoptActivityToBaseline === 'function' ||
+              typeof (node.data as any).onAdoptToBaseline === 'function')
+              ? handleAdoptTemporaryNode
+              : undefined,
         },
       };
     });
-  }, [nodes, rules, auditResult, isEditMode, onNodeRuleClick, onAttachRuleToNode, onAdoptActivityToBaseline]);
+  }, [nodes, rules, auditResult, isEditMode, onNodeRuleClick, onAttachRuleToNode, onAdoptActivityToBaseline, handleAdoptTemporaryNode]);
 
   // Model Editor Actions
   const onConnect = useCallback(
     (connection: Connection) => {
-      if (!connection.source || !connection.target) return;
+      if (!isEditMode || !connection.source || !connection.target) return;
       const { sourceHandle, targetHandle, isSelfLoop } = normalizeConnectionEdge(connection);
 
       const newEdge: Edge<BpmnEdgeData> = {
@@ -1377,12 +1746,15 @@ export const ReferenceModelCanvas: React.FC<ReferenceModelCanvasProps> = ({
         },
       };
       setEdges((eds) => [...eds, newEdge]);
+      markDirty(true);
+      clearValidationErrors();
     },
-    [setEdges]
+    [isEditMode, setEdges, markDirty, clearValidationErrors]
   );
 
   const handleAddActivity = useCallback(
     (act: string) => {
+      if (!isEditMode) return;
       const sanitized = act.replace(/[^a-zA-Z0-9_]/g, '_');
       // Anti-duplicate activity guardrail
       if (
@@ -1406,13 +1778,15 @@ export const ReferenceModelCanvas: React.FC<ReferenceModelCanvasProps> = ({
         },
       };
       setNodes((nds) => [...nds, newNode]);
+      markDirty(true);
+      clearValidationErrors();
     },
-    [nodes, setNodes]
+    [isEditMode, nodes, setNodes, markDirty, clearValidationErrors]
   );
 
   const handleConnectSequence = useCallback(
     (src: string, tgt: string) => {
-      if (!src || !tgt) return;
+      if (!isEditMode || !src || !tgt) return;
       const isSelfLoop = src === tgt;
       const newEdge: Edge<BpmnEdgeData> = {
         id: `flow_${src}_${tgt}_${Date.now()}`,
@@ -1428,18 +1802,44 @@ export const ReferenceModelCanvas: React.FC<ReferenceModelCanvasProps> = ({
         },
       };
       setEdges((eds) => [...eds, newEdge]);
+      markDirty(true);
+      clearValidationErrors();
     },
-    [setEdges]
+    [isEditMode, setEdges, markDirty, clearValidationErrors]
   );
 
   const handleDeleteSelected = useCallback(() => {
+    if (!isEditMode) return;
     setNodes((nds) => nds.filter((n) => !n.selected));
     setEdges((eds) => eds.filter((e) => !e.selected));
-  }, [setNodes, setEdges]);
+    markDirty(true);
+    clearValidationErrors();
+  }, [isEditMode, setNodes, setEdges, markDirty, clearValidationErrors]);
 
   const handleSaveAndReAudit = useCallback(() => {
+    if (!isEditMode) return;
+    const { baselineNodes, baselineEdges } = sanitizeEditableGraphForSave(nodes, edges);
+    const validation = validateEditableModelGraph(baselineNodes, baselineEdges);
+    if (!validation.isValid) {
+      const invalidSet = new Set(validation.invalidNodeIds);
+      setNodes((nds) =>
+        nds.map((n) => ({
+          ...n,
+          data: {
+            ...n.data,
+            isValidationError: invalidSet.has(n.id),
+          },
+        }))
+      );
+      setValidationErrors(validation.errors);
+      onSaveValidationFailed?.();
+      return;
+    }
+
+    clearValidationErrors();
+    markDirty(false);
     if (onSaveModel) {
-      const layoutNodes: BpmnLayoutNode[] = nodes.map((n) => ({
+      const layoutNodes: BpmnLayoutNode[] = baselineNodes.map((n) => ({
         id: n.id,
         label: n.data.label,
         kind: n.data.kind || 'task',
@@ -1448,7 +1848,7 @@ export const ReferenceModelCanvas: React.FC<ReferenceModelCanvasProps> = ({
         stepIndex: n.data.stepIndex,
         position: { x: n.position.x, y: n.position.y },
       }));
-      const layoutEdges: BpmnLayoutEdge[] = edges.map((e) => ({
+      const layoutEdges: BpmnLayoutEdge[] = baselineEdges.map((e) => ({
         id: e.id,
         source: e.source,
         target: e.target,
@@ -1457,9 +1857,41 @@ export const ReferenceModelCanvas: React.FC<ReferenceModelCanvasProps> = ({
       }));
       onSaveModel(layoutNodes, layoutEdges);
     }
-  }, [nodes, edges, onSaveModel]);
+  }, [isEditMode, nodes, edges, onSaveModel, onSaveValidationFailed, setNodes, clearValidationErrors, markDirty]);
 
-  const handleResetLayout = useCallback(() => void computeLayout(), [computeLayout]);
+  const handleDiscardChanges = useCallback(() => {
+    markDirty(false);
+    setValidationErrors([]);
+    void computeLayout();
+  }, [markDirty, computeLayout]);
+
+  useEffect(() => {
+    if (
+      typeof discardDraftSignal === 'number' &&
+      discardDraftSignal > 0 &&
+      discardDraftSignal !== lastDiscardSignalRef.current
+    ) {
+      lastDiscardSignalRef.current = discardDraftSignal;
+      handleDiscardChanges();
+    }
+  }, [discardDraftSignal, handleDiscardChanges]);
+
+  useEffect(() => {
+    if (
+      typeof saveDraftSignal === 'number' &&
+      saveDraftSignal > 0 &&
+      saveDraftSignal !== lastSaveSignalRef.current
+    ) {
+      lastSaveSignalRef.current = saveDraftSignal;
+      handleSaveAndReAudit();
+    }
+  }, [saveDraftSignal, handleSaveAndReAudit]);
+
+  const handleResetLayout = useCallback(() => {
+    markDirty(false);
+    setValidationErrors([]);
+    void computeLayout();
+  }, [markDirty, computeLayout]);
 
   // ── Empty-state ─────────────────────────────────────────────────────────────
 
@@ -1467,10 +1899,15 @@ export const ReferenceModelCanvas: React.FC<ReferenceModelCanvasProps> = ({
     return (
       <div
         className={clsx(
-          'flex flex-col items-center justify-center w-full h-full gap-4 select-none px-4',
+          'relative flex flex-col items-center justify-center w-full h-full gap-4 select-none px-4',
           theme === 'dark' ? 'bg-slate-950 text-slate-200' : 'bg-slate-50 text-slate-700'
         )}
       >
+        {topLeftHud && (
+          <div className="absolute top-4 left-4 right-4 z-40 pointer-events-none flex flex-wrap items-start justify-between gap-2.5">
+            <div className="pointer-events-auto max-w-full">{topLeftHud}</div>
+          </div>
+        )}
         <div
           className={clsx(
             'flex flex-col items-center text-center p-8 rounded-3xl border shadow-xl max-w-md backdrop-blur-md transition-all',
@@ -1537,22 +1974,29 @@ export const ReferenceModelCanvas: React.FC<ReferenceModelCanvasProps> = ({
         allActivities={allActivities}
         rules={rules}
         auditResult={auditResult}
-        onSaveRule={onSaveRule}
-        onDeleteRule={onDeleteRule}
-        onIntegrateToBaseline={onIntegrateToBaseline}
+        onSaveRule={isEditMode ? onSaveRule : undefined}
+        onDeleteRule={isEditMode ? onDeleteRule : undefined}
+        onIntegrateToBaseline={isEditMode ? onIntegrateToBaseline : undefined}
         onResetLayout={handleResetLayout}
         onAddActivity={handleAddActivity}
         onConnectSequence={handleConnectSequence}
         onDeleteSelected={handleDeleteSelected}
         onSaveAndReAudit={handleSaveAndReAudit}
         onConnect={onConnect}
-        onNodesChange={onNodesChange}
-        onEdgesChange={onEdgesChange}
+        onNodesChange={handleNodesChange}
+        onEdgesChange={handleEdgesChange}
+        onSwitchToEditor={onSwitchToEditor}
+        validationErrors={validationErrors}
+        hasUnsavedChanges={hasUnsavedChanges}
+        onDiscardChanges={handleDiscardChanges}
         inspectedCaseId={inspectedCaseId}
         inspectedCaseActivities={inspectedCaseActivities}
         inspectedCaseViolationsCount={inspectedCaseViolationsCount}
         onExitInspection={onExitInspection}
         onOpenTraceModal={onOpenTraceModal}
+        selectedDeviation={selectedDeviation}
+        selectedCaseTrace={selectedCaseTrace}
+        topLeftHud={topLeftHud}
       />
     </ReactFlowProvider>
   );

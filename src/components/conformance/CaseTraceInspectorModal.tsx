@@ -178,38 +178,52 @@ export const CaseTraceInspectorModal: React.FC<CaseTraceInspectorModalProps> = (
           }`}
         >
           <div className="flex items-center gap-3">
-            <div
-              className={`p-2 rounded-xl border ${
-                isCompliant
-                  ? 'bg-emerald-500/10 text-emerald-500 border-emerald-500/20'
-                  : 'bg-rose-500/10 text-rose-500 border-rose-500/20'
-              }`}
-            >
-              {isCompliant ? (
-                <ShieldCheck className="w-5 h-5" />
-              ) : (
-                <AlertTriangle className="w-5 h-5" />
-              )}
-            </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <h2 id={titleId} className="text-base font-bold font-mono">
-                  {caseId}
-                </h2>
-                <span
-                  className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border ${
-                    isCompliant
-                      ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/30'
-                      : 'bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/30'
-                  }`}
-                >
-                  {isCompliant ? 'Compliant' : 'Non-Compliant'}
-                </span>
-              </div>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                Case Trace Forensic Inspector &bull; {traceEvents.length} total events
-              </p>
-            </div>
+            {(() => {
+              const isWhitelisted = Boolean(caseRecord?.isWhitelisted);
+              const isAltRoute = caseRecord?.overallVerdict === 'alternative_route_sop_compliant';
+              const isSopViolation = Boolean(caseRecord?.ruleStatus && !caseRecord.ruleStatus.isCompliant);
+
+              const badgeStyle = isWhitelisted || isAltRoute
+                ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-500/30'
+                : isCompliant
+                  ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/30'
+                  : 'bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/30';
+
+              const badgeLabel = isWhitelisted
+                ? 'Whitelisted'
+                : isAltRoute
+                  ? 'Alternative Route • SOP Compliant'
+                  : isCompliant
+                    ? 'Compliant'
+                    : isSopViolation
+                      ? 'SOP Violation'
+                      : 'Non-Compliant';
+
+              return (
+                <>
+                  <div className={`p-2 rounded-xl border ${badgeStyle}`}>
+                    {isCompliant || isWhitelisted ? (
+                      <ShieldCheck className="w-5 h-5" />
+                    ) : (
+                      <AlertTriangle className="w-5 h-5" />
+                    )}
+                  </div>
+                  <div>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <h2 id={titleId} className="text-base font-bold font-mono">
+                        {caseId}
+                      </h2>
+                      <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border ${badgeStyle}`}>
+                        {badgeLabel}
+                      </span>
+                    </div>
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                      Case Trace Forensic Inspector &bull; {traceEvents.length} total events
+                    </p>
+                  </div>
+                </>
+              );
+            })()}
           </div>
 
           <div className="flex items-center gap-4">
@@ -289,6 +303,56 @@ export const CaseTraceInspectorModal: React.FC<CaseTraceInspectorModalProps> = (
 
         {/* Modal Scrollable Body */}
         <div className="flex-1 overflow-y-auto p-6 space-y-6">
+          {/* Dual-Perspective Verdict Strip */}
+          {(caseRecord?.topologyStatus || caseRecord?.ruleStatus) && (
+            <div className="space-y-2.5">
+              <div className="flex flex-wrap items-center gap-2.5">
+                {caseRecord.topologyStatus && (
+                  <div
+                    className={`flex items-center gap-2 px-3 py-1.5 rounded-xl border text-xs font-semibold ${
+                      caseRecord.topologyStatus.isAligned
+                        ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/25'
+                        : 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/30'
+                    }`}
+                  >
+                    <span>
+                      Topological Route:{' '}
+                      {caseRecord.topologyStatus.isAligned
+                        ? '✅ Aligned with Graph Baseline'
+                        : `⚠️ Alternative Route (${caseRecord.topologyStatus.deviationsCount} deviation${caseRecord.topologyStatus.deviationsCount === 1 ? '' : 's'})`}
+                    </span>
+                  </div>
+                )}
+                {caseRecord.ruleStatus && (
+                  <div
+                    className={`flex items-center gap-2 px-3 py-1.5 rounded-xl border text-xs font-semibold ${
+                      caseRecord.ruleStatus.isCompliant
+                        ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/25'
+                        : 'bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/30'
+                    }`}
+                  >
+                    <span>
+                      Business Rules:{' '}
+                      {caseRecord.ruleStatus.isCompliant
+                        ? '✅ 100% SOP Compliant'
+                        : `❌ ${caseRecord.ruleStatus.violationsCount} Rule Breach${caseRecord.ruleStatus.violationsCount === 1 ? '' : 'es'}`}
+                    </span>
+                  </div>
+                )}
+              </div>
+
+              {caseRecord.overallVerdict === 'alternative_route_sop_compliant' && (
+                <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-700 dark:text-amber-300 text-xs flex items-start gap-2.5">
+                  <AlertTriangle className="w-4 h-4 text-amber-500 shrink-0 mt-0.5" />
+                  <div>
+                    <span className="font-bold">Alternative Route • SOP Compliant: </span>
+                    This case followed an alternative or looping sequence compared to the Graph Baseline diagram, while satisfying 100% of active SOP Business Rules.
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
           {/* Rules Summary Card */}
           <div className="bg-slate-50 dark:bg-slate-950/50 border border-slate-200 dark:border-slate-800 rounded-xl p-4 space-y-3">
             <div className="flex items-center justify-between text-xs">

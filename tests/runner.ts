@@ -36,6 +36,8 @@ import './tier1/test_f32_conformance_canvas_connectors.js';
 import './tier1/test_f33_conformance_autowhitelist_overlay.js';
 import './tier1/test_f34_duckdb_engine.js';
 import './tier1/test_f35_conformance_forensics_and_raw_data_filter.js';
+import './tier1/test_f36_strict_editor_segregation_and_dual_perspective.js';
+import './tier1/test_f37_conformance_split_pane_and_draft_adoption.js';
 
 // Tier 2 imports
 import './tier2/test_tier2_boundaries.js';

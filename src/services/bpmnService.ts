@@ -240,6 +240,7 @@ interface ParsedBpmnInternal {
   tasks: Array<{ id: string; name: string }>;
   startEvents: Array<{ id: string; name: string }>;
   endEvents: Array<{ id: string; name: string }>;
+  intermediateEvents: Array<{ id: string; name: string }>;
   parallelGateways: Array<{ id: string; name: string; direction: string }>;
   exclusiveGateways: Array<{ id: string; name: string; direction: string }>;
   sequenceFlows: Array<{ id: string; name?: string; sourceRef: string; targetRef: string }>;
@@ -366,6 +367,12 @@ function parseBpmnXmlInternal(xml: string): ParsedBpmnInternal {
   const rawEndEvents = extractElements(/<(?:\w+:)?endEvent\s+([^>]*?)(?:\/>|>([\s\S]*?)<\/(?:\w+:)?endEvent>)/);
   const endEvents = rawEndEvents.map((e) => ({ id: e.id, name: e.name }));
 
+  // 2b. Intermediate Events
+  const rawIntermediateEvents = extractElements(
+    /<(?:\w+:)?(?:intermediateCatchEvent|intermediateThrowEvent)\s+([^>]*?)(?:\/>|>([\s\S]*?)<\/(?:\w+:)?(?:intermediateCatchEvent|intermediateThrowEvent)>)/
+  );
+  const intermediateEvents = rawIntermediateEvents.map((e) => ({ id: e.id, name: e.name }));
+
   // 3. Tasks (task, userTask, serviceTask, sendTask, receiveTask, manualTask, businessRuleTask, scriptTask)
   const rawTasks = extractElements(
     /<(?:\w+:)?(?:task|userTask|serviceTask|sendTask|receiveTask|manualTask|businessRuleTask|scriptTask)\s+([^>]*?)(?:\/>|>([\s\S]*?)<\/(?:\w+:)?(?:task|userTask|serviceTask|sendTask|receiveTask|manualTask|businessRuleTask|scriptTask)>)/
@@ -457,6 +464,7 @@ function parseBpmnXmlInternal(xml: string): ParsedBpmnInternal {
     tasks,
     startEvents,
     endEvents,
+    intermediateEvents,
     parallelGateways,
     exclusiveGateways,
     sequenceFlows,
@@ -505,6 +513,21 @@ function buildWorkFlowNetFromParsed(model: ParsedBpmnInternal): TsWorkFlowNet {
       });
     });
   });
+
+  // Intermediate events (silent pass-through)
+  for (const ie of model.intermediateEvents) {
+    const inFlows = model.nodeIncoming.get(ie.id) || [];
+    const outFlows = model.nodeOutgoing.get(ie.id) || [];
+    if (inFlows.length === 0 || outFlows.length === 0) continue;
+    inFlows.forEach((inF, i) => {
+      transitions.set(`tau_intermediate_${ie.id}_${i}`, {
+        id: `tau_intermediate_${ie.id}_${i}`,
+        isSilent: true,
+        preset: [`p_flow_${inF}`],
+        postset: outFlows.map((outF) => `p_flow_${outF}`),
+      });
+    });
+  }
 
   // Tasks
   for (const task of model.tasks) {
@@ -695,13 +718,13 @@ function extractConcurrencyPairsTs(model: ParsedBpmnInternal): ConcurrencyPair[]
 
 /**
  * Calculates the shortest silent-path distance (number of intermediate silent transitions)
- * from `fromPlace` to a transition labeled with `targetActivity`.
+ * from `fromPlace` to a transition labeled with `targetActivity` (or `net.sinkPlace` when `targetActivity === null`).
  * Traversal strictly terminates at visible transitions (does NOT traverse through intermediate tasks).
  */
 export function activityReachabilityDistanceTs(
   net: TsWorkFlowNet,
   fromPlace: string,
-  targetActivity: string
+  targetActivity: string | null
 ): number | null {
   const visitedPlaces = new Set<string>();
   const queue: Array<{ place: string; dist: number }> = [{ place: fromPlace, dist: 0 }];
@@ -713,18 +736,25 @@ export function activityReachabilityDistanceTs(
     }
     visitedPlaces.add(currPlace);
 
+    if (targetActivity === null && currPlace === net.sinkPlace) {
+      return dist;
+    }
+
     for (const t of net.transitions.values()) {
       if (t.preset.includes(currPlace)) {
         if (t.label !== undefined) {
-          if (t.label === targetActivity) {
+          if (targetActivity !== null && t.label === targetActivity) {
             return dist;
           }
           // Visible activity with a different label:
           // STRICTLY STOP BFS traversal. Do not enqueue postset places!
         } else if (t.isSilent) {
-          // Silent transition (AND split/join, XOR join, cascaded XOR split):
+          // Silent transition (AND split/join, XOR join, cascaded XOR split, tau_end):
           // Advance token along silent path with distance increment.
           for (const outP of t.postset) {
+            if (targetActivity === null && outP === net.sinkPlace) {
+              return dist + 1;
+            }
             if (!visitedPlaces.has(outP)) {
               queue.push({ place: outP, dist: dist + 1 });
             }
@@ -738,14 +768,14 @@ export function activityReachabilityDistanceTs(
 }
 
 /**
- * Attempts to fire XOR-splits directed towards an upcoming target activity.
+ * Attempts to fire XOR-splits directed towards an upcoming target activity (or terminal sink when `targetActivity === null`).
  * Prioritizes transitions with shortest silent distance to targetActivity (immediate enablement dist=0 first),
  * breaking ties deterministically by transition ID.
  */
 export function fireDirectedXorSplitsTs(
   marking: Map<string, number>,
   net: TsWorkFlowNet,
-  targetActivity: string,
+  targetActivity: string | null,
   counters: { produced: number; consumed: number }
 ): boolean {
   const candidates: Array<{ dist: number; tId: string; transition: PetriNetTransition }> = [];
@@ -936,25 +966,39 @@ export function replayTraceTs(
   }
 
   // End of trace: fire remaining confluent transitions & tau_end transitions
-  fireConfluentSilentTs(marking, net, counters);
-
-  for (const [tId, t] of net.transitions) {
-    if (tId.startsWith('tau_end_')) {
-      const isEnabled = t.preset.length > 0 && t.preset.every((p) => (marking.get(p) ?? 0) >= 1);
-      if (isEnabled) {
-        for (const p of t.preset) {
-          const cur = marking.get(p) ?? 0;
-          if (cur > 0) {
-            marking.set(p, cur - 1);
-            counters.consumed++;
+  const fireEndEvents = () => {
+    for (const [tId, t] of net.transitions) {
+      if (tId.startsWith('tau_end_')) {
+        const isEnabled = t.preset.length > 0 && t.preset.every((p) => (marking.get(p) ?? 0) >= 1);
+        if (isEnabled) {
+          for (const p of t.preset) {
+            const cur = marking.get(p) ?? 0;
+            if (cur > 0) {
+              marking.set(p, cur - 1);
+              counters.consumed++;
+            }
           }
-        }
-        for (const p of t.postset) {
-          marking.set(p, (marking.get(p) ?? 0) + 1);
-          counters.produced++;
+          for (const p of t.postset) {
+            marking.set(p, (marking.get(p) ?? 0) + 1);
+            counters.produced++;
+          }
         }
       }
     }
+  };
+
+  fireConfluentSilentTs(marking, net, counters);
+  fireEndEvents();
+
+  let endXorLoops = 0;
+  while (
+    (marking.get(net.sinkPlace) ?? 0) === 0 &&
+    fireDirectedXorSplitsTs(marking, net, null, counters) &&
+    endXorLoops < 50
+  ) {
+    fireConfluentSilentTs(marking, net, counters);
+    fireEndEvents();
+    endXorLoops++;
   }
 
   // Check sink place
@@ -1313,6 +1357,148 @@ export function exportGraphToBpmnXml(
       target: String(e.target),
     }));
 
+  // Auto-synthesize Start/End boundaries only when explicit events are missing
+  const hasStartEvent = normalizedNodes.some(
+    (n) =>
+      n.kind === 'event' &&
+      (n.eventSubKind === 'start' || (!n.eventSubKind && !n.id.toLowerCase().includes('end')))
+  );
+  const hasEndEvent = normalizedNodes.some(
+    (n) => n.kind === 'event' && n.eventSubKind === 'end'
+  );
+
+  if (normalizedNodes.length > 0 && (!hasStartEvent || !hasEndEvent)) {
+    const extInCount = new Map<string, number>();
+    const extOutCount = new Map<string, number>();
+    for (const n of normalizedNodes) {
+      extInCount.set(n.id, 0);
+      extOutCount.set(n.id, 0);
+    }
+    for (const e of normalizedEdges) {
+      if (e.source !== e.target) {
+        extOutCount.set(e.source, (extOutCount.get(e.source) || 0) + 1);
+        extInCount.set(e.target, (extInCount.get(e.target) || 0) + 1);
+      }
+    }
+
+    const nonEventNodes = normalizedNodes.filter((n) => n.kind !== 'event' || n.eventSubKind === 'intermediate');
+    let edgeSeq = normalizedEdges.length + 1;
+
+    if (!hasStartEvent && nonEventNodes.length > 0) {
+      let entryNodes = nonEventNodes.filter((n) => (extInCount.get(n.id) || 0) === 0);
+      if (entryNodes.length === 0) {
+        const sorted = [...nonEventNodes].sort((a, b) => a.y - b.y || a.x - b.x);
+        entryNodes = [sorted[0]];
+      }
+      const avgX = entryNodes.reduce((s, n) => s + n.x + n.width / 2, 0) / entryNodes.length;
+      const minY = Math.min(...entryNodes.map((n) => n.y));
+      const startId = nodeLookup.has('__auto_start_event')
+        ? `__auto_start_event_${normalizedNodes.length}`
+        : '__auto_start_event';
+
+      if (entryNodes.length === 1) {
+        const startNode: NormalizedNode = {
+          id: startId,
+          label: 'Start',
+          kind: 'event',
+          eventSubKind: 'start',
+          x: Math.round(avgX - 20),
+          y: Math.round(minY - 80),
+          width: 40,
+          height: 40,
+        };
+        normalizedNodes.unshift(startNode);
+        nodeLookup.set(startId, startNode);
+        normalizedEdges.push({
+          id: `auto_flow_${edgeSeq++}`,
+          source: startId,
+          target: entryNodes[0].id,
+        });
+      } else {
+        // Multi-entry needs an exclusiveGateway because startEvent has AND-split semantics in Petri Net replay
+        const xorId = nodeLookup.has('__auto_start_xor')
+          ? `__auto_start_xor_${normalizedNodes.length}`
+          : '__auto_start_xor';
+        const startNode: NormalizedNode = {
+          id: startId,
+          label: 'Start',
+          kind: 'event',
+          eventSubKind: 'start',
+          x: Math.round(avgX - 20),
+          y: Math.round(minY - 150),
+          width: 40,
+          height: 40,
+        };
+        const xorNode: NormalizedNode = {
+          id: xorId,
+          label: 'Entry Gateway',
+          kind: 'gateway',
+          gatewaySubKind: 'exclusive',
+          x: Math.round(avgX - 22),
+          y: Math.round(minY - 80),
+          width: 44,
+          height: 44,
+        };
+        normalizedNodes.unshift(xorNode);
+        normalizedNodes.unshift(startNode);
+        nodeLookup.set(startId, startNode);
+        nodeLookup.set(xorId, xorNode);
+        normalizedEdges.push({
+          id: `auto_flow_${edgeSeq++}`,
+          source: startId,
+          target: xorId,
+        });
+        for (const entry of entryNodes) {
+          normalizedEdges.push({
+            id: `auto_flow_${edgeSeq++}`,
+            source: xorId,
+            target: entry.id,
+          });
+        }
+      }
+    }
+
+    if (!hasEndEvent && nonEventNodes.length > 0) {
+      let exitNodes = nonEventNodes.filter((n) => (extOutCount.get(n.id) || 0) === 0);
+      if (exitNodes.length === 0) {
+        const sorted = [...nonEventNodes].sort((a, b) => b.y - a.y || b.x - a.x);
+        exitNodes = [sorted[0]];
+      }
+      const avgX = exitNodes.reduce((s, n) => s + n.x + n.width / 2, 0) / exitNodes.length;
+      const maxY = Math.max(...exitNodes.map((n) => n.y + n.height));
+      const endId = nodeLookup.has('__auto_end_event')
+        ? `__auto_end_event_${normalizedNodes.length}`
+        : '__auto_end_event';
+      const endNode: NormalizedNode = {
+        id: endId,
+        label: 'End',
+        kind: 'event',
+        eventSubKind: 'end',
+        x: Math.round(avgX - 20),
+        y: Math.round(maxY + 40),
+        width: 40,
+        height: 40,
+      };
+      normalizedNodes.push(endNode);
+      nodeLookup.set(endId, endNode);
+      for (const exit of exitNodes) {
+        normalizedEdges.push({
+          id: `auto_flow_${edgeSeq++}`,
+          source: exit.id,
+          target: endId,
+        });
+      }
+    }
+
+    // Refresh gateway degree counts with synthesized sequence flows
+    incomingMap.clear();
+    outgoingMap.clear();
+    for (const edge of normalizedEdges) {
+      outgoingMap.set(edge.source, (outgoingMap.get(edge.source) || 0) + 1);
+      incomingMap.set(edge.target, (incomingMap.get(edge.target) || 0) + 1);
+    }
+  }
+
   const lines: string[] = [
     '<?xml version="1.0" encoding="UTF-8"?>',
     '<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL"',
@@ -1332,6 +1518,8 @@ export function exportGraphToBpmnXml(
     if (node.kind === 'event') {
       if (node.eventSubKind === 'end') {
         lines.push(`    <bpmn:endEvent id="${escId}" name="${escName}" />`);
+      } else if (node.eventSubKind === 'intermediate') {
+        lines.push(`    <bpmn:intermediateThrowEvent id="${escId}" name="${escName}" />`);
       } else {
         lines.push(`    <bpmn:startEvent id="${escId}" name="${escName}" />`);
       }

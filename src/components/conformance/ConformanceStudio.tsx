@@ -42,7 +42,6 @@ import type {
   GoldenVariantReference,
   StructuralDeviationEdge,
 } from '../../types/bpmn';
-import { buildGoldenVariantGraph } from '../../utils/bpmnLayout';
 import type { BpmnLayoutNode, BpmnLayoutEdge } from '../../utils/bpmnLayout';
 import { evaluateConformance } from '../../services/tauriApi';
 import {
@@ -56,8 +55,10 @@ import { synthesizeBaselineModelFromCompliantTraces } from '../../services/confo
 import { validateRules } from '../../utils/ruleValidator';
 import { useResizableWidth } from '../../hooks/useResizableWidth';
 import {
+  buildDualPerspectiveCaseRecords,
   computeConformanceOverviewSummary,
   computeRankedProblemFindings,
+  extractViolatingDestination,
 } from '../../utils/conformanceAnalytics';
 
 import ZeroBaselineCleanSlate from './ZeroBaselineCleanSlate';
@@ -146,6 +147,12 @@ function extractBpmnGraph(xml: string): { nodes: BpmnLayoutNode[]; edges: BpmnLa
   const endMatches = xml.matchAll(/<(?:\w+:)?endEvent\s+[^>]*?\bid=["']([^"']+)["'][^>]*?(?:name=["']([^"']*)["'])?/gi);
   for (const m of endMatches) {
     nodes.push({ id: m[1], kind: 'event', label: m[2] ? unescape(m[2]) : 'End', eventSubKind: 'end' });
+  }
+
+  // Intermediate events
+  const intermediateMatches = xml.matchAll(/<(?:\w+:)?(?:intermediateCatchEvent|intermediateThrowEvent)\s+[^>]*?\bid=["']([^"']+)["'][^>]*?(?:name=["']([^"']*)["'])?/gi);
+  for (const m of intermediateMatches) {
+    nodes.push({ id: m[1], kind: 'event', label: m[2] ? unescape(m[2]) : 'Event', eventSubKind: 'intermediate' });
   }
 
   // Sequence flows
@@ -523,8 +530,7 @@ export const ConformanceStudio: React.FC<ConformanceStudioProps> = ({
       (e) => e.source === source && e.target === target
     );
     setSelectedDeviationEdge(match ?? { source, target, caseCount: 1, sampleCaseIds: [] });
-    onFocusDeviatingEdge?.(source, target);
-  }, [bpmnReplayResult, onFocusDeviatingEdge]);
+  }, [bpmnReplayResult]);
 
   const handleSelectCaseTrace = useCallback((caseId: string) => {
     if (!caseId) {
@@ -559,6 +565,15 @@ export const ConformanceStudio: React.FC<ConformanceStudioProps> = ({
 
   // Unified Conformance Studio State (Feature 28)
   const [canvasMode, setCanvasMode] = useState<'audit' | 'editor'>('audit');
+  const [hasUnsavedEditorChanges, setHasUnsavedEditorChanges] = useState<boolean>(false);
+  useEffect(() => {
+    if (viewMode !== 'canvas' && hasUnsavedEditorChanges) {
+      setHasUnsavedEditorChanges(false);
+    }
+  }, [viewMode, hasUnsavedEditorChanges]);
+  const [showUnsavedGuardModal, setShowUnsavedGuardModal] = useState<boolean>(false);
+  const [discardDraftSignal, setDiscardDraftSignal] = useState<number>(0);
+  const [saveDraftSignal, setSaveDraftSignal] = useState<number>(0);
   const [activeDrawer, setActiveDrawer] = useState<'rules' | 'cases' | 'diagnostics' | null>(null);
   const [isOnboardingOpen, setIsOnboardingOpen] = useState<boolean>(false);
   const [caseRosterFilterRuleId, setCaseRosterFilterRuleId] = useState<string>('all');
@@ -568,6 +583,11 @@ export const ConformanceStudio: React.FC<ConformanceStudioProps> = ({
   const [drawerPreselectedActivity, setDrawerPreselectedActivity] = useState<string | null>(null);
   const [paneLayout, setPaneLayout] = useState<PaneLayout>('split');
   const [isDrawerMaximized, setIsDrawerMaximized] = useState<boolean>(false);
+  const pendingAuditSwitchAfterSaveRef = useRef<boolean>(false);
+
+  useEffect(() => {
+    pendingAuditSwitchAfterSaveRef.current = false;
+  }, [saveDraftSignal]);
 
   // ---------------------------------------------------------------------------
   // BPMN Graph Parsing for ReferenceModelCanvas
@@ -688,122 +708,16 @@ export const ConformanceStudio: React.FC<ConformanceStudioProps> = ({
     return computeConformanceOverviewSummary(baseAuditResult, events, rules, whitelistedExceptions);
   }, [auditResult, events, rules, whitelistedExceptions, totalCasesCount]);
 
-  // Unified Case Records for Case Audit Roster & Forensic Inspector
+  // Unified Dual-Perspective Case Records for Case Audit Roster & Forensic Inspector
   const effectiveCaseRecords = useMemo<CaseAuditRecord[]>(() => {
-    // Precompute event statistics per case for fallback
-    const caseStats = new Map<string, { count: number; duration: number; firstTime: number; lastTime: number }>();
-    for (const ev of events) {
-      const cid = ev.case_id;
-      if (!cid) continue;
-      const t = ev.timestamp ? new Date(ev.timestamp).getTime() : 0;
-      const existing = caseStats.get(cid);
-      if (!existing) {
-        caseStats.set(cid, { count: 1, duration: 0, firstTime: t, lastTime: t });
-      } else {
-        existing.count += 1;
-        if (t > 0) {
-          if (existing.firstTime === 0 || t < existing.firstTime) existing.firstTime = t;
-          if (t > existing.lastTime) existing.lastTime = t;
-          existing.duration = Math.max(0, Math.round((existing.lastTime - existing.firstTime) / 1000));
-        }
-      }
-    }
-
-    const auditRecords = auditResult?.caseAuditRecords || auditResult?.caseRecords;
-    const hasAuditRecords = Boolean(auditRecords && auditRecords.length > 0);
-    const hasReplayRecords = Boolean(bpmnReplayResult?.caseRecords && bpmnReplayResult.caseRecords.length > 0);
-
-    // If active reference model is BPMN, Synthesized Baseline, or Golden Variant, prioritize BPMN replay
-    if ((referenceType === 'synthesized_baseline' || referenceType === 'bpmn' || referenceType === 'golden_variant') && hasReplayRecords) {
-      // Build index of SOP audit violations if available to merge
-      const sopViolationsByCase = new Map<string, RuleViolation[]>();
-      if (hasAuditRecords) {
-        for (const ar of auditRecords!) {
-          if (ar.violations && ar.violations.length > 0) {
-            sopViolationsByCase.set(ar.caseId, ar.violations);
-          }
-        }
-      }
-
-      return bpmnReplayResult!.caseRecords.map((r) => {
-        const stats = caseStats.get(r.caseId);
-        const sopViolations = sopViolationsByCase.get(r.caseId) || [];
-        const bpmnViolations: RuleViolation[] = (r.deviations || []).map((d, i) => ({
-          ruleId: `bpmn_dev_${i}`,
-          ruleName: d.type === 'unmapped_activity' ? 'Unmapped Activity' : 'Structural Deviation',
-          ruleType: (d.type === 'unmapped_activity' ? 'mandatory' : 'directly_follows') as RuleType,
-          severity: 'critical' as const,
-          caseId: r.caseId,
-          description: d.description,
-          sourceActivity: d.source,
-          targetActivity: d.target,
-        }));
-        const combinedViolations = [...bpmnViolations, ...sopViolations];
-        const isCompliant = r.isCompliant && sopViolations.length === 0;
-
-        return {
-          caseId: r.caseId,
-          isCompliant,
-          fitness: r.fitness,
-          fitnessScore: r.fitnessScore,
-          totalViolations: combinedViolations.length,
-          violatedRuleIds: Array.from(new Set(combinedViolations.map((v) => v.ruleId))),
-          traceLength: stats?.count || (r.producedTokens || 0),
-          durationSeconds: stats?.duration || 0,
-          violations: combinedViolations,
-        };
-      });
-    }
-
-    // Otherwise, if in SOP Rules mode (or replay not available), use declarative SOP audit records
-    if (hasAuditRecords) {
-      return auditRecords!;
-    }
-
-    // If replay records available when in rules mode without rules
-    if (hasReplayRecords) {
-      return bpmnReplayResult!.caseRecords.map((r) => {
-        const stats = caseStats.get(r.caseId);
-        return {
-          caseId: r.caseId,
-          isCompliant: r.isCompliant,
-          fitness: r.fitness,
-          fitnessScore: r.fitnessScore,
-          totalViolations: r.deviations?.length || 0,
-          violatedRuleIds: [],
-          traceLength: stats?.count || (r.producedTokens || 0),
-          durationSeconds: stats?.duration || 0,
-          violations: (r.deviations || []).map((d, i) => ({
-            ruleId: `bpmn_dev_${i}`,
-            ruleName: d.type === 'unmapped_activity' ? 'Unmapped Activity' : 'Structural Deviation',
-            ruleType: (d.type === 'unmapped_activity' ? 'mandatory' : 'directly_follows') as RuleType,
-            severity: 'critical' as const,
-            caseId: r.caseId,
-            description: d.description,
-            sourceActivity: d.source,
-            targetActivity: d.target,
-          })),
-        };
-      });
-    }
-
-    // Baseline fallback: dataset events exist
-    if (caseStats.size > 0) {
-      return Array.from(caseStats.entries()).map(([cid, stats]) => ({
-        caseId: cid,
-        isCompliant: true,
-        fitness: 1.0,
-        fitnessScore: 100,
-        totalViolations: 0,
-        violatedRuleIds: [],
-        traceLength: stats.count,
-        durationSeconds: stats.duration,
-        violations: [],
-      }));
-    }
-
-    return [];
-  }, [auditResult, bpmnReplayResult, events, referenceType]);
+    return buildDualPerspectiveCaseRecords({
+      events,
+      auditResult,
+      bpmnReplayResult,
+      referenceType,
+      whitelistedExceptions,
+    });
+  }, [auditResult, bpmnReplayResult, events, referenceType, whitelistedExceptions]);
 
   const rankedProblems = useMemo(() => {
     if (!auditResult && !bpmnReplayResult) return [];
@@ -841,12 +755,11 @@ export const ConformanceStudio: React.FC<ConformanceStudioProps> = ({
           caseCount: 1,
           sampleCaseIds: [],
         });
-        onFocusDeviatingEdge?.(sourceActivity, targetActivity);
       } else if (sourceActivity) {
         setSelectedCaseTrace([sourceActivity]);
       }
     },
-    [onFocusDeviatingEdge]
+    []
   );
 
   const handleViewCases = useCallback(
@@ -881,14 +794,13 @@ export const ConformanceStudio: React.FC<ConformanceStudioProps> = ({
             caseCount: finding.affectedCaseCount,
             sampleCaseIds: finding.affectedCaseIds,
           });
-          onFocusDeviatingEdge?.(finding.sourceActivity, finding.targetActivity);
         } else if (finding.sourceActivity || finding.id.startsWith('bpmn_unmapped_')) {
           // Unmapped activity: show alert banner and focus canvas trace if available
           if (finding.sourceActivity) {
             setSelectedCaseTrace([finding.sourceActivity]);
           }
           setInvestigationNotice(
-            `Investigation: Activity '${finding.sourceActivity || finding.title}' is an unmapped procedure outside the official SOP diagram. Check the case drawer for execution details.`
+            `Investigation: Activity '${finding.sourceActivity || finding.title}' is an unmapped procedure outside the Graph Baseline diagram. Note that SOP Business Rules are evaluated independently — check the case drawer for execution details.`
           );
         }
       } else {
@@ -896,20 +808,41 @@ export const ConformanceStudio: React.FC<ConformanceStudioProps> = ({
         setViewMode('canvas');
         setActiveDrawer('cases');
         setCaseRosterFilterRuleId(finding.ruleId || 'all');
-        if (finding.sourceActivity && finding.targetActivity) {
+        let resolvedTarget = finding.targetActivity;
+        if (finding.ruleId) {
+          const targetCounts = new Map<string, number>();
+          for (const rec of effectiveCaseRecords) {
+            for (const v of rec.violations || []) {
+              if (v.ruleId === finding.ruleId) {
+                const dest = extractViolatingDestination(v);
+                if (dest) {
+                  targetCounts.set(dest, (targetCounts.get(dest) || 0) + 1);
+                }
+              }
+            }
+          }
+          if (targetCounts.size > 0) {
+            const topTarget = Array.from(targetCounts.entries()).sort(
+              (a, b) => b[1] - a[1] || a[0].localeCompare(b[0])
+            )[0][0];
+            if (topTarget) {
+              resolvedTarget = topTarget;
+            }
+          }
+        }
+        if (finding.sourceActivity && resolvedTarget) {
           setSelectedDeviationEdge({
             source: finding.sourceActivity,
-            target: finding.targetActivity,
+            target: resolvedTarget,
             caseCount: finding.affectedCaseCount,
             sampleCaseIds: finding.affectedCaseIds,
           });
-          onFocusDeviatingEdge?.(finding.sourceActivity, finding.targetActivity);
         } else if (finding.sourceActivity) {
           setSelectedCaseTrace([finding.sourceActivity]);
         }
       }
     },
-    [referenceType, onFocusDeviatingEdge]
+    [referenceType, effectiveCaseRecords]
   );
 
   const canvasInspectedActivities = useMemo<string[] | null>(() => {
@@ -1021,85 +954,9 @@ export const ConformanceStudio: React.FC<ConformanceStudioProps> = ({
     [whitelistedExceptions, updateWhitelistedExceptions, executeEvaluation]
   );
 
-  const handleAdoptActivityToBaseline = useCallback(
-    (activityName: string) => {
-      const currentNodes: BpmnLayoutNode[] =
-        referenceType === 'synthesized_baseline' && synthesizedGraph?.nodes
-          ? [...synthesizedGraph.nodes]
-          : bpmnGraph.nodes.length > 0
-          ? [...bpmnGraph.nodes]
-          : selectedGoldenVariant
-          ? [...buildGoldenVariantGraph(selectedGoldenVariant.activities).nodes]
-          : [];
-      const currentEdges: BpmnLayoutEdge[] =
-        referenceType === 'synthesized_baseline' && synthesizedGraph?.edges
-          ? [...synthesizedGraph.edges]
-          : bpmnGraph.edges.length > 0
-          ? [...bpmnGraph.edges]
-          : selectedGoldenVariant
-          ? [...buildGoldenVariantGraph(selectedGoldenVariant.activities).edges]
-          : [];
-
-      const sanitize = (s: string) => s.replace(/[^a-zA-Z0-9_]/g, '_');
-      const newNodeId = `task_${sanitize(activityName)}_${Date.now().toString(36).slice(2, 6)}`;
-      const newNode: BpmnLayoutNode = { id: newNodeId, label: activityName, kind: 'task' };
-      currentNodes.push(newNode);
-
-      // Connect to adjacent sequence from canvasInspectedActivities if available
-      if (canvasInspectedActivities && canvasInspectedActivities.length > 0) {
-        const idx = canvasInspectedActivities.indexOf(activityName);
-        if (idx > 0) {
-          const predAct = canvasInspectedActivities[idx - 1];
-          const predNode = currentNodes.find(
-            (n) => n.label.trim().toLowerCase() === predAct.trim().toLowerCase()
-          );
-          if (predNode) {
-            currentEdges.push({
-              id: `flow_${predNode.id}_${newNodeId}_${Date.now()}`,
-              source: predNode.id,
-              target: newNodeId,
-            });
-          }
-        }
-        if (idx !== -1 && idx < canvasInspectedActivities.length - 1) {
-          const succAct = canvasInspectedActivities[idx + 1];
-          const succNode = currentNodes.find(
-            (n) => n.label.trim().toLowerCase() === succAct.trim().toLowerCase()
-          );
-          if (succNode) {
-            currentEdges.push({
-              id: `flow_${newNodeId}_${succNode.id}_${Date.now()}`,
-              source: newNodeId,
-              target: succNode.id,
-            });
-          }
-        }
-      }
-
-      setSynthesizedGraph({ nodes: currentNodes, edges: currentEdges });
-      setReferenceType('synthesized_baseline');
-      void executeEvaluation();
-      if (currentNodes.length > 0) {
-        try {
-          const processName = datasetName ? `${datasetName}_reference_model` : 'Process_Reference_Model';
-          const xml = exportGraphToBpmnXml(currentNodes, currentEdges, processName);
-          void executeBpmnReplay(xml, 'synthesized_baseline');
-        } catch (err) {
-          console.warn('Replay for adopted activity baseline failed:', err);
-        }
-      }
-    },
-    [
-      referenceType,
-      synthesizedGraph,
-      bpmnGraph,
-      selectedGoldenVariant,
-      canvasInspectedActivities,
-      executeEvaluation,
-      datasetName,
-      executeBpmnReplay,
-    ]
-  );
+  // Local draft adoption runs directly inside ReferenceModelCanvas (promoteTemporaryCaseNodeInDraft)
+  // so no premature parent baseline mutation or replay occurs until Save & Re-Audit.
+  const handleAdoptActivityToBaseline = useCallback((_activityName: string) => {}, []);
 
   const handleRevokeException = useCallback(
     (id: string) => {
@@ -1324,11 +1181,11 @@ export const ConformanceStudio: React.FC<ConformanceStudioProps> = ({
   const handleInspectTrace = (caseId: string) => {
     setInspectingCaseId(caseId);
     setCanvasInspectedCaseId(caseId);
-    if (bpmnReplayResult && onFocusDeviatingEdge) {
+    if (bpmnReplayResult) {
       const devEdge = bpmnReplayResult.deviatingEdges.find((e) =>
         e.sampleCaseIds.includes(caseId)
       );
-      if (devEdge) onFocusDeviatingEdge(devEdge.source, devEdge.target);
+      if (devEdge) setSelectedDeviationEdge(devEdge);
     }
   };
   const handleCloseInspector = () => setInspectingCaseId(null);
@@ -1396,6 +1253,93 @@ export const ConformanceStudio: React.FC<ConformanceStudioProps> = ({
   // ---------------------------------------------------------------------------
   // Render Main Layout
   // ---------------------------------------------------------------------------
+  const isZeroBaselineCleanSlate = referenceType === 'rules' && rules.length === 0 && !synthesizedGraph;
+  const isCanvasSplitView = !isZeroBaselineCleanSlate && viewMode === 'canvas';
+  const isRightPaneMaximized =
+    !isDrawerOpen &&
+    activeDrawer !== null &&
+    (isDrawerMaximized || paneLayout === 'diagnostics-fullscreen');
+
+  const topKpiStrip = (
+    <div
+      className={`flex flex-wrap items-center gap-3 sm:gap-4 px-3.5 py-1.5 rounded-2xl border shadow-lg backdrop-blur-md transition-all ${
+        isDark
+          ? 'bg-slate-900/90 border-slate-800/80 text-slate-100'
+          : 'bg-white/90 border-slate-200/80 text-slate-800'
+      }`}
+    >
+      {/* KPI 1: Model Alignment Fitness */}
+      <div className="flex items-center gap-2">
+        <div className="w-2 h-2 rounded-full bg-blue-500 shrink-0" />
+        <div>
+          <div className="text-[9px] uppercase font-bold tracking-wider text-slate-400 leading-tight">
+            Model Fitness
+          </div>
+          <div className="text-xs sm:text-sm font-black tracking-tight text-blue-600 dark:text-blue-400">
+            {bpmnReplayResult
+              ? `${Math.round(bpmnReplayResult.overallFitness * 100)}%`
+              : auditResult
+              ? `${Math.round(auditResult.overallFitness * 100)}%`
+              : '100%'}
+          </div>
+        </div>
+      </div>
+
+      <div className="h-5 w-px bg-slate-200 dark:bg-slate-800" />
+
+      {/* KPI 2: Rule Compliance Score */}
+      <div className="flex items-center gap-2">
+        <div className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" />
+        <div>
+          <div className="text-[9px] uppercase font-bold tracking-wider text-slate-400 leading-tight">
+            Rule Compliance
+          </div>
+          <div className="text-xs sm:text-sm font-black tracking-tight text-emerald-600 dark:text-emerald-400">
+            {auditResult && auditResult.totalCases > 0
+              ? `${Math.round((auditResult.compliantCases / auditResult.totalCases) * 100)}%`
+              : '100%'}
+          </div>
+        </div>
+      </div>
+
+      <div className="h-5 w-px bg-slate-200 dark:bg-slate-800" />
+
+      {/* KPI 3: Strict Compliant Cases */}
+      <div className="flex items-center gap-2">
+        <div className="w-2 h-2 rounded-full bg-indigo-500 shrink-0" />
+        <div>
+          <div className="text-[9px] uppercase font-bold tracking-wider text-slate-400 leading-tight">
+            Compliant Cases
+          </div>
+          <div className="text-xs sm:text-sm font-bold tracking-tight text-slate-700 dark:text-slate-300">
+            {effectiveCaseRecords.length > 0
+              ? `${effectiveCaseRecords.filter((c) => c.isCompliant).length} / ${effectiveCaseRecords.length}`
+              : auditResult
+              ? `${auditResult.compliantCases} / ${auditResult.totalCases}`
+              : bpmnReplayResult
+              ? `${bpmnReplayResult.compliantCases} / ${bpmnReplayResult.totalCases}`
+              : `${events.length > 0 ? (totalDatasetCases ?? new Set(events.map((e) => e.case_id)).size) : 0} Cases`}
+          </div>
+        </div>
+      </div>
+
+      {/* Conflict Warnings Pill */}
+      {conflictWarnings.length > 0 && (
+        <>
+          <div className="h-5 w-px bg-slate-200 dark:bg-slate-800" />
+          <button
+            type="button"
+            onClick={() => setActiveDrawer('rules')}
+            className="px-2 py-0.5 rounded-lg bg-rose-500/15 border border-rose-500/30 text-rose-500 text-[10px] font-bold flex items-center gap-1 hover:bg-rose-500/25 cursor-pointer shrink-0"
+          >
+            <AlertTriangle className="w-3 h-3" />
+            {conflictWarnings.length} Conflict{conflictWarnings.length > 1 ? 's' : ''}
+          </button>
+        </>
+      )}
+    </div>
+  );
+
   return (
     <div className="flex-1 flex flex-col h-full overflow-hidden bg-slate-50 dark:bg-slate-950 select-none">
       {/* ── Top Unified Command Bar (Minimal Consolidated Header) ───────────── */}
@@ -1508,41 +1452,60 @@ export const ConformanceStudio: React.FC<ConformanceStudioProps> = ({
         {/* Right: Mode Toggle (Audit vs Editor), Baseline Version, Add Rule, Print PDF */}
         <div className="flex items-center gap-2">
           {viewMode === 'canvas' && (
-            <div
-              className={`p-0.5 rounded-xl border flex items-center mr-1 ${
-                isDark ? 'bg-slate-950 border-slate-800' : 'bg-slate-100 border-slate-200'
-              }`}
-            >
-              <button
-                type="button"
-                onClick={() => setCanvasMode('audit')}
-                title="Audit mode with compliance overlays"
-                className={`px-2.5 py-1 rounded-lg text-xs font-semibold cursor-pointer transition-all flex items-center gap-1 ${
-                  canvasMode === 'audit'
-                    ? isDark
-                      ? 'bg-slate-800 text-sky-400 shadow-sm'
-                      : 'bg-white text-blue-600 shadow-sm'
-                    : 'text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
-                }`}
-              >
-                <ShieldCheck className="w-3.5 h-3.5" />
-                <span>Audit</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setCanvasMode('editor')}
-                title="Model editor mode for visual rule editing"
-                className={`px-2.5 py-1 rounded-lg text-xs font-semibold cursor-pointer transition-all flex items-center gap-1 ${
+            <div className="flex items-center gap-1.5 mr-1">
+              <span
+                className={`hidden xl:inline-flex items-center px-2 py-0.5 rounded-lg text-[10px] font-semibold border ${
                   canvasMode === 'editor'
-                    ? isDark
-                      ? 'bg-slate-800 text-sky-400 shadow-sm'
-                      : 'bg-white text-blue-600 shadow-sm'
-                    : 'text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
+                    ? 'bg-amber-500/10 border-amber-500/30 text-amber-600 dark:text-amber-300'
+                    : isDark
+                      ? 'bg-slate-900 border-slate-800 text-slate-400'
+                      : 'bg-slate-50 border-slate-200 text-slate-500'
                 }`}
               >
-                <Columns className="w-3.5 h-3.5" />
-                <span>Editor</span>
-              </button>
+                {canvasMode === 'editor' ? 'Editing Baseline Draft' : 'Read-Only Inspection'}
+              </span>
+              <div
+                className={`p-0.5 rounded-xl border flex items-center ${
+                  isDark ? 'bg-slate-950 border-slate-800' : 'bg-slate-100 border-slate-200'
+                }`}
+              >
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (canvasMode === 'editor' && hasUnsavedEditorChanges) {
+                      setShowUnsavedGuardModal(true);
+                    } else {
+                      setCanvasMode('audit');
+                    }
+                  }}
+                  title="Read-only audit mode with compliance overlays"
+                  className={`px-2.5 py-1 rounded-lg text-xs font-semibold cursor-pointer transition-all flex items-center gap-1 ${
+                    canvasMode === 'audit'
+                      ? isDark
+                        ? 'bg-slate-800 text-sky-400 shadow-sm'
+                        : 'bg-white text-blue-600 shadow-sm'
+                      : 'text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
+                  }`}
+                >
+                  <ShieldCheck className="w-3.5 h-3.5" />
+                  <span>Audit View</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setCanvasMode('editor')}
+                  title="Model editor mode for baseline graph and visual rule editing"
+                  className={`px-2.5 py-1 rounded-lg text-xs font-semibold cursor-pointer transition-all flex items-center gap-1 ${
+                    canvasMode === 'editor'
+                      ? isDark
+                        ? 'bg-slate-800 text-sky-400 shadow-sm'
+                        : 'bg-white text-blue-600 shadow-sm'
+                      : 'text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
+                  }`}
+                >
+                  <Columns className="w-3.5 h-3.5" />
+                  <span>Model Editor</span>
+                </button>
+              </div>
             </div>
           )}
 
@@ -2042,207 +2005,180 @@ export const ConformanceStudio: React.FC<ConformanceStudioProps> = ({
             )}
 
             {viewMode === 'canvas' && (
-              <div className="relative flex-1 w-full h-full overflow-hidden">
-        {(evaluationError || bpmnEvaluationError) && (
-          <div
-            role="alert"
-            className="absolute top-2 left-6 right-6 z-30 p-2.5 rounded-xl border bg-rose-500/10 border-rose-500/30 text-rose-500 flex items-center justify-between text-xs backdrop-blur-md"
-          >
-            <div className="flex items-center gap-2">
-              <AlertTriangle className="w-4 h-4 shrink-0" />
-              <span>{evaluationError || bpmnEvaluationError}</span>
-            </div>
-            <button
-              type="button"
-              onClick={() => {
-                executeEvaluation();
-                if (loadedBpmnXml) executeBpmnReplay(loadedBpmnXml);
-              }}
-              className="font-bold underline cursor-pointer"
-            >
-              Retry
-            </button>
-          </div>
-        )}
-
-        {/* Floating Canvas Investigation Notice (for unmapped activities outside diagram) */}
-        {investigationNotice && (
-          <div
-            role="status"
-            className="absolute top-18 left-6 right-6 z-30 p-3 rounded-xl border bg-slate-900/95 dark:bg-slate-900/95 border-cyan-500/40 text-cyan-200 flex items-center justify-between text-xs backdrop-blur-md shadow-xl max-w-xl mx-auto"
-          >
-            <div className="flex items-center gap-2.5 min-w-0 flex-1">
-              <Compass className="w-4 h-4 shrink-0 text-cyan-400" />
-              <span className="break-words leading-relaxed">{investigationNotice}</span>
-            </div>
-            <button
-              type="button"
-              onClick={() => setInvestigationNotice(null)}
-              className="p-1 rounded-lg hover:bg-cyan-500/20 text-cyan-400 transition-colors cursor-pointer shrink-0 ml-2"
-              aria-label="Dismiss notice"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
-          </div>
-        )}
-
-        {/* Floating Glassmorphic Top KPI Strip — top-left telemetry */}
-        <div className="absolute top-4 left-4 z-20 pointer-events-none">
-          <div
-            className={`pointer-events-auto flex items-center gap-3 sm:gap-4 px-3.5 py-1.5 rounded-2xl border shadow-lg backdrop-blur-md transition-all ${
-              isDark
-                ? 'bg-slate-900/90 border-slate-800/80 text-slate-100'
-                : 'bg-white/90 border-slate-200/80 text-slate-800'
-            }`}
-          >
-            {/* KPI 1: Model Alignment Fitness */}
-            <div className="flex items-center gap-2">
-              <div className="w-2 h-2 rounded-full bg-blue-500 shrink-0" />
-              <div>
-                <div className="text-[9px] uppercase font-bold tracking-wider text-slate-400 leading-tight">
-                  Model Fitness
-                </div>
-                <div className="text-xs sm:text-sm font-black tracking-tight text-blue-600 dark:text-blue-400">
-                  {bpmnReplayResult
-                    ? `${Math.round(bpmnReplayResult.overallFitness * 100)}%`
-                    : auditResult
-                    ? `${Math.round(auditResult.overallFitness * 100)}%`
-                    : '100%'}
-                </div>
-              </div>
-            </div>
-
-            <div className="h-5 w-px bg-slate-200 dark:bg-slate-800" />
-
-            {/* KPI 2: Rule Compliance Score */}
-            <div className="flex items-center gap-2">
-              <div className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" />
-              <div>
-                <div className="text-[9px] uppercase font-bold tracking-wider text-slate-400 leading-tight">
-                  Rule Compliance
-                </div>
-                <div className="text-xs sm:text-sm font-black tracking-tight text-emerald-600 dark:text-emerald-400">
-                  {auditResult && auditResult.totalCases > 0
-                    ? `${Math.round((auditResult.compliantCases / auditResult.totalCases) * 100)}%`
-                    : '100%'}
-                </div>
-              </div>
-            </div>
-
-            <div className="h-5 w-px bg-slate-200 dark:bg-slate-800" />
-
-            {/* KPI 3: Strict Compliant Cases */}
-            <div className="flex items-center gap-2">
-              <div className="w-2 h-2 rounded-full bg-indigo-500 shrink-0" />
-              <div>
-                <div className="text-[9px] uppercase font-bold tracking-wider text-slate-400 leading-tight">
-                  Compliant Cases
-                </div>
-                <div className="text-xs sm:text-sm font-bold tracking-tight text-slate-700 dark:text-slate-300">
-                  {referenceType === 'synthesized_baseline' || referenceType === 'bpmn' || referenceType === 'golden_variant'
-                    ? (bpmnReplayResult
-                        ? `${bpmnReplayResult.compliantCases} / ${bpmnReplayResult.totalCases}`
-                        : auditResult
-                        ? `${auditResult.compliantCases} / ${auditResult.totalCases}`
-                        : `${events.length > 0 ? (totalDatasetCases ?? new Set(events.map((e) => e.case_id)).size) : 0} Cases`)
-                    : (auditResult
-                        ? `${auditResult.compliantCases} / ${auditResult.totalCases}`
-                        : bpmnReplayResult
-                        ? `${bpmnReplayResult.compliantCases} / ${bpmnReplayResult.totalCases}`
-                        : `${events.length > 0 ? (totalDatasetCases ?? new Set(events.map((e) => e.case_id)).size) : 0} Cases`)}
-                </div>
-              </div>
-            </div>
-
-            {/* Conflict Warnings Pill */}
-            {conflictWarnings.length > 0 && (
-              <>
-                <div className="h-5 w-px bg-slate-200 dark:bg-slate-800" />
-                <button
-                  type="button"
-                  onClick={() => setActiveDrawer('rules')}
-                  className="px-2 py-0.5 rounded-lg bg-rose-500/15 border border-rose-500/30 text-rose-500 text-[10px] font-bold flex items-center gap-1 hover:bg-rose-500/25 cursor-pointer shrink-0"
+              <div className="relative flex-1 w-full h-full overflow-hidden flex flex-row">
+                {/* Left Split-Pane: Reference Model Canvas & In-Canvas Alerts */}
+                <div
+                  className={
+                    isRightPaneMaximized
+                      ? 'hidden'
+                      : 'relative flex-1 min-w-0 h-full overflow-hidden'
+                  }
                 >
-                  <AlertTriangle className="w-3 h-3" />
-                  {conflictWarnings.length} Conflict{conflictWarnings.length > 1 ? 's' : ''}
-                </button>
-              </>
-            )}
-          </div>
-        </div>
+                  {(evaluationError || bpmnEvaluationError) && (
+                    <div
+                      role="alert"
+                      className="absolute top-2 left-6 right-6 z-30 p-2.5 rounded-xl border bg-rose-500/10 border-rose-500/30 text-rose-500 flex items-center justify-between text-xs backdrop-blur-md"
+                    >
+                      <div className="flex items-center gap-2">
+                        <AlertTriangle className="w-4 h-4 shrink-0" />
+                        <span>{evaluationError || bpmnEvaluationError}</span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          executeEvaluation();
+                          if (loadedBpmnXml) executeBpmnReplay(loadedBpmnXml);
+                        }}
+                        className="font-bold underline cursor-pointer"
+                      >
+                        Retry
+                      </button>
+                    </div>
+                  )}
 
-        {/* Fullscreen Reference Flow Canvas */}
-        <div className="w-full h-full">
-          <ReferenceModelCanvas
-            goldenVariant={referenceType === 'golden_variant' ? selectedGoldenVariant : null}
-            bpmnNodes={
-              referenceType === 'synthesized_baseline'
-                ? synthesizedGraph?.nodes || []
-                : referenceType === 'bpmn'
-                ? bpmnGraph.nodes
-                : undefined
-            }
-            bpmnEdges={
-              referenceType === 'synthesized_baseline'
-                ? synthesizedGraph?.edges || []
-                : referenceType === 'bpmn'
-                ? bpmnGraph.edges
-                : undefined
-            }
-            selectedDeviation={selectedDeviationEdge}
-            selectedCaseTrace={activeTrace}
-            theme={theme}
-            isEditMode={canvasMode === 'editor'}
-            onSaveModel={async (nodes, edges) => {
-              setSynthesizedGraph({ nodes, edges });
-              if (referenceType !== 'synthesized_baseline') {
-                setReferenceType('synthesized_baseline');
-              }
-              void executeEvaluation();
-              if (nodes.length > 0) {
-                try {
-                  const processName = datasetName ? `${datasetName}_reference_model` : 'Process_Reference_Model';
-                  const xml = exportGraphToBpmnXml(nodes, edges, processName);
-                  await executeBpmnReplay(xml, 'synthesized_baseline');
-                } catch (err) {
-                  console.warn('Replay for saved baseline failed:', err);
-                }
-              }
-            }}
-            rules={rules}
-            auditResult={auditResult}
-            onNodeRuleClick={handleNodeRuleClick}
-            onAttachRuleToNode={(act) => {
-              setDrawerPreselectedActivity(act);
-              handleOpenCreateRule();
-            }}
-            onSaveRule={handleSaveRule}
-            onDeleteRule={handleDeleteRule}
-            onIntegrateToBaseline={handleIntegrateDeviationToBaseline}
-            allActivities={allActivities}
-            onOpenOnboarding={() => setIsOnboardingOpen(true)}
-            onSwitchToEditor={() => setCanvasMode('editor')}
-            inspectedCaseId={canvasInspectedCaseId}
-            inspectedCaseActivities={canvasInspectedActivities}
-            inspectedCaseViolationsCount={canvasInspectedViolationsCount}
-            onExitInspection={() => setCanvasInspectedCaseId(null)}
-            onAdoptActivityToBaseline={handleAdoptActivityToBaseline}
-            onOpenTraceModal={() => {
-              if (canvasInspectedCaseId) {
-                setInspectingCaseId(canvasInspectedCaseId);
-              }
-            }}
-          />
-        </div>
+                  {/* Floating Canvas Investigation Notice (for unmapped activities outside diagram) */}
+                  {investigationNotice && (
+                    <div
+                      role="status"
+                      className="absolute top-18 left-6 right-6 z-30 p-3 rounded-xl border bg-slate-900/95 dark:bg-slate-900/95 border-cyan-500/40 text-cyan-200 flex items-center justify-between text-xs backdrop-blur-md shadow-xl max-w-xl mx-auto"
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                        <Compass className="w-4 h-4 shrink-0 text-cyan-400" />
+                        <span className="break-words leading-relaxed">{investigationNotice}</span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setInvestigationNotice(null)}
+                        className="p-1 rounded-lg hover:bg-cyan-500/20 text-cyan-400 transition-colors cursor-pointer shrink-0 ml-2"
+                        aria-label="Dismiss notice"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  )}
 
-        {/* Slide-over Drawers (Right side) with Horizontal Resizable Splitter */}
-        {activeDrawer && (
-          <div
-            style={{ width: isDrawerMaximized || paneLayout === 'diagnostics-fullscreen' ? '95vw' : `${drawerWidth}px` }}
-            className={`absolute inset-y-0 right-0 z-40 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-l border-slate-200 dark:border-slate-800 shadow-2xl flex flex-col transition-all ${
-              isDrawerMaximized || paneLayout === 'diagnostics-fullscreen' ? 'max-w-[95vw]' : 'max-w-[90vw]'
-            }`}
-          >
+                  {/* Reference Flow Canvas */}
+                  <div className="w-full h-full">
+                    <ReferenceModelCanvas
+                      goldenVariant={referenceType === 'golden_variant' ? selectedGoldenVariant : null}
+                      bpmnNodes={
+                        referenceType === 'synthesized_baseline'
+                          ? synthesizedGraph?.nodes || []
+                          : referenceType === 'bpmn'
+                          ? bpmnGraph.nodes
+                          : undefined
+                      }
+                      bpmnEdges={
+                        referenceType === 'synthesized_baseline'
+                          ? synthesizedGraph?.edges || []
+                          : referenceType === 'bpmn'
+                          ? bpmnGraph.edges
+                          : undefined
+                      }
+                      selectedDeviation={selectedDeviationEdge}
+                      selectedCaseTrace={activeTrace}
+                      theme={theme}
+                      isEditMode={canvasMode === 'editor'}
+                      topLeftHud={topKpiStrip}
+                      onSaveValidationFailed={() => {
+                        pendingAuditSwitchAfterSaveRef.current = false;
+                      }}
+                      onSaveModel={async (nodes, edges) => {
+                        const shouldSwitchToAudit = pendingAuditSwitchAfterSaveRef.current;
+                        pendingAuditSwitchAfterSaveRef.current = false;
+                        setSynthesizedGraph({ nodes, edges });
+                        if (referenceType !== 'synthesized_baseline') {
+                          setReferenceType('synthesized_baseline');
+                        }
+                        setHasUnsavedEditorChanges(false);
+                        setShowUnsavedGuardModal(false);
+                        if (nodes.length > 0) {
+                          try {
+                            const processName = datasetName ? `${datasetName}_reference_model` : 'Process_Reference_Model';
+                            const xml = exportGraphToBpmnXml(nodes, edges, processName);
+                            await executeBpmnReplay(xml, 'synthesized_baseline');
+                          } catch (err) {
+                            console.warn('Replay for saved baseline failed:', err);
+                          }
+                        }
+                        void executeEvaluation();
+                        if (shouldSwitchToAudit) {
+                          setCanvasMode('audit');
+                        }
+                      }}
+                      rules={rules}
+                      auditResult={auditResult}
+                      onNodeRuleClick={handleNodeRuleClick}
+                      onAttachRuleToNode={
+                        canvasMode === 'editor'
+                          ? (act) => {
+                              setDrawerPreselectedActivity(act);
+                              handleOpenCreateRule();
+                            }
+                          : undefined
+                      }
+                      onSaveRule={canvasMode === 'editor' ? handleSaveRule : undefined}
+                      onDeleteRule={canvasMode === 'editor' ? handleDeleteRule : undefined}
+                      onIntegrateToBaseline={canvasMode === 'editor' ? handleIntegrateDeviationToBaseline : undefined}
+                      allActivities={allActivities}
+                      onOpenOnboarding={() => setIsOnboardingOpen(true)}
+                      onSwitchToEditor={() => setCanvasMode('editor')}
+                      inspectedCaseId={canvasInspectedCaseId}
+                      inspectedCaseActivities={canvasInspectedActivities}
+                      inspectedCaseViolationsCount={canvasInspectedViolationsCount}
+                      onExitInspection={() => setCanvasInspectedCaseId(null)}
+                      onAdoptActivityToBaseline={canvasMode === 'editor' ? handleAdoptActivityToBaseline : undefined}
+                      onOpenTraceModal={() => {
+                        if (canvasInspectedCaseId) {
+                          setInspectingCaseId(canvasInspectedCaseId);
+                        }
+                      }}
+                      onDirtyChange={setHasUnsavedEditorChanges}
+                      discardDraftSignal={discardDraftSignal}
+                      saveDraftSignal={saveDraftSignal}
+                    />
+                  </div>
+                </div>
+
+                {/* Right Split-Pane: RuleBuilderDrawer (Priority) or Active Diagnostics/Roster/Rules Drawer */}
+                {isDrawerOpen ? (
+                  <div
+                    style={{ width: `${Math.min(Math.max(drawerWidth, 440), 620)}px` }}
+                    className="relative h-full shrink-0 max-w-[55vw] flex flex-col bg-white/95 dark:bg-slate-900/95 shadow-2xl z-30"
+                  >
+                    <div
+                      onMouseDown={startDrawerResizing}
+                      className={`absolute left-0 top-0 bottom-0 w-1.5 cursor-col-resize z-50 group hover:bg-indigo-500/40 transition-colors ${
+                        isDrawerResizing ? 'bg-indigo-500' : 'bg-transparent'
+                      }`}
+                      title="Drag to resize drawer"
+                    >
+                      <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-0.5 h-8 rounded bg-slate-300 dark:bg-slate-600 group-hover:bg-indigo-500 transition-colors" />
+                    </div>
+                    <RuleBuilderDrawer
+                      isOpen={isDrawerOpen}
+                      onClose={handleCloseDrawer}
+                      onSaveRule={handleSaveRule}
+                      editingRule={editingRule}
+                      preselectedTemplate={drawerPreselectedTemplate}
+                      preselectedActivity={drawerPreselectedActivity}
+                      existingRules={rules}
+                      allActivities={allActivities}
+                      availableAttributes={availableAttributes}
+                      theme={theme}
+                      layoutMode="split"
+                      showBackdrop={false}
+                    />
+                  </div>
+                ) : activeDrawer ? (
+                  <div
+                    style={isRightPaneMaximized ? undefined : { width: `${drawerWidth}px` }}
+                    className={
+                      isRightPaneMaximized
+                        ? 'relative flex-1 min-w-0 w-full h-full bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-l border-slate-200 dark:border-slate-800 shadow-2xl flex flex-col'
+                        : 'relative h-full shrink-0 max-w-[75vw] bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-l border-slate-200 dark:border-slate-800 shadow-2xl flex flex-col'
+                    }
+                  >
             {/* Splitter resize handle on left border (hidden when maximized) */}
             {!(isDrawerMaximized || paneLayout === 'diagnostics-fullscreen') && (
               <div
@@ -2411,6 +2347,7 @@ export const ConformanceStudio: React.FC<ConformanceStudioProps> = ({
                   <BpmnReplayDashboard
                     replayResult={bpmnReplayResult}
                     bpmnParseResult={bpmnParseResult}
+                    sopAuditResult={auditResult}
                     onRunReplay={handleRunBpmnReplay}
                     isEvaluating={isBpmnEvaluating}
                     onSelectDeviationEdge={handleSelectDeviationEdge}
@@ -2427,7 +2364,7 @@ export const ConformanceStudio: React.FC<ConformanceStudioProps> = ({
               )}
             </div>
           </div>
-        )}
+        ) : null}
       </div>
       )}
     </div>
@@ -2481,18 +2418,22 @@ export const ConformanceStudio: React.FC<ConformanceStudioProps> = ({
         theme={theme}
       />
 
-      <RuleBuilderDrawer
-        isOpen={isDrawerOpen}
-        onClose={handleCloseDrawer}
-        onSaveRule={handleSaveRule}
-        editingRule={editingRule}
-        preselectedTemplate={drawerPreselectedTemplate}
-        preselectedActivity={drawerPreselectedActivity}
-        existingRules={rules}
-        allActivities={allActivities}
-        availableAttributes={availableAttributes}
-        theme={theme}
-      />
+      {!isCanvasSplitView && (
+        <RuleBuilderDrawer
+          isOpen={isDrawerOpen}
+          onClose={handleCloseDrawer}
+          onSaveRule={handleSaveRule}
+          editingRule={editingRule}
+          preselectedTemplate={drawerPreselectedTemplate}
+          preselectedActivity={drawerPreselectedActivity}
+          existingRules={rules}
+          allActivities={allActivities}
+          availableAttributes={availableAttributes}
+          theme={theme}
+          layoutMode="overlay"
+          showBackdrop={false}
+        />
+      )}
 
       <CaseTraceInspectorModal
         isOpen={inspectingCaseId !== null}
@@ -2525,11 +2466,73 @@ export const ConformanceStudio: React.FC<ConformanceStudioProps> = ({
           isOpen={isReportModalOpen}
           onClose={() => setIsReportModalOpen(false)}
           auditResult={auditResult}
+          dualPerspectiveCases={effectiveCaseRecords}
           rules={rules}
           rankedProblems={rankedProblems}
           datasetName={datasetName}
           theme={theme}
         />
+      )}
+
+      {/* Unsaved Model Editor Changes Confirmation Modal */}
+      {showUnsavedGuardModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-4">
+          <div
+            className={`w-full max-w-md rounded-2xl border p-5 shadow-2xl space-y-4 ${
+              isDark
+                ? 'bg-slate-900 border-slate-700 text-slate-100'
+                : 'bg-white border-slate-200 text-slate-800'
+            }`}
+          >
+            <div className="flex items-start gap-3">
+              <div className="p-2 rounded-xl bg-amber-500/15 text-amber-500 shrink-0">
+                <AlertTriangle className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 className="text-sm font-bold">Unsaved Model Editor Changes</h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
+                  You have unsaved edits to the Graph Baseline draft. Save &amp; Re-Audit before switching back to Audit View, or discard your draft changes.
+                </p>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => {
+                  pendingAuditSwitchAfterSaveRef.current = false;
+                  setShowUnsavedGuardModal(false);
+                }}
+                className="px-3 py-1.5 rounded-xl text-xs font-semibold border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+              >
+                Stay in Editor
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  pendingAuditSwitchAfterSaveRef.current = false;
+                  setDiscardDraftSignal((n) => n + 1);
+                  setHasUnsavedEditorChanges(false);
+                  setShowUnsavedGuardModal(false);
+                  setCanvasMode('audit');
+                }}
+                className="px-3 py-1.5 rounded-xl text-xs font-semibold border border-rose-200 dark:border-rose-800 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer"
+              >
+                Discard Changes
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  pendingAuditSwitchAfterSaveRef.current = true;
+                  setShowUnsavedGuardModal(false);
+                  setSaveDraftSignal((n) => n + 1);
+                }}
+                className="px-3.5 py-1.5 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-500 text-white cursor-pointer"
+              >
+                Save &amp; Re-Audit
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       {/* Forensic Whitelist Curator Modal */}

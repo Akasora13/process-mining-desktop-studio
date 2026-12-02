@@ -316,3 +316,60 @@ fn test_stress_adversarial_1000_events_replay() {
     assert!(rec.produced_tokens > 0);
     assert!(rec.consumed_tokens > 0);
 }
+
+#[test]
+fn test_pure_cycle_exit_loopback_and_intermediate_event_replay() {
+    // Pure cycle A -> B -> A with auto-synthesized start & end (B has 2 out, A has 2 in)
+    let cycle_xml = r#"<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" id="Def_Cycle">
+  <process id="CycleProcess" name="Cycle Process">
+    <startEvent id="__auto_start_event" name="Start"/>
+    <task id="tA" name="A"/>
+    <task id="tB" name="B"/>
+    <endEvent id="__auto_end_event" name="End"/>
+    <sequenceFlow id="f0" sourceRef="__auto_start_event" targetRef="tA"/>
+    <sequenceFlow id="f1" sourceRef="tA" targetRef="tB"/>
+    <sequenceFlow id="f2" sourceRef="tB" targetRef="tA"/>
+    <sequenceFlow id="f3" sourceRef="tB" targetRef="__auto_end_event"/>
+  </process>
+</definitions>"#;
+
+    let model = parse_bpmn_xml(cycle_xml).expect("cycle model should parse");
+    let net = build_workflow_net_from_bpmn(&model).expect("workflow net should build");
+
+    let (rec_1, _) = replay_trace_against_petri_net(&["A", "B"], &net, "CYC1");
+    assert!(rec_1.is_compliant, "A->B should be 100% compliant: {:?}", rec_1.deviations);
+    assert_eq!(rec_1.fitness_score, 100.0);
+    assert_eq!(rec_1.missing_tokens, 0);
+    assert_eq!(rec_1.remaining_tokens, 0);
+
+    let (rec_2, _) = replay_trace_against_petri_net(&["A", "B", "A", "B"], &net, "CYC2");
+    assert!(rec_2.is_compliant, "A->B->A->B should be 100% compliant: {:?}", rec_2.deviations);
+    assert_eq!(rec_2.fitness_score, 100.0);
+    assert_eq!(rec_2.missing_tokens, 0);
+    assert_eq!(rec_2.remaining_tokens, 0);
+
+    let (rec_premature, _) = replay_trace_against_petri_net(&["A"], &net, "PREM");
+    assert!(!rec_premature.is_compliant, "Premature [A] trace must be rejected");
+    assert!(rec_premature.missing_tokens >= 1);
+
+    // Intermediate event pass-through parity
+    let ie_xml = r#"<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" id="Def_IE">
+  <process id="IEProcess" name="IE Process">
+    <startEvent id="__auto_start_event" name="Start"/>
+    <task id="t1" name="T1"/>
+    <intermediateThrowEvent id="ev" name="Wait"/>
+    <endEvent id="end" name="End"/>
+    <sequenceFlow id="f0" sourceRef="__auto_start_event" targetRef="t1"/>
+    <sequenceFlow id="f1" sourceRef="t1" targetRef="ev"/>
+    <sequenceFlow id="f2" sourceRef="ev" targetRef="end"/>
+  </process>
+</definitions>"#;
+
+    let ie_model = parse_bpmn_xml(ie_xml).expect("intermediate model should parse");
+    let ie_net = build_workflow_net_from_bpmn(&ie_model).expect("ie net should build");
+    let (rec_ie, _) = replay_trace_against_petri_net(&["T1"], &ie_net, "IE1");
+    assert!(rec_ie.is_compliant, "Intermediate event pass-through should be 100% compliant: {:?}", rec_ie.deviations);
+    assert_eq!(rec_ie.fitness_score, 100.0);
+}

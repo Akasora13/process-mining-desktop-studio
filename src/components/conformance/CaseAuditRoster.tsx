@@ -27,6 +27,7 @@ import type {
   RuleViolation,
 } from '../../types/conformance';
 import { formatDuration } from '../../services/tauriApi';
+import { escapeCsvCell } from '../../utils/conformanceAnalytics';
 
 export interface CaseAuditRosterProps {
   caseRecords: CaseAuditRecord[];
@@ -197,6 +198,8 @@ export const CaseAuditRoster: React.FC<CaseAuditRosterProps> = ({
     const headers = [
       'Case ID',
       'Status',
+      'Topological Route Status',
+      'Business Rules Status',
       'Fitness Score (%)',
       'Total Violations',
       'Trace Length',
@@ -208,15 +211,39 @@ export const CaseAuditRoster: React.FC<CaseAuditRosterProps> = ({
     const rows = sortedRecords.map((r) => {
       const violatedIds = r.violatedRuleIds || (r.violations || []).map((v) => v.ruleId);
       const fitnessPct = r.fitnessScore !== undefined ? r.fitnessScore : (r.fitness !== undefined ? r.fitness * 100 : 100);
+      const statusLabel = r.isWhitelisted
+        ? 'Whitelisted'
+        : r.overallVerdict === 'alternative_route_sop_compliant'
+          ? 'Alternative Route • SOP Compliant'
+          : r.isCompliant
+            ? 'Compliant'
+            : r.ruleStatus && !r.ruleStatus.isCompliant
+              ? 'SOP Violation'
+              : 'Non-Compliant';
+      const topoLabel = r.topologyStatus
+        ? r.topologyStatus.isAligned
+          ? 'Aligned'
+          : `Alternative Route (${r.topologyStatus.deviationsCount} dev)`
+        : 'N/A';
+      const ruleLabel = r.ruleStatus
+        ? r.ruleStatus.isCompliant
+          ? '100% SOP Compliant'
+          : `${r.ruleStatus.violationsCount} Rule Breach(es)`
+        : r.isCompliant
+          ? 'Compliant'
+          : 'Non-Compliant';
+
       return [
-        `"${r.caseId}"`,
-        r.isCompliant ? 'Compliant' : 'Non-Compliant',
+        escapeCsvCell(r.caseId),
+        escapeCsvCell(statusLabel),
+        escapeCsvCell(topoLabel),
+        escapeCsvCell(ruleLabel),
         fitnessPct.toFixed(1),
         r.totalViolations || 0,
         r.traceLength || 0,
         Math.round(r.durationSeconds || 0),
-        `"${formatDuration(r.durationSeconds || 0)}"`,
-        `"${violatedIds.map((id) => ruleNameMap.get(id) || id).join('; ')}"`,
+        escapeCsvCell(formatDuration(r.durationSeconds || 0)),
+        escapeCsvCell(violatedIds.map((id) => ruleNameMap.get(id) || id).join('; ')),
       ];
     });
 
@@ -530,27 +557,68 @@ export const CaseAuditRoster: React.FC<CaseAuditRosterProps> = ({
                         )}
                       </td>
 
-                      {/* 5. Status Badge */}
+                      {/* 5. Status Badge (Dual-Perspective 3-Tier) */}
                       <td className="py-3 px-3 whitespace-nowrap">
-                        {record.isWhitelisted ? (
-                          <span
-                            className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-amber-500/10 text-amber-500 border border-amber-500/30 inline-flex items-center gap-1"
-                            title={`Whitelisted: ${record.whitelistReason || 'Exempted from penalty'}`}
-                          >
-                            <ShieldCheck className="w-3 h-3 text-amber-500" />
-                            <span>Whitelisted</span>
-                          </span>
-                        ) : record.isCompliant ? (
-                          <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-500/10 text-emerald-500 dark:text-emerald-400 border border-emerald-500/20 inline-flex items-center gap-1">
-                            <CheckCircle2 className="w-3 h-3 text-emerald-500" />
-                            <span>Compliant</span>
-                          </span>
-                        ) : (
-                          <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-rose-500/10 text-rose-500 dark:text-rose-400 border border-rose-500/20 inline-flex items-center gap-1">
-                            <AlertCircle className="w-3 h-3 text-rose-500" />
-                            <span>Non-Compliant</span>
-                          </span>
-                        )}
+                        <div className="flex flex-col items-start gap-1">
+                          {record.isWhitelisted ? (
+                            <span
+                              className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-amber-500/10 text-amber-500 border border-amber-500/30 inline-flex items-center gap-1"
+                              title={`Whitelisted: ${record.whitelistReason || 'Exempted from penalty'}`}
+                            >
+                              <ShieldCheck className="w-3 h-3 text-amber-500" />
+                              <span>Whitelisted</span>
+                            </span>
+                          ) : record.overallVerdict === 'alternative_route_sop_compliant' ? (
+                            <span
+                              className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30 inline-flex items-center gap-1"
+                              title="Case took a looping/alternative path against the Graph Baseline, while satisfying 100% of SOP Business Rules."
+                            >
+                              <AlertCircle className="w-3 h-3 text-amber-500" />
+                              <span>Alternative Route • SOP Compliant</span>
+                            </span>
+                          ) : record.isCompliant ? (
+                            <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-500/10 text-emerald-500 dark:text-emerald-400 border border-emerald-500/20 inline-flex items-center gap-1">
+                              <CheckCircle2 className="w-3 h-3 text-emerald-500" />
+                              <span>Compliant</span>
+                            </span>
+                          ) : (
+                            <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-rose-500/10 text-rose-500 dark:text-rose-400 border border-rose-500/20 inline-flex items-center gap-1">
+                              <AlertCircle className="w-3 h-3 text-rose-500" />
+                              <span>
+                                {record.ruleStatus && !record.ruleStatus.isCompliant
+                                  ? 'SOP Violation'
+                                  : 'Non-Compliant'}
+                              </span>
+                            </span>
+                          )}
+
+                          {(record.topologyStatus || record.ruleStatus) && (
+                            <div className="flex items-center gap-1 text-[10px]">
+                              {record.topologyStatus && (
+                                <span
+                                  className={`px-1.5 py-0.2 rounded border font-medium ${
+                                    record.topologyStatus.isAligned
+                                      ? 'bg-emerald-500/5 text-emerald-600 dark:text-emerald-400 border-emerald-500/20'
+                                      : 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/25'
+                                  }`}
+                                >
+                                  Route: {record.topologyStatus.isAligned ? '✅' : '⚠️ Loop/Alt'}
+                                </span>
+                              )}
+                              {record.ruleStatus && (
+                                <span
+                                  className={`px-1.5 py-0.2 rounded border font-medium ${
+                                    record.ruleStatus.isCompliant
+                                      ? 'bg-emerald-500/5 text-emerald-600 dark:text-emerald-400 border-emerald-500/20'
+                                      : 'bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/25'
+                                  }`}
+                                >
+                                  Rules: {record.ruleStatus.isCompliant ? '✅ 100% SOP' : `❌ ${record.ruleStatus.violationsCount}`}
+                                </span>
+                              )}
+                            </div>
+                          )}
+                        </div>
                       </td>
 
                       {/* 6. Case Fitness Score */}

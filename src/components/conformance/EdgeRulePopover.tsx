@@ -15,6 +15,8 @@ export interface EdgeRulePopoverProps {
   onSaveRule?: (rule: ConformanceRule) => void;
   onDeleteRule?: (ruleId: string) => void;
   onIntegrateToBaseline?: (source: string, target: string) => void;
+  readOnly?: boolean;
+  onSwitchToEditor?: () => void;
   theme?: 'dark' | 'light';
 }
 
@@ -27,6 +29,8 @@ export const EdgeRulePopover: React.FC<EdgeRulePopoverProps> = ({
   onSaveRule,
   onDeleteRule,
   onIntegrateToBaseline,
+  readOnly = false,
+  onSwitchToEditor,
   theme = 'light',
 }) => {
   const isDark = theme === 'dark';
@@ -116,7 +120,11 @@ export const EdgeRulePopover: React.FC<EdgeRulePopoverProps> = ({
       <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800">
         <div>
           <span className="text-[10px] font-bold uppercase tracking-wider text-indigo-500">
-            {isSelfLoop ? 'Self-Loop Relational Rule' : 'Sequence Transition Rule'}
+            {readOnly
+              ? 'Transition Inspection (Read-Only)'
+              : isSelfLoop
+                ? 'Self-Loop Relational Rule'
+                : 'Sequence Transition Rule'}
           </span>
           <div className="flex items-center gap-1.5 text-xs font-black truncate max-w-[240px]">
             <span className="truncate">{source}</span>
@@ -145,7 +153,7 @@ export const EdgeRulePopover: React.FC<EdgeRulePopoverProps> = ({
               </p>
             </div>
           </div>
-          {onIntegrateToBaseline && (
+          {!readOnly && onIntegrateToBaseline && (
             <button
               type="button"
               onClick={() => {
@@ -192,7 +200,7 @@ export const EdgeRulePopover: React.FC<EdgeRulePopoverProps> = ({
                       ⚠️ {violationCount}
                     </span>
                   )}
-                  {onDeleteRule && (
+                  {!readOnly && onDeleteRule && (
                     <button
                       type="button"
                       onClick={() => onDeleteRule(r.id)}
@@ -209,8 +217,26 @@ export const EdgeRulePopover: React.FC<EdgeRulePopoverProps> = ({
         )}
       </div>
 
-      {/* Add Rule Form */}
-      {isAdding ? (
+      {/* Add Rule Form (Editor Only) / Read-Only Footer (Audit View) */}
+      {readOnly ? (
+        <div className="pt-2.5 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
+          <span className="text-[10px] text-slate-400 dark:text-slate-500">
+            Audit View is read-only.
+          </span>
+          {onSwitchToEditor && (
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                onSwitchToEditor();
+              }}
+              className="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-300 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 transition-colors cursor-pointer whitespace-nowrap"
+            >
+              Switch to Model Editor
+            </button>
+          )}
+        </div>
+      ) : isAdding ? (
         <div className="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-2.5">
           <div>
             <label className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block mb-1">

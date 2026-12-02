@@ -52,9 +52,13 @@ export interface BpmnLayoutNode {
   isEnd?: boolean;
   /** Temporary case inspection overlay flags */
   isTemporaryCaseActivity?: boolean;
+  /** Read-only off-baseline deviation overlay flag */
+  isOffBaselineDeviation?: boolean;
   inspectedCaseId?: string;
   caseStepIndices?: number[];
   onAdoptToBaseline?: (activityName: string) => void;
+  /** Strict Model Editor Save Gate validation highlight */
+  isValidationError?: boolean;
 }
 
 /** Input edge descriptor for the layout engine. */
@@ -70,6 +74,7 @@ export interface BpmnLayoutEdge {
 
 /** Payload attached to each layouted React Flow node. */
 export interface BpmnNodeData extends Record<string, unknown> {
+  id?: string;
   label: string;
   kind: BpmnNodeKind;
   eventSubKind?: BpmnEventSubKind;
@@ -85,9 +90,13 @@ export interface BpmnNodeData extends Record<string, unknown> {
   isEnd?: boolean;
   /** Temporary case inspection overlay flags */
   isTemporaryCaseActivity?: boolean;
+  /** Read-only off-baseline deviation overlay flag */
+  isOffBaselineDeviation?: boolean;
   inspectedCaseId?: string;
   caseStepIndices?: number[];
   onAdoptToBaseline?: (activityName: string) => void;
+  /** Strict Model Editor Save Gate validation highlight */
+  isValidationError?: boolean;
 }
 
 /** Payload attached to each layouted React Flow edge. */
@@ -191,11 +200,28 @@ export async function calculateBpmnLayout(
     }
   }
 
-  // Build deviation lookup (source->target key)
+  // Build node id -> normalized label map for label-based endpoint resolution
+  const nodeLabelById = new Map<string, string>();
+  for (const n of nodes) {
+    nodeLabelById.set(n.id, (n.label || '').trim().toLowerCase());
+  }
+
+  // Build deviation lookup (by both exact id key and normalized label key)
   const deviatingMap = new Map<string, number>();
+  const terminalDevSources = new Set<string>();
   if (options?.deviatingEdges) {
     for (const dev of options.deviatingEdges) {
-      deviatingMap.set(`${dev.source}->${dev.target}`, dev.caseCount ?? 1);
+      const count = dev.caseCount ?? 1;
+      const srcRaw = (dev.source || '').trim();
+      const tgtRaw = (dev.target || '').trim();
+      if (!srcRaw) continue;
+      if (!tgtRaw || tgtRaw === '(Terminal / End)') {
+        terminalDevSources.add(srcRaw);
+        terminalDevSources.add(srcRaw.toLowerCase());
+        continue;
+      }
+      deviatingMap.set(`${dev.source}->${dev.target}`, count);
+      deviatingMap.set(`${srcRaw.toLowerCase()}->${tgtRaw.toLowerCase()}`, count);
     }
   }
 
@@ -249,12 +275,19 @@ export async function calculateBpmnLayout(
 
     const isStart = node.isStart ?? (node.kind === 'task' && tasksConnectedFromStart.has(node.id) ? true : undefined);
     const isEnd = node.isEnd ?? (node.kind === 'task' && tasksConnectedToEnd.has(node.id) ? true : undefined);
+    const normLabel = nodeLabelById.get(node.id) || '';
+    const isDeviatingNode = Boolean(
+      node.isOffBaselineDeviation ||
+      terminalDevSources.has(node.id) ||
+      (normLabel && terminalDevSources.has(normLabel))
+    );
 
     return {
       id: node.id,
       type,
       position: { x: pos.x, y: pos.y },
       style: { width, height },
+      zIndex: 10,
       data: {
         label: node.label,
         kind: node.kind,
@@ -262,11 +295,12 @@ export async function calculateBpmnLayout(
         gatewaySubKind: node.gatewaySubKind,
         stepIndex: node.stepIndex ?? (node.kind === 'task' ? idx + 1 : undefined),
         isHighlighted: false,
-        isDeviating: false,
+        isDeviating: isDeviatingNode,
         isTracePath: traceNodeIds.has(node.id),
         isStart,
         isEnd,
         isTemporaryCaseActivity: node.isTemporaryCaseActivity,
+        isOffBaselineDeviation: node.isOffBaselineDeviation,
         inspectedCaseId: node.inspectedCaseId,
         caseStepIndices: node.caseStepIndices,
         onAdoptToBaseline: node.onAdoptToBaseline,
@@ -277,8 +311,11 @@ export async function calculateBpmnLayout(
   // Map to React Flow edges
   const flowEdges: Edge<BpmnEdgeData>[] = validEdges.map((edge) => {
     const isSelfLoop = edge.source === edge.target;
-    const devKey = `${edge.source}->${edge.target}`;
-    const devCount = deviatingMap.get(devKey);
+    const devIdKey = `${edge.source}->${edge.target}`;
+    const srcLabel = nodeLabelById.get(edge.source) || '';
+    const tgtLabel = nodeLabelById.get(edge.target) || '';
+    const devLabelKey = `${srcLabel}->${tgtLabel}`;
+    const devCount = deviatingMap.get(devIdKey) ?? deviatingMap.get(devLabelKey);
     const isDeviating = devCount !== undefined && devCount > 0;
     const isTracePath = traceEdgeIds.has(edge.id);
     const isTemporaryCaseEdge = Boolean(edge.isTemporaryCaseEdge);
@@ -321,6 +358,78 @@ export async function calculateBpmnLayout(
   });
 
   return { nodes: flowNodes, edges: flowEdges };
+}
+
+/**
+ * Augments baseline nodes and edges with read-only off-baseline deviation nodes/edges
+ * when a selected deviation references activities or transitions missing from the baseline.
+ * Resolves endpoints by exact `id` or case-insensitive trimmed `label`.
+ */
+export function augmentDeviationOverlay(
+  nodes: BpmnLayoutNode[],
+  edges: BpmnLayoutEdge[],
+  deviation?: { source?: string | null; target?: string | null; caseCount?: number } | null
+): { nodes: BpmnLayoutNode[]; edges: BpmnLayoutEdge[] } {
+  const srcRaw = deviation?.source?.trim() || '';
+  if (!srcRaw || srcRaw === '(Terminal / End)') {
+    return { nodes, edges };
+  }
+
+  const resolveEndpoint = (list: BpmnLayoutNode[], key: string): BpmnLayoutNode | undefined => {
+    const raw = key.trim();
+    const norm = raw.toLowerCase();
+    return (
+      list.find((n) => n.id === raw) ||
+      list.find((n) => (n.label || '').trim().toLowerCase() === norm)
+    );
+  };
+
+  const outNodes: BpmnLayoutNode[] = [...nodes];
+  const outEdges: BpmnLayoutEdge[] = [...edges];
+
+  let srcNode = resolveEndpoint(outNodes, srcRaw);
+  let srcId = srcNode?.id;
+  if (!srcId) {
+    const sanitizedSrc = srcRaw.replace(/[^a-zA-Z0-9_]/g, '_');
+    srcId = `__dev_src_${sanitizedSrc}`;
+    srcNode = {
+      id: srcId,
+      kind: 'task',
+      label: srcRaw,
+      isOffBaselineDeviation: true,
+    };
+    outNodes.push(srcNode);
+  }
+
+  const tgtRaw = deviation?.target?.trim() || '';
+  if (!tgtRaw || tgtRaw === '(Terminal / End)') {
+    return { nodes: outNodes, edges: outEdges };
+  }
+
+  let tgtNode = resolveEndpoint(outNodes, tgtRaw);
+  let tgtId = tgtNode?.id;
+  if (!tgtId) {
+    const sanitizedTgt = tgtRaw.replace(/[^a-zA-Z0-9_]/g, '_');
+    tgtId = `__dev_target_${sanitizedTgt}`;
+    tgtNode = {
+      id: tgtId,
+      kind: 'task',
+      label: tgtRaw,
+      isOffBaselineDeviation: true,
+    };
+    outNodes.push(tgtNode);
+  }
+
+  const edgeExists = outEdges.some((e) => e.source === srcId && e.target === tgtId);
+  if (!edgeExists) {
+    outEdges.push({
+      id: `__dev_edge_${srcId}_${tgtId}`,
+      source: srcId,
+      target: tgtId,
+    });
+  }
+
+  return { nodes: outNodes, edges: outEdges };
 }
 
 // ---------------------------------------------------------------------------
@@ -521,4 +630,281 @@ export function buildGoldenVariantGraph(activities: string[]): {
   }
 
   return { nodes, edges };
+}
+
+// ---------------------------------------------------------------------------
+// Strict Model Editor Graph Validation Gate
+// ---------------------------------------------------------------------------
+
+export interface GraphValidationResult {
+  isValid: boolean;
+  invalidNodeIds: string[];
+  disconnectedNodeIds: string[];
+  errors: string[];
+}
+
+/**
+ * Pure structural validation gate for ReferenceModelCanvas Model Editor.
+ * Blocks empty canvases, dangling flows, isolated nodes, and disconnected components.
+ */
+export function validateEditableModelGraph(
+  nodes: Array<{ id: string; label?: string; kind?: string; data?: { label?: string; kind?: string } }>,
+  edges: Array<{ source: string; target: string }>
+): GraphValidationResult {
+  const safeNodes = Array.isArray(nodes) ? nodes : [];
+  const safeEdges = Array.isArray(edges) ? edges : [];
+  const errors: string[] = [];
+  const invalidSet = new Set<string>();
+  const disconnectedSet = new Set<string>();
+
+  if (safeNodes.length === 0) {
+    errors.push('Model canvas must contain at least one activity node.');
+    return { isValid: false, invalidNodeIds: [], disconnectedNodeIds: [], errors };
+  }
+
+  const getKind = (n: (typeof safeNodes)[number]): string =>
+    String(n.data?.kind || n.kind || 'task');
+  const getLabel = (n: (typeof safeNodes)[number]): string =>
+    String(n.data?.label || n.label || n.id);
+
+  const taskNodes = safeNodes.filter((n) => getKind(n) === 'task');
+  if (taskNodes.length === 0) {
+    errors.push('Model canvas must contain at least one activity node.');
+    return {
+      isValid: false,
+      invalidNodeIds: safeNodes.map((n) => n.id),
+      disconnectedNodeIds: [],
+      errors,
+    };
+  }
+
+  const nodeMap = new Map(safeNodes.map((n) => [n.id, n]));
+  const extIn = new Map<string, number>();
+  const extOut = new Map<string, number>();
+  const adj = new Map<string, Set<string>>();
+
+  for (const n of safeNodes) {
+    extIn.set(n.id, 0);
+    extOut.set(n.id, 0);
+    adj.set(n.id, new Set());
+  }
+
+  let danglingCount = 0;
+  for (const e of safeEdges) {
+    if (!e || !nodeMap.has(e.source) || !nodeMap.has(e.target)) {
+      danglingCount += 1;
+      continue;
+    }
+    if (e.source !== e.target) {
+      extOut.set(e.source, (extOut.get(e.source) || 0) + 1);
+      extIn.set(e.target, (extIn.get(e.target) || 0) + 1);
+      adj.get(e.source)!.add(e.target);
+      adj.get(e.target)!.add(e.source);
+    }
+  }
+
+  if (danglingCount > 0) {
+    errors.push(`Graph contains ${danglingCount} sequence flow(s) referencing missing nodes.`);
+  }
+
+  // In multi-node graphs, flag completely isolated nodes (external inDegree === 0 && outDegree === 0)
+  if (safeNodes.length > 1) {
+    const isolatedLabels: string[] = [];
+    for (const n of safeNodes) {
+      if ((extIn.get(n.id) || 0) === 0 && (extOut.get(n.id) || 0) === 0) {
+        invalidSet.add(n.id);
+        disconnectedSet.add(n.id);
+        isolatedLabels.push(`'${getLabel(n)}'`);
+      }
+    }
+    if (isolatedLabels.length > 0) {
+      errors.push(
+        `Cannot save: ${isolatedLabels.length} isolated node(s) (${isolatedLabels.slice(0, 3).join(', ')}${isolatedLabels.length > 3 ? ', ...' : ''}) have no incoming or outgoing sequence flow.`
+      );
+    }
+  }
+
+  // Undirected connected-component check across all nodes
+  const visited = new Set<string>();
+  const components: string[][] = [];
+  for (const n of safeNodes) {
+    if (visited.has(n.id)) continue;
+    const comp: string[] = [];
+    const queue: string[] = [n.id];
+    visited.add(n.id);
+    let head = 0;
+    while (head < queue.length) {
+      const curr = queue[head++];
+      comp.push(curr);
+      for (const next of adj.get(curr) || []) {
+        if (!visited.has(next)) {
+          visited.add(next);
+          queue.push(next);
+        }
+      }
+    }
+    components.push(comp);
+  }
+
+  if (components.length > 1) {
+    // Keep the largest component as primary; flag all nodes outside it
+    let primaryIdx = 0;
+    for (let i = 1; i < components.length; i++) {
+      if (components[i].length > components[primaryIdx].length) {
+        primaryIdx = i;
+      }
+    }
+    const extraNodes: string[] = [];
+    components.forEach((comp, idx) => {
+      if (idx === primaryIdx) return;
+      for (const id of comp) {
+        invalidSet.add(id);
+        disconnectedSet.add(id);
+        if (!((extIn.get(id) || 0) === 0 && (extOut.get(id) || 0) === 0)) {
+          extraNodes.push(`'${getLabel(nodeMap.get(id)!)}'`);
+        }
+      }
+    });
+    if (extraNodes.length > 0 || components.length > 1) {
+      errors.push(
+        `Graph contains ${components.length} disconnected components. Connect all activities into a single workflow.`
+      );
+    }
+  }
+
+  const invalidNodeIds = Array.from(invalidSet);
+  const disconnectedNodeIds = Array.from(disconnectedSet);
+  return {
+    isValid: errors.length === 0 && invalidNodeIds.length === 0 && disconnectedNodeIds.length === 0,
+    invalidNodeIds,
+    disconnectedNodeIds,
+    errors,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Local Model Editor Draft Adoption & Save Sanitization (Feature 37)
+// ---------------------------------------------------------------------------
+
+/**
+ * Promotes a single temporary `CASE EXTRA` node into a baseline task node
+ * inside the local Model Editor draft without creating baseline edges.
+ * If a non-temporary baseline node with the same label already exists,
+ * removes the redundant temporary node and remaps temporary edges to it.
+ */
+export function promoteTemporaryCaseNodeInDraft(
+  nodes: Node<BpmnNodeData>[],
+  edges: Edge<BpmnEdgeData>[],
+  activityName: string
+): {
+  nodes: Node<BpmnNodeData>[];
+  edges: Edge<BpmnEdgeData>[];
+  promotedNodeId: string | null;
+} {
+  const safeNodes = Array.isArray(nodes) ? nodes : [];
+  const safeEdges = Array.isArray(edges) ? edges : [];
+  const targetName = (activityName || '').trim();
+  const targetNorm = targetName.toLowerCase();
+  if (!targetName) {
+    return { nodes: safeNodes, edges: safeEdges, promotedNodeId: null };
+  }
+
+  const tempNode =
+    safeNodes.find(
+      (n) => Boolean(n.data?.isTemporaryCaseActivity) && (n.data?.label || '').trim() === targetName
+    ) ||
+    safeNodes.find(
+      (n) =>
+        Boolean(n.data?.isTemporaryCaseActivity) &&
+        (n.data?.label || '').trim().toLowerCase() === targetNorm
+    );
+
+  if (!tempNode) {
+    return { nodes: safeNodes, edges: safeEdges, promotedNodeId: null };
+  }
+
+  const oldId = tempNode.id;
+  const existingBaseline = safeNodes.find(
+    (n) =>
+      n.id !== oldId &&
+      !n.data?.isTemporaryCaseActivity &&
+      (n.data?.label || '').trim().toLowerCase() === targetNorm
+  );
+
+  if (existingBaseline) {
+    const filteredNodes = safeNodes.filter((n) => n.id !== oldId);
+    const remappedEdges = safeEdges.map((e) => {
+      if (!e.data?.isTemporaryCaseEdge) return e;
+      if (e.source !== oldId && e.target !== oldId) return e;
+      return {
+        ...e,
+        source: e.source === oldId ? existingBaseline.id : e.source,
+        target: e.target === oldId ? existingBaseline.id : e.target,
+      };
+    });
+    return { nodes: filteredNodes, edges: remappedEdges, promotedNodeId: existingBaseline.id };
+  }
+
+  const sanitized = targetName.replace(/[^a-zA-Z0-9_]/g, '_') || 'activity';
+  const existingIds = new Set(safeNodes.map((n) => n.id));
+  const basePrefix = `task_${sanitized}`;
+  let newId = `${basePrefix}_${Date.now().toString(36).slice(-4)}`;
+  let counter = 1;
+  while (existingIds.has(newId)) {
+    newId = `${basePrefix}_${counter++}`;
+  }
+
+  const promotedNodes = safeNodes.map((n) => {
+    if (n.id !== oldId) return n;
+    const nextData: BpmnNodeData = {
+      ...n.data,
+      id: newId,
+      kind: n.data.kind || 'task',
+      isTemporaryCaseActivity: undefined,
+      caseStepIndices: undefined,
+      inspectedCaseId: undefined,
+      onAdoptToBaseline: undefined,
+    };
+    return {
+      ...n,
+      id: newId,
+      data: nextData,
+    };
+  });
+
+  const remappedEdges = safeEdges.map((e) => {
+    if (!e.data?.isTemporaryCaseEdge) return e;
+    if (e.source !== oldId && e.target !== oldId) return e;
+    return {
+      ...e,
+      source: e.source === oldId ? newId : e.source,
+      target: e.target === oldId ? newId : e.target,
+    };
+  });
+
+  return { nodes: promotedNodes, edges: remappedEdges, promotedNodeId: newId };
+}
+
+/**
+ * Filters out all unadopted temporary `CASE EXTRA` nodes, temporary case edges,
+ * and any edges referencing filtered-out nodes prior to validation and saving.
+ */
+export function sanitizeEditableGraphForSave(
+  nodes: Node<BpmnNodeData>[],
+  edges: Edge<BpmnEdgeData>[]
+): {
+  baselineNodes: Node<BpmnNodeData>[];
+  baselineEdges: Edge<BpmnEdgeData>[];
+} {
+  const safeNodes = Array.isArray(nodes) ? nodes : [];
+  const safeEdges = Array.isArray(edges) ? edges : [];
+  const baselineNodes = safeNodes.filter((n) => !n.data?.isTemporaryCaseActivity);
+  const baselineIdSet = new Set(baselineNodes.map((n) => n.id));
+  const baselineEdges = safeEdges.filter(
+    (e) =>
+      !e.data?.isTemporaryCaseEdge &&
+      baselineIdSet.has(e.source) &&
+      baselineIdSet.has(e.target)
+  );
+  return { baselineNodes, baselineEdges };
 }

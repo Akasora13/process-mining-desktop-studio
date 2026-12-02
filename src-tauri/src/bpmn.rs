@@ -110,6 +110,7 @@ pub enum GatewayDirection {
 pub enum BpmnNodeType {
     StartEvent,
     EndEvent,
+    IntermediateEvent,
     Task { task_type: String },
     ParallelGateway { direction: GatewayDirection },
     ExclusiveGateway { direction: GatewayDirection },
@@ -462,6 +463,7 @@ fn parse_flow_node(
     let node_type = match tag {
         "startEvent" => BpmnNodeType::StartEvent,
         "endEvent" => BpmnNodeType::EndEvent,
+        "intermediateCatchEvent" | "intermediateThrowEvent" => BpmnNodeType::IntermediateEvent,
         "task" | "userTask" | "serviceTask" | "manualTask" | "businessRuleTask" | "scriptTask"
         | "sendTask" | "receiveTask" => {
             if name.is_empty() {
@@ -581,6 +583,36 @@ pub fn build_workflow_net_from_bpmn(model: &BpmnModel) -> Result<WorkFlowNet, St
     let mut sorted_node_ids: Vec<&String> = model.nodes.keys().collect();
     sorted_node_ids.sort();
 
+    // 3b. Intermediate events: silent pass-through transitions
+    for node_id in &sorted_node_ids {
+        let node = &model.nodes[*node_id];
+        if let BpmnNodeType::IntermediateEvent = &node.node_type {
+            let mut in_places: Vec<String> = node
+                .incoming
+                .iter()
+                .map(|f| format!("p_flow_{}", f))
+                .collect();
+            in_places.sort();
+            let mut out_places: Vec<String> = node
+                .outgoing
+                .iter()
+                .map(|f| format!("p_flow_{}", f))
+                .collect();
+            out_places.sort();
+            if in_places.is_empty() || out_places.is_empty() {
+                continue;
+            }
+            for (i, in_p) in in_places.iter().enumerate() {
+                net.add_transition(
+                    format!("tau_intermediate_{}_{}", node.id, i),
+                    None,
+                    vec![in_p.clone()],
+                    out_places.clone(),
+                );
+            }
+        }
+    }
+
     // 4. Tasks: map each task to a visible transition
     for node_id in &sorted_node_ids {
         let node = &model.nodes[*node_id];
@@ -598,12 +630,52 @@ pub fn build_workflow_net_from_bpmn(model: &BpmnModel) -> Result<WorkFlowNet, St
                 .collect();
             out_places.sort();
 
+            // Place for task input
+            let task_in_places = if in_places.is_empty() {
+                vec![source_place.clone()]
+            } else if in_places.len() == 1 {
+                in_places
+            } else {
+                // BPMN 2.0 Uncontrolled XOR-Join: multiple incoming flows merge into a single task entry place
+                let task_in_place = format!("p_task_in_{}", node.id);
+                net.add_place(task_in_place.clone(), Some(format!("{} Input", node.name)));
+                for (i, in_p) in in_places.iter().enumerate() {
+                    net.add_transition(
+                        format!("tau_task_xor_in_{}_{}", node.id, i),
+                        None,
+                        vec![in_p.clone()],
+                        vec![task_in_place.clone()],
+                    );
+                }
+                vec![task_in_place]
+            };
+
+            // Place for task output
+            let task_out_places = if out_places.is_empty() {
+                vec![sink_place.clone()]
+            } else if out_places.len() == 1 {
+                out_places
+            } else {
+                // BPMN 2.0 / Process Diagram XOR-Split: task finishes and routes token via directed XOR split
+                let task_out_place = format!("p_task_out_{}", node.id);
+                net.add_place(task_out_place.clone(), Some(format!("{} Output", node.name)));
+                for (i, out_p) in out_places.iter().enumerate() {
+                    net.add_transition(
+                        format!("tau_xor_split_task_{}_{}", node.id, i),
+                        None,
+                        vec![task_out_place.clone()],
+                        vec![out_p.clone()],
+                    );
+                }
+                vec![task_out_place]
+            };
+
             // Task transition
             net.add_transition(
                 format!("t_task_{}", node.id),
                 Some(node.name.clone()),
-                in_places,
-                out_places,
+                task_in_places,
+                task_out_places,
             );
         }
     }
@@ -821,7 +893,8 @@ pub fn extract_concurrency_matrix(model: &BpmnModel) -> Vec<ConcurrencyPair> {
                                     }
                                 }
                             }
-                            BpmnNodeType::ExclusiveGateway { .. } => {
+                            BpmnNodeType::ExclusiveGateway { .. }
+                            | BpmnNodeType::IntermediateEvent => {
                                 for out_flow_id in &curr_node.outgoing {
                                     if let Some(out_flow) = model.flows.get(out_flow_id) {
                                         queue.push_back(out_flow.target_ref.clone());
@@ -934,12 +1007,12 @@ fn fire_confluent_silent_transitions(
 }
 
 /// Calculates the shortest silent-path distance (number of intermediate silent transitions)
-/// from `from_place` to a transition labeled with `target_activity`.
+/// from `from_place` to a transition labeled with `target_activity` (or `net.sink_place` when `target_activity` is `None`).
 /// Traversal strictly terminates at visible transitions (does NOT traverse through intermediate tasks).
 fn activity_reachability_distance(
     net: &WorkFlowNet,
     from_place: &str,
-    target_activity: &str,
+    target_activity: Option<&str>,
 ) -> Option<usize> {
     let mut visited_places: HashSet<String> = HashSet::new();
     let mut queue: VecDeque<(String, usize)> = VecDeque::new();
@@ -950,18 +1023,25 @@ fn activity_reachability_distance(
             continue;
         }
 
+        if target_activity.is_none() && curr_place == net.sink_place {
+            return Some(dist);
+        }
+
         for t in net.transitions.values() {
             if t.preset.contains(&curr_place) {
                 if let Some(ref label) = t.label {
-                    if label == target_activity {
+                    if target_activity == Some(label.as_str()) {
                         return Some(dist);
                     }
                     // Visible activity with a different label:
                     // STRICTLY STOP BFS traversal. Do not enqueue postset places!
                 } else if t.is_silent {
-                    // Silent transition (AND split/join, XOR join, cascaded XOR split):
+                    // Silent transition (AND split/join, XOR join, cascaded XOR split, tau_end):
                     // Advance token along silent path with distance increment.
                     for out_p in &t.postset {
+                        if target_activity.is_none() && out_p == &net.sink_place {
+                            return Some(dist + 1);
+                        }
                         if !visited_places.contains(out_p) {
                             queue.push_back((out_p.clone(), dist + 1));
                         }
@@ -981,16 +1061,16 @@ fn is_activity_reachable(
     from_place: &str,
     target_activity: &str,
 ) -> bool {
-    activity_reachability_distance(net, from_place, target_activity).is_some()
+    activity_reachability_distance(net, from_place, Some(target_activity)).is_some()
 }
 
-/// Attempts to fire XOR-splits directed towards an upcoming target activity.
+/// Attempts to fire XOR-splits directed towards an upcoming target activity (or terminal sink when `target_activity` is `None`).
 /// Prioritizes transitions with shortest silent distance to target_activity (immediate enablement),
 /// breaking ties deterministically by transition ID.
 fn fire_directed_xor_splits(
     marking: &mut HashMap<String, usize>,
     net: &WorkFlowNet,
-    target_activity: &str,
+    target_activity: Option<&str>,
     produced: &mut usize,
     consumed: &mut usize,
 ) -> bool {
@@ -1066,7 +1146,7 @@ pub fn replay_trace_against_petri_net(
     for (idx, &act) in trace.iter().enumerate() {
         // Fire directed XOR splits if needed to reach target activity (bounded loop for cascaded splits)
         let mut xor_loops = 0;
-        while fire_directed_xor_splits(&mut marking, net, act, &mut produced, &mut consumed)
+        while fire_directed_xor_splits(&mut marking, net, Some(act), &mut produced, &mut consumed)
             && xor_loops < 50
         {
             fire_confluent_silent_transitions(&mut marking, net, &mut produced, &mut consumed);
@@ -1149,28 +1229,42 @@ pub fn replay_trace_against_petri_net(
     }
 
     // Trace complete: fire remaining confluent transitions & tau_end transitions
-    fire_confluent_silent_transitions(&mut marking, net, &mut produced, &mut consumed);
-
-    for (t_id, t) in &net.transitions {
-        if t_id.starts_with("tau_end_") {
-            let is_enabled = !t.preset.is_empty()
-                && t.preset
-                    .iter()
-                    .all(|p| marking.get(p).copied().unwrap_or(0) >= 1);
-            if is_enabled {
-                for p in &t.preset {
-                    let count = marking.entry(p.clone()).or_insert(0);
-                    if *count > 0 {
-                        *count -= 1;
-                        consumed += 1;
+    let fire_end_events =
+        |marking: &mut HashMap<String, usize>, produced: &mut usize, consumed: &mut usize| {
+            for (t_id, t) in &net.transitions {
+                if t_id.starts_with("tau_end_") {
+                    let is_enabled = !t.preset.is_empty()
+                        && t.preset
+                            .iter()
+                            .all(|p| marking.get(p).copied().unwrap_or(0) >= 1);
+                    if is_enabled {
+                        for p in &t.preset {
+                            let count = marking.entry(p.clone()).or_insert(0);
+                            if *count > 0 {
+                                *count -= 1;
+                                *consumed += 1;
+                            }
+                        }
+                        for p in &t.postset {
+                            *marking.entry(p.clone()).or_insert(0) += 1;
+                            *produced += 1;
+                        }
                     }
                 }
-                for p in &t.postset {
-                    *marking.entry(p.clone()).or_insert(0) += 1;
-                    produced += 1;
-                }
             }
-        }
+        };
+
+    fire_confluent_silent_transitions(&mut marking, net, &mut produced, &mut consumed);
+    fire_end_events(&mut marking, &mut produced, &mut consumed);
+
+    let mut end_xor_loops = 0;
+    while marking.get(&net.sink_place).copied().unwrap_or(0) == 0
+        && fire_directed_xor_splits(&mut marking, net, None, &mut produced, &mut consumed)
+        && end_xor_loops < 50
+    {
+        fire_confluent_silent_transitions(&mut marking, net, &mut produced, &mut consumed);
+        fire_end_events(&mut marking, &mut produced, &mut consumed);
+        end_xor_loops += 1;
     }
 
     // Final check at p_end sink place

@@ -452,7 +452,6 @@ function ProcessMiningStudio() {
   // Interactive Focus Canvas on Deviating Edge (Milestone 3 Deliverable #4)
   const handleFocusDeviatingEdge = useCallback(
     (source: string, target: string) => {
-      setActiveView('discovery');
       const edgeKey = `${source}->${target}`;
       const matchedEdge = edges.find(
         (e) =>

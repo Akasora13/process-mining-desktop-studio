@@ -14,11 +14,14 @@ import {
   Table,
 } from 'lucide-react';
 import type { BpmnReplayResult, BpmnParseResult, BpmnDeviationDetail } from '../../types/bpmn';
+import type { ConformanceAuditResult } from '../../types/conformance';
 
 export interface BpmnReplayDashboardProps {
   replayResult?: BpmnReplayResult | null;
   /** Two-stage BPMN: parsed metadata before replay is run */
   bpmnParseResult?: BpmnParseResult | null;
+  /** Declarative SOP Rule Audit Result for Dual-Perspective display */
+  sopAuditResult?: ConformanceAuditResult | null;
   /** Called when user clicks "Run Conformance Replay" */
   onRunReplay?: () => void;
   /** Whether replay is currently evaluating */
@@ -51,8 +54,8 @@ function humanizeDeviation(dev: BpmnDeviationDetail): { title: string; descripti
   if (dev.type === 'unmapped_activity') {
     const act = dev.activity || 'Unknown';
     return {
-      title: 'Unmapped Activity (Outside SOP)',
-      description: `Activity '${act}' was executed in practice, but is not defined in the official SOP diagram.`,
+      title: 'Unmapped Activity (Outside Graph Baseline)',
+      description: `Activity '${act}' was executed in practice, but is not defined in the Graph Baseline diagram.`,
     };
   }
   if (dev.type === 'missing_token') {
@@ -85,7 +88,7 @@ function humanizeDeviation(dev: BpmnDeviationDetail): { title: string; descripti
     const tgt = dev.target || 'Target Activity';
     return {
       title: 'Disallowed Transition Pathway',
-      description: `Direct transition from '${src}' to '${tgt}' is not permitted in the SOP model.`,
+      description: `Direct transition from '${src}' to '${tgt}' is not permitted in the Graph Baseline model.`,
     };
   }
   return {
@@ -379,6 +382,7 @@ interface CaseRosterTabProps {
   onInspectRawData?: (caseId: string) => void;
   isDark: boolean;
   filterCaseIds?: string[] | null;
+  sopStatusByCase?: Map<string, { isCompliant: boolean; violationsCount: number }>;
 }
 
 const CaseRosterTab: React.FC<CaseRosterTabProps> = ({
@@ -387,6 +391,7 @@ const CaseRosterTab: React.FC<CaseRosterTabProps> = ({
   onInspectRawData,
   isDark,
   filterCaseIds,
+  sopStatusByCase,
 }) => {
   const [filter, setFilter] = useState<TraceFilterMode>('all');
   const [search, setSearch] = useState('');
@@ -492,6 +497,9 @@ const CaseRosterTab: React.FC<CaseRosterTabProps> = ({
         ) : (
           filtered.map((rec) => {
             const expanded = expandedId === rec.caseId;
+            const sopInfo = sopStatusByCase?.get(rec.caseId);
+            const sopCompliant = sopInfo ? sopInfo.isCompliant : true;
+            const isAltRouteSopCompliant = !rec.isCompliant && sopCompliant;
             return (
               <div
                 key={rec.caseId}
@@ -508,8 +516,10 @@ const CaseRosterTab: React.FC<CaseRosterTabProps> = ({
                   }}
                 >
                   <div className="flex items-center gap-2.5">
-                    {rec.isCompliant ? (
+                    {rec.isCompliant && sopCompliant ? (
                       <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
+                    ) : isAltRouteSopCompliant ? (
+                      <AlertTriangle className="w-4 h-4 text-amber-500 shrink-0" />
                     ) : (
                       <XCircle className="w-4 h-4 text-rose-500 shrink-0" />
                     )}
@@ -521,6 +531,24 @@ const CaseRosterTab: React.FC<CaseRosterTabProps> = ({
                         className="flex items-center gap-1.5 mt-1 flex-wrap"
                         title={`Token Balance: ${rec.producedTokens} produced, ${rec.consumedTokens} consumed, ${rec.missingTokens} missing, ${rec.remainingTokens} remaining`}
                       >
+                        <span
+                          className={`px-1.5 py-0.5 rounded text-[10px] font-semibold border ${
+                            rec.isCompliant
+                              ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20'
+                              : 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20'
+                          }`}
+                        >
+                          Topological Route: {rec.isCompliant ? '✅ Aligned' : '⚠️ Alternative Route'}
+                        </span>
+                        <span
+                          className={`px-1.5 py-0.5 rounded text-[10px] font-semibold border ${
+                            sopCompliant
+                              ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20'
+                              : 'bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/20'
+                          }`}
+                        >
+                          Business Rules: {sopCompliant ? '✅ 100% SOP Compliant' : `❌ ${sopInfo?.violationsCount ?? 0} Rule Breaches`}
+                        </span>
                         <span className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
                           {rec.consumedTokens} Steps Processed
                         </span>
@@ -535,6 +563,11 @@ const CaseRosterTab: React.FC<CaseRosterTabProps> = ({
                           </span>
                         )}
                       </div>
+                      {isAltRouteSopCompliant && (
+                        <p className="text-[10px] text-amber-600 dark:text-amber-400 mt-1">
+                          Case took an alternative or looping route, but all SOP Business Rules were satisfied.
+                        </p>
+                      )}
                     </div>
                   </div>
 
@@ -661,6 +694,7 @@ const GatewaysTab: React.FC<GatewaysTabProps> = ({ result, onSelectGateway, isDa
 export const BpmnReplayDashboard: React.FC<BpmnReplayDashboardProps> = ({
   replayResult,
   bpmnParseResult,
+  sopAuditResult,
   onRunReplay,
   isEvaluating = false,
   onSelectDeviationEdge,
@@ -692,6 +726,18 @@ export const BpmnReplayDashboard: React.FC<BpmnReplayDashboardProps> = ({
     if (!filterCaseIdsSet) return replayResult.caseRecords.length;
     return replayResult.caseRecords.filter((r) => filterCaseIdsSet.has(r.caseId)).length;
   }, [replayResult, filterCaseIdsSet]);
+
+  const sopStatusByCase = useMemo(() => {
+    const map = new Map<string, { isCompliant: boolean; violationsCount: number }>();
+    const records = sopAuditResult?.caseAuditRecords || sopAuditResult?.caseRecords || [];
+    for (const ar of records) {
+      if (!ar || !ar.caseId) continue;
+      const violationsCount = typeof ar.totalViolations === 'number' ? ar.totalViolations : (ar.violations?.length ?? 0);
+      const isCompliant = Boolean(ar.isWhitelisted) || (typeof ar.isCompliant === 'boolean' ? ar.isCompliant : violationsCount === 0);
+      map.set(ar.caseId, { isCompliant, violationsCount: isCompliant ? 0 : violationsCount });
+    }
+    return map;
+  }, [sopAuditResult]);
 
   // Merge legacy callbacks
   const handleSelectDeviation = onSelectDeviationEdge ?? onFocusDeviatingEdge;
@@ -790,6 +836,7 @@ export const BpmnReplayDashboard: React.FC<BpmnReplayDashboardProps> = ({
             onInspectRawData={onInspectRawData}
             isDark={isDark}
             filterCaseIds={filterCaseIds}
+            sopStatusByCase={sopStatusByCase}
           />
         )}
         {activeTab === 'gateways' && (

@@ -165,6 +165,28 @@ export interface RuleEvaluationResult {
 export type RuleEvaluationSummary = RuleEvaluationResult;
 
 /**
+ * Dual-Perspective Verdict Classification (Topology vs. SOP Business Rules).
+ */
+export type DualPerspectiveVerdict =
+  | 'compliant'
+  | 'alternative_route_sop_compliant'
+  | 'sop_violation'
+  | 'whitelisted';
+
+export interface TopologyVerdictStatus {
+  isAligned: boolean;
+  fitnessScore: number; // 0.0 - 100.0
+  deviationsCount: number;
+  hasAlternativeOrLoop: boolean;
+}
+
+export interface RuleVerdictStatus {
+  isCompliant: boolean;
+  complianceScore: number; // 0.0 - 100.0
+  violationsCount: number;
+}
+
+/**
  * Per-Case Audit Record (Case Audit Roster Row).
  */
 export interface CaseAuditRecord {
@@ -181,6 +203,9 @@ export interface CaseAuditRecord {
   involvedResources?: string[];
   isWhitelisted?: boolean;
   whitelistReason?: string;
+  topologyStatus?: TopologyVerdictStatus;
+  ruleStatus?: RuleVerdictStatus;
+  overallVerdict?: DualPerspectiveVerdict;
 }
 
 export type ConflictType =

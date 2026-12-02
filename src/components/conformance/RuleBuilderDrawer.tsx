@@ -40,6 +40,8 @@ export interface RuleBuilderDrawerProps {
   allActivities: string[];
   availableAttributes?: string[];
   theme?: 'dark' | 'light';
+  layoutMode?: 'split' | 'overlay';
+  showBackdrop?: boolean;
 }
 
 /**
@@ -206,6 +208,8 @@ export const RuleBuilderDrawer: React.FC<RuleBuilderDrawerProps> = ({
   allActivities = [],
   availableAttributes = [],
   theme = 'light',
+  layoutMode = 'overlay',
+  showBackdrop = false,
 }) => {
   const activeEditingRule = propEditingRule || initialRule || null;
   const isDark = theme === 'dark';
@@ -568,25 +572,40 @@ export const RuleBuilderDrawer: React.FC<RuleBuilderDrawerProps> = ({
     onClose();
   }, [isValid, activeEditingRule, resolvedName, ruleType, activityA, isBinary, activityB, computedSlaSeconds, minOccurrences, maxOccurrences, description, isEnabled, onSaveRule, onClose, scopeEnabled, scopeAttribute, scopeOperator, scopeValue]);
 
+  if (layoutMode === 'split' && !isOpen) {
+    return null;
+  }
+
+  const isSplit = layoutMode === 'split';
+  const themeCls = isDark
+    ? 'bg-slate-900 border-slate-800 text-slate-100'
+    : 'bg-white border-slate-200 text-slate-800';
+
   return (
     <>
-      {/* Backdrop */}
-      <div
-        className={`fixed inset-0 bg-slate-950/60 backdrop-blur-xs z-40 transition-opacity duration-300 ease-in-out ${
-          isOpen ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
-        }`}
-        onClick={onClose}
-        aria-hidden="true"
-      />
+      {/* Optional Backdrop (disabled by default so canvas activities stay legible) */}
+      {!isSplit && showBackdrop && (
+        <div
+          className={`fixed inset-0 bg-slate-950/60 backdrop-blur-xs z-40 transition-opacity duration-300 ease-in-out ${
+            isOpen ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
+          }`}
+          onClick={onClose}
+          aria-hidden="true"
+        />
+      )}
 
-      {/* Slide-over Drawer */}
+      {/* Rule Builder Panel (split-pane docked or non-fading right overlay) */}
       <aside
         role="dialog"
-        aria-modal="true"
+        aria-modal={!isSplit && showBackdrop ? 'true' : 'false'}
         aria-labelledby="rule-builder-title"
-        className={`fixed inset-y-0 right-0 w-full sm:w-[500px] md:w-[540px] z-50 flex flex-col border-l shadow-2xl transition-transform duration-300 ease-in-out ${
-          isOpen ? 'translate-x-0' : 'translate-x-full'
-        } ${isDark ? 'bg-slate-900 border-slate-800 text-slate-100' : 'bg-white border-slate-200 text-slate-800'}`}
+        className={
+          isSplit
+            ? `h-full w-full flex flex-col border-l ${themeCls}`
+            : `fixed inset-y-0 right-0 w-full sm:w-[480px] md:w-[520px] z-50 flex flex-col border-l shadow-2xl transition-transform duration-300 ease-in-out ${
+                isOpen ? 'translate-x-0' : 'translate-x-full pointer-events-none'
+              } ${themeCls}`
+        }
       >
         {/* Drawer Header */}
         <div className={`px-5 py-4 border-b flex items-center justify-between ${isDark ? 'border-slate-800' : 'border-slate-200'}`}>

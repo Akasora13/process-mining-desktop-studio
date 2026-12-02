@@ -2,8 +2,9 @@ import React, { useState, useMemo } from 'react';
 import { X, Trash2, Plus } from 'lucide-react';
 import type { Node } from '@xyflow/react';
 import type { ConformanceRule, ConformanceAuditResult, RuleType } from '../../types/conformance';
-import { getRuleSource } from '../../types/conformance';
+import { getRuleSource, getRuleTarget } from '../../types/conformance';
 import type { BpmnNodeData } from '../../utils/bpmnLayout';
+import { summarizeRuleBreachTargets } from '../../utils/conformanceAnalytics';
 
 export interface NodeRulePopoverProps {
   node: Node<BpmnNodeData>;
@@ -13,6 +14,8 @@ export interface NodeRulePopoverProps {
   onClose: () => void;
   onSaveRule?: (rule: ConformanceRule) => void;
   onDeleteRule?: (ruleId: string) => void;
+  readOnly?: boolean;
+  onSwitchToEditor?: () => void;
   theme?: 'dark' | 'light';
 }
 
@@ -24,17 +27,26 @@ export const NodeRulePopover: React.FC<NodeRulePopoverProps> = ({
   onClose,
   onSaveRule,
   onDeleteRule,
+  readOnly = false,
+  onSwitchToEditor,
   theme = 'light',
 }) => {
   const isDark = theme === 'dark';
   const activityLabel = node.data?.label || node.id;
 
-  // 1. Filter existing entity existence rules for this node
+  // 1. Filter existing entity & sequence rules anchored to this node
   const nodeRules = useMemo(() => {
     return rules.filter(
       (r) =>
-        getRuleSource(r).toLowerCase() === activityLabel.toLowerCase() &&
-        ['mandatory', 'forbidden', 'max_activity_occurrences', 'max_repetitions'].includes(r.ruleType)
+        getRuleSource(r).trim().toLowerCase() === activityLabel.trim().toLowerCase() &&
+        [
+          'mandatory',
+          'forbidden',
+          'max_activity_occurrences',
+          'max_repetitions',
+          'directly_follows',
+          'eventually_follows',
+        ].includes(r.ruleType)
     );
   }, [rules, activityLabel]);
 
@@ -87,7 +99,7 @@ export const NodeRulePopover: React.FC<NodeRulePopoverProps> = ({
       <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800">
         <div>
           <span className="text-[10px] font-bold uppercase tracking-wider text-blue-500">
-            Node Entity Rules
+            {readOnly ? 'Node Inspection (Read-Only)' : 'Node Entity Rules'}
           </span>
           <h4 className="text-sm font-black truncate max-w-[220px]" title={activityLabel}>
             {activityLabel}
@@ -110,20 +122,32 @@ export const NodeRulePopover: React.FC<NodeRulePopoverProps> = ({
           </p>
         ) : (
           nodeRules.map((r) => {
-            const auditRes = auditResult?.ruleResults?.find((res) => res.ruleId === r.id);
-            const violationCount = auditRes?.violationCount || 0;
+            const auditRes =
+              auditResult?.ruleResults?.find((res) => res.ruleId === r.id) ??
+              auditResult?.ruleEvaluations?.find((res) => res.ruleId === r.id);
+            const breachSummary = summarizeRuleBreachTargets(r, auditResult);
+            const violationCount = auditRes?.violationCount ?? breachSummary.totalViolations ?? 0;
             return (
               <div
                 key={r.id}
                 className="flex items-center justify-between p-2 rounded-xl border border-slate-200/60 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/50 text-xs"
               >
-                <div className="truncate mr-2">
+                <div className="min-w-0 flex-1 mr-2">
                   <div className="font-semibold truncate">{r.name}</div>
-                  <div className="text-[10px] text-slate-400">
+                  <div className="text-[10px] text-slate-400 truncate">
                     {r.ruleType === 'mandatory' && `Mandatory (≥ ${r.minOccurrences || 1}x)`}
                     {r.ruleType === 'forbidden' && 'Forbidden (0x)'}
-                    {r.ruleType === 'max_activity_occurrences' && `Max ${r.maxOccurrences || 1}x`}
+                    {(r.ruleType === 'max_activity_occurrences' || r.ruleType === 'max_repetitions') &&
+                      `Max ${r.maxOccurrences || 1}x`}
+                    {r.ruleType === 'directly_follows' && `Must Next: ${getRuleTarget(r)}`}
+                    {r.ruleType === 'eventually_follows' && `Before: ${getRuleTarget(r)}`}
                   </div>
+                  {violationCount > 0 && breachSummary.actualTargets.length > 0 && (
+                    <div className="text-[10px] text-rose-500 dark:text-rose-400 mt-0.5 whitespace-normal break-words">
+                      Actual breaches:{' '}
+                      {breachSummary.actualTargets.map((t) => `→ ${t.target} (${t.count})`).join(', ')}
+                    </div>
+                  )}
                 </div>
                 <div className="flex items-center gap-1.5 shrink-0">
                   {violationCount > 0 && (
@@ -131,7 +155,7 @@ export const NodeRulePopover: React.FC<NodeRulePopoverProps> = ({
                       ⚠️ {violationCount}
                     </span>
                   )}
-                  {onDeleteRule && (
+                  {!readOnly && onDeleteRule && (
                     <button
                       type="button"
                       onClick={() => onDeleteRule(r.id)}
@@ -148,8 +172,26 @@ export const NodeRulePopover: React.FC<NodeRulePopoverProps> = ({
         )}
       </div>
 
-      {/* Add Rule Form */}
-      {isAdding ? (
+      {/* Add Rule Form (Editor Only) / Read-Only Footer (Audit View) */}
+      {readOnly ? (
+        <div className="pt-2.5 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
+          <span className="text-[10px] text-slate-400 dark:text-slate-500">
+            Audit View is read-only.
+          </span>
+          {onSwitchToEditor && (
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                onSwitchToEditor();
+              }}
+              className="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-900/60 transition-colors cursor-pointer whitespace-nowrap"
+            >
+              Switch to Model Editor
+            </button>
+          )}
+        </div>
+      ) : isAdding ? (
         <div className="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-2.5">
           <div>
             <label className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block mb-1">

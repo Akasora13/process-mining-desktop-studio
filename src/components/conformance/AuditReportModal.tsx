@@ -4,6 +4,7 @@ import {
   Printer,
 } from 'lucide-react';
 import type {
+  CaseAuditRecord,
   ConformanceAuditResult,
   ConformanceRule,
   RankedProblemFinding,
@@ -15,6 +16,7 @@ export interface AuditReportModalProps {
   isOpen: boolean;
   onClose: () => void;
   auditResult: ConformanceAuditResult;
+  dualPerspectiveCases?: CaseAuditRecord[];
   rules: ConformanceRule[];
   rankedProblems?: RankedProblemFinding[];
   datasetName?: string;
@@ -25,6 +27,7 @@ export const AuditReportModal: React.FC<AuditReportModalProps> = ({
   isOpen,
   onClose,
   auditResult,
+  dualPerspectiveCases,
   rules,
   rankedProblems: propRankedProblems,
   datasetName = 'Default Process Dataset',
@@ -56,14 +59,17 @@ export const AuditReportModal: React.FC<AuditReportModalProps> = ({
     return computeRankedProblemFindings(auditResult, [], rules, [], { maxFindings: 10 });
   }, [propRankedProblems, auditResult, rules]);
 
-  // Extract top non-compliant cases across the dataset
+  // Extract top non-compliant / alternative-route cases across the dataset
   const topDeviations = useMemo(() => {
-    const cases = auditResult.caseAuditRecords || auditResult.caseRecords || [];
+    const cases =
+      dualPerspectiveCases && dualPerspectiveCases.length > 0
+        ? dualPerspectiveCases
+        : auditResult.caseAuditRecords || auditResult.caseRecords || [];
     const nonCompliant = cases.filter((c) => !c.isCompliant);
     return nonCompliant
       .sort((a, b) => b.totalViolations - a.totalViolations || a.fitness - b.fitness)
       .slice(0, 10);
-  }, [auditResult]);
+  }, [auditResult, dualPerspectiveCases]);
 
   if (!isOpen) return null;
 
@@ -408,25 +414,68 @@ export const AuditReportModal: React.FC<AuditReportModalProps> = ({
                 <p className="text-xs text-emerald-600 italic">No violations detected. All cases 100% compliant.</p>
               ) : (
                 <div className="space-y-3">
-                  {topDeviations.map((c) => (
-                    <div key={c.caseId} className="p-3 rounded-lg border border-slate-200 bg-slate-50/50 text-xs">
-                      <div className="flex items-center justify-between mb-1">
-                        <span className="font-bold text-slate-900">{c.caseId}</span>
-                        <span className="text-rose-600 font-bold">{c.totalViolations} Violations</span>
-                      </div>
-                      <div className="text-[11px] text-slate-500 mb-2">
-                        Fitness: {c.fitnessScore.toFixed(1)}% • Duration: {formatDuration(c.durationSeconds)} • Events: {c.traceLength}
-                      </div>
-                      <ul className="list-disc list-inside space-y-0.5 text-[11px] text-slate-700">
-                        {c.violations.slice(0, 3).map((v, i) => (
-                          <li key={i}>{v.description}</li>
-                        ))}
-                        {c.violations.length > 3 && (
-                          <li className="text-slate-400 italic">...and {c.violations.length - 3} more violation(s)</li>
+                  {topDeviations.map((c) => {
+                    const isAltRoute = c.overallVerdict === 'alternative_route_sop_compliant';
+                    const safeFitness = (
+                      typeof c.fitnessScore === 'number' && Number.isFinite(c.fitnessScore)
+                        ? c.fitnessScore
+                        : typeof c.fitness === 'number' && Number.isFinite(c.fitness)
+                          ? c.fitness * 100
+                          : 100
+                    ).toFixed(1);
+                    return (
+                      <div key={c.caseId} className="p-3 rounded-lg border border-slate-200 bg-slate-50/50 text-xs">
+                        <div className="flex items-center justify-between gap-2 mb-1 flex-wrap">
+                          <div className="flex items-center gap-2">
+                            <span className="font-bold text-slate-900">{c.caseId}</span>
+                            {isAltRoute ? (
+                              <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-300">
+                                Alternative Route • 100% SOP Compliant
+                              </span>
+                            ) : (
+                              <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-rose-100 text-rose-700 border border-rose-300">
+                                SOP Rule Breach
+                              </span>
+                            )}
+                          </div>
+                          <span className={`font-bold ${isAltRoute ? 'text-amber-700' : 'text-rose-600'}`}>
+                            {c.totalViolations} {isAltRoute ? 'Route Deviations' : 'Violations'}
+                          </span>
+                        </div>
+                        <div className="text-[11px] text-slate-500 mb-1.5">
+                          Fitness: {safeFitness}% • Duration: {formatDuration(c.durationSeconds)} • Events: {c.traceLength}
+                        </div>
+                        {(c.topologyStatus || c.ruleStatus) && (
+                          <div className="text-[11px] text-slate-600 mb-2 flex flex-wrap gap-3">
+                            {c.topologyStatus && (
+                              <span>
+                                <strong>Topological Route:</strong>{' '}
+                                {c.topologyStatus.isAligned
+                                  ? 'Aligned with Graph Baseline'
+                                  : `Alternative Route (${c.topologyStatus.deviationsCount} deviations)`}
+                              </span>
+                            )}
+                            {c.ruleStatus && (
+                              <span>
+                                <strong>Business Rules:</strong>{' '}
+                                {c.ruleStatus.isCompliant
+                                  ? '100% SOP Compliant'
+                                  : `${c.ruleStatus.violationsCount} Rule Breach(es)`}
+                              </span>
+                            )}
+                          </div>
                         )}
-                      </ul>
-                    </div>
-                  ))}
+                        <ul className="list-disc list-inside space-y-0.5 text-[11px] text-slate-700">
+                          {c.violations.slice(0, 3).map((v, i) => (
+                            <li key={i}>{v.description}</li>
+                          ))}
+                          {c.violations.length > 3 && (
+                            <li className="text-slate-400 italic">...and {c.violations.length - 3} more violation(s)</li>
+                          )}
+                        </ul>
+                      </div>
+                    );
+                  })}
                 </div>
               )}
             </div>
