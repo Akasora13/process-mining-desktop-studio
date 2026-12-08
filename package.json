@@ -3,10 +3,31 @@
   "private": true,
   "version": "0.1.0",
   "description": "Kiln — Offline-first Process Mining Desktop Studio powered by Tauri v2, Rust, DuckDB, and React",
+  "author": "Rafael <farrelarvino1@gmail.com>",
   "license": "MIT",
+  "homepage": "https://github.com/Akasora13/process-mining-desktop-studio#readme",
+  "bugs": {
+    "url": "https://github.com/Akasora13/process-mining-desktop-studio/issues"
+  },
   "repository": {
     "type": "git",
     "url": "git+https://github.com/Akasora13/process-mining-desktop-studio.git"
+  },
+  "keywords": [
+    "process-mining",
+    "conformance-checking",
+    "bpmn",
+    "petri-net",
+    "dfg",
+    "duckdb",
+    "tauri",
+    "rust",
+    "react",
+    "typescript",
+    "elkjs"
+  ],
+  "engines": {
+    "node": "^20.19.0 || >=22.12.0"
   },
   "type": "module",
   "scripts": {

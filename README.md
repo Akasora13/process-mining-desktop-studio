@@ -2,17 +2,39 @@
   <img src="public/banner.png" alt="Kiln - Modern, Agile Process Mining Engine" width="100%" />
 </p>
 
+<p align="center">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="License: MIT" /></a>
+  <img src="https://img.shields.io/badge/Tauri-v2-24C8D8?logo=tauri&logoColor=white" alt="Tauri v2" />
+  <img src="https://img.shields.io/badge/Rust-1.90%2B-DEA584?logo=rust&logoColor=white" alt="Rust 1.90+" />
+  <img src="https://img.shields.io/badge/DuckDB-1.2%20Embedded-FFF000?logo=duckdb&logoColor=black" alt="DuckDB 1.2" />
+  <img src="https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black" alt="React 19" />
+  <img src="https://img.shields.io/badge/TypeScript-7.0-3178C6?logo=typescript&logoColor=white" alt="TypeScript" />
+  <img src="https://img.shields.io/badge/Tests-1%2C128%20Passing-22C55E" alt="1,128 Tests Passing" />
+</p>
+
 # 🔥 Kiln — Process Mining Desktop Studio
 
 > **Stop guessing how your business actually runs. Uncover the real truth behind your event logs in milliseconds.**
 
-Ever wondered why that purchase order took 3 weeks, where customer applications quietly get stuck, or whether your operations actually comply with official SOPs? 
+Ever wondered why that purchase order took 3 weeks, where customer applications quietly get stuck, or whether your operations actually comply with official SOPs?
 
 **Kiln Process Mining Desktop Studio** is a blazing-fast, **100% offline**, enterprise-grade process intelligence platform built with **Tauri v2, Rust, Embedded DuckDB, React 19, TypeScript, and ELK.js**. It turns raw, messy event logs (from ERPs, CRMs, core banking, or large-scale CSVs) into interactive process maps, pinpoints hidden bottlenecks using outlier-resilient median metrics, replays historical workflows with 60 FPS animated token simulations, and audits organizational compliance—all right from your desktop.
 
 🔒 **100% Private & Offline**: Sensitive financial, healthcare, and audit logs never leave your machine.  
-🚀 **Zero Runtime Bloat**: Native Rust + bundled DuckDB compute core. No JVM, no Python environment, no external database installation required.  
+🚀 **Zero Runtime Bloat**: Native Rust + bundled DuckDB compute core. No JVM, no Python environment, and no external database installation required.  
 ⏱️ **Enterprise Scale & Speed**: Ingests 100,000+ events directly into in-memory DuckDB via zero-IPC native file loading and computes complex Directly-Follows Graphs (DFG) in milliseconds.
+
+---
+
+## 📑 Table of Contents
+
+- [Key Capabilities](#-key-capabilities)
+- [Architecture & Tech Stack](#️-architecture--tech-stack)
+- [Built-in Sample Datasets & `.pms` Format](#-built-in-sample-datasets--pms-project-format)
+- [Project Structure](#-project-structure)
+- [Getting Started](#-getting-started)
+- [Testing & Quality Assurance](#-testing--quality-assurance)
+- [Changelog & License](#-changelog--license)
 
 ---
 
@@ -21,7 +43,7 @@ Ever wondered why that purchase order took 3 weeks, where customer applications 
 ### 1. 🛡️ Conformance Checking & SOP Audit Studio (Unified Baseline & Governance Engine)
 * **Dedicated Audit Studio Page**: Separate studio view accessible via the top view switcher (`[ 🗺️ Process Discovery ]` vs `[ 🛡️ Conformance Audit ]`) with zero-latency state preservation.
 * **3-Way Unified Reference Model**: Audit against 3 enterprise reference sources:
-  * **Option A — Declarative SOP Rules**: Visual rule builder supporting 7 rule types (Directly Follows, Eventually Follows, Mandatory Existence, Forbidden Activity, SLA Max Duration, Max Repetitions, Forbidden Transitions).
+  * **Option A — Declarative SOP Rules**: Visual rule builder supporting declarative SOP rule evaluation (`directly_follows`, `eventually_follows`, `mandatory`, `forbidden`, `sla_max_duration`, `max_repetitions`, `max_activity_occurrences`, `max_transition_repeats`, `forbidden_transition`).
   * **Option B — Golden Variant Discovery**: 1-click golden path discovery with interactive step-by-step route preview (`A ➔ B ➔ C ➔ D`).
   * **Option C — Native BPMN 2.0 XML Ingestion**: Ingest standard BPMN 2.0 `.bpmn` or `.xml` process diagrams directly.
 * **Native Rust BPMN 2.0 Engine & Petri Net Token Replay**:
@@ -50,20 +72,20 @@ Ever wondered why that purchase order took 3 weeks, where customer applications 
 
 ### 2. 🗺️ Directly-Follows Graph (DFG) Discovery
 * **Real-time Graph Generation**: Discovers sequential workflows from raw event logs with sub-second Sugiyama layout re-computation.
-* **Compact Anti-Bloat Node Anatomy**: High-density cards (~170px x 48px) with minimalist Start/End indicator pips and concise frequency badges (e.g. `15x`).
+* **Compact Anti-Bloat Node Anatomy**: High-density cards (~170px × 48px) with minimalist Start/End indicator pips and concise frequency badges (e.g. `15x`).
 * **Closed Directional Arrowheads**: Prominent SVG marker arrowheads (`ArrowClosed`) on all transition edges for unambiguous workflow directionality.
 * **Hierarchical Sugiyama Layout**: Powered by ELK.js for consistent downward flow with zero overlapping nodes.
 
 ### 3. ⏱️ Outlier-Resilient Bottleneck Diagnosis
 * **Median Duration Prioritization**: Prioritizes **Median Duration** over Mean Duration to eliminate skew from weekend pauses, holidays, and off-hour delays.
-* **Dynamic Transition Thickness**: Transition stroke width scales dynamically (1.5px - 4.0px) proportional to frequency volume.
-* **Bottleneck Color Gradient**: Instant transition color coding: **Sky Blue** (normal flow) -> **Coral / Warm Rose** (severe bottleneck delays).
+* **Dynamic Transition Thickness**: Transition stroke width scales dynamically (`1.5px` – `4.0px`) proportional to frequency volume.
+* **Bottleneck Color Gradient**: Instant transition color coding: **Sky Blue** (normal flow) → **Coral / Warm Rose** (severe bottleneck delays).
 * **Instant Metric Mode Toggle**: Switch between **Frequency Mode** and **Time Mode** with a single click.
 
 ### 4. 🧭 Dominant Backbone Graph Simplification
 * **0% Path Island-Free Invariant**: Mathematical guarantee of zero disconnected or isolated activity nodes at 0% Path threshold across arbitrary diamond, cascaded, or dead-end process topologies.
 * **Majority Rework Cycle Retention**: Rework loops and cycles representing >50% of an activity's outbound transitions are preserved even at the minimum path threshold.
-* **Deterministic Tie-Breaking**: Strict hierarchy for equal-frequency transition selection (Faster Median Duration -> Lower Mean Duration -> Forward Transition over Rework -> Lexicographical Edge ID).
+* **Deterministic Tie-Breaking**: Strict hierarchy for equal-frequency transition selection (Faster Median Duration → Lower Mean Duration → Forward Transition over Rework → Lexicographical Edge ID).
 
 ### 5. 🎞️ 60 FPS Historical Token Simulation
 * **Animated Historical Replay**: Exact SVG path length sampling (`pathElement.getPointAtLength`) at 60 FPS, ensuring particles follow edge curvatures cleanly.
@@ -104,25 +126,42 @@ Ever wondered why that purchase order took 3 weeks, where customer applications 
 
 | Layer | Technologies | Responsibility |
 | :--- | :--- | :--- |
-| **Desktop Shell** | [Tauri v2](https://tauri.app/) (Rust) | Native Windows window management, IPC bridge, local file system security |
+| **Desktop Shell** | [Tauri v2](https://tauri.app/) (Rust) | Native desktop window management, IPC bridge, local file system security |
 | **Compute & Storage Core** | [Rust](https://www.rust-lang.org/) (`src-tauri/`) & [DuckDB](https://duckdb.org/) (`1.2` bundled) | Zero-IPC CSV ingestion, server-side SQL slicing & pagination, DFG computation, Dominant Backbone algorithm, median lead times, native BPMN 2.0 XML parsing (`quick-xml 0.37`), and Petri Net token replay |
-| **Canvas & Layout** | [@xyflow/react](https://reactflow.dev/) & [ELK.js](https://github.com/kieler/elkjs) | Interactive canvas, Sugiyama hierarchical layered layout, token animations |
+| **Canvas & Layout** | [@xyflow/react](https://reactflow.dev/) (`12.x`) & [ELK.js](https://github.com/kieler/elkjs) | Interactive canvas, Sugiyama hierarchical layered layout, token animations |
 | **Frontend UI** | [React 19](https://react.dev/), [TypeScript](https://www.typescriptlang.org/), [Tailwind CSS v4](https://tailwindcss.com/) | Modular studio UI, ControlToolbar, StudioHubSidebar, ConformanceStudio, Lucide icons |
+
+---
+
+## 📦 Built-in Sample Datasets & `.pms` Project Format
+
+Kiln ships with ready-to-explore offline datasets and reference models so you can evaluate discovery, bottleneck simulation, and BPMN conformance immediately:
+
+| Asset | Location | Description |
+| :--- | :--- | :--- |
+| **Banking Loan Application Log** | `public/loan_application.csv` & `src-tauri/sample_data/loan_application.csv` | 15 cases, 130 events, includes `resource` & `loan_amount` attributes, rework loops, and approval bottlenecks |
+| **Banking Loan BPMN 2.0 Model** | `src-tauri/sample_data/loan_application_model.bpmn` | Standard BPMN 2.0 XML reference model with parallel/exclusive gateways for Petri Net token replay |
+| **Pizza Orders Fulfillment Log** | `public/pizza_orders.csv` & `src-tauri/sample_data/pizza_orders.csv` | 12 cases, 80+ events modeling multi-stage restaurant order preparation and delivery |
+
+### `.pms` Project Persistence (`Schema 2.0.0` / `2.1.0`)
+* **Embedded Mode (< 25 MB)**: Packages raw CSV data alongside column mappings, active slice filters, DFG threshold sliders, metric mode, conformance rules, whitelisted exceptions, and baseline version snapshots in a portable `.pms` JSON file.
+* **External Path Mode (≥ 25 MB)**: Stores an `external_path` reference for large datasets so `.pms` files stay lightweight while re-ingesting directly into DuckDB on load.
 
 ---
 
 ## 📁 Project Structure
 
-```
-├── public/                         # Static Assets, Kiln Branding, and Sample Datasets
+```text
+├── public/                         # Static Assets, Kiln Branding, Favicons & Sample Datasets
 │   ├── banner.png                  # Kiln Hero Banner
 │   ├── kiln-logo.png               # Official Kiln Primary Brand Identity
 │   ├── kiln-mark.png               # High-Resolution Kiln Icon Mark
+│   ├── favicon.{ico,svg,png}       # Desktop & Web Favicon Suite
 │   ├── loan_application.csv        # Banking Loan Sample Event Log
 │   └── pizza_orders.csv            # Restaurant Fulfillment Sample Event Log
-├── src/                            # React 19 Frontend
+├── src/                            # React 19 + TypeScript Frontend
 │   ├── components/                 # UI Components
-│   │   ├── conformance/            # Conformance Studio Suite (Iteration 3 & Phase 4)
+│   │   ├── conformance/            # Conformance Studio Suite
 │   │   │   ├── ActiveRulesMatrix.tsx
 │   │   │   ├── AuditKpiStrip.tsx
 │   │   │   ├── AuditReportModal.tsx
@@ -150,11 +189,12 @@ Ever wondered why that purchase order took 3 weeks, where customer applications 
 │   │   ├── FloatingInspectorPopover.tsx # Instant element inspection popover
 │   │   ├── HeaderBar.tsx           # Top view switcher, project actions & filter pills
 │   │   ├── OnboardingHub.tsx       # Welcome screen & dataset selector
-│   │   ├── RawDataViewerModal.tsx  # Tabular event log viewer modal
+│   │   ├── RawDataViewerModal.tsx  # Paginated tabular event log viewer & filter matrix
 │   │   ├── SaveProjectModal.tsx    # Project state export modal
 │   │   ├── SimulationTimelineController.tsx # Playback timeline scrubber
 │   │   ├── SimulationTokenOverlay.tsx       # 60 FPS SVG token animation overlay
-│   │   └── StudioHubSidebar.tsx    # Multi-tab drawer (KPI, Variants, Inspector, Filters)
+│   │   ├── StudioHubSidebar.tsx    # Multi-tab drawer (KPI, Variants, Inspector, Filters)
+│   │   └── UploadModal.tsx         # Delimiter-aware CSV upload & column mapping wizard
 │   ├── hooks/                      # Custom React Hooks
 │   │   └── useResizableWidth.ts    # Precision horizontal drawer resizer
 │   ├── services/
@@ -175,8 +215,9 @@ Ever wondered why that purchase order took 3 weeks, where customer applications 
 │   │   ├── simulationEngine.ts     # Token timeline interpolation math
 │   │   └── temporalAnalytics.ts    # High-performance in-memory temporal metrics
 │   ├── App.tsx                     # Main application orchestrator & view router
+│   ├── index.css                   # Tailwind CSS v4 theme tokens & print report styles
 │   └── main.tsx                    # React DOM entrypoint
-├── src-tauri/                       # Native Rust Core Engine
+├── src-tauri/                      # Native Rust Core Engine (Tauri v2)
 │   ├── src/
 │   │   ├── bpmn.rs                 # Native Rust BPMN 2.0 XML parser & Petri Net replay
 │   │   ├── conformance.rs          # Native Rust conformance checking engine
@@ -184,17 +225,16 @@ Ever wondered why that purchase order took 3 weeks, where customer applications 
 │   │   ├── lib.rs                  # Tauri command handlers & IPC registration
 │   │   ├── main.rs                 # Tauri application entrypoint
 │   │   └── process_mining.rs       # DFG algorithms, Dominant Backbone, CSV parser
-│   ├── sample_data/                # Built-in sample datasets
-│   │   ├── loan_application.csv    # 15 cases, 130 events, rework loop & bottleneck
-│   │   ├── loan_application_model.bpmn # Standard BPMN 2.0 reference model
-│   │   └── pizza_orders.csv        # 12 cases, 80+ events, restaurant fulfillment
+│   ├── sample_data/                # Built-in sample datasets & BPMN 2.0 model
 │   ├── tests/                      # Native Rust integration, adversarial & DuckDB scaling tests
+│   ├── build.rs                    # Tauri build script
+│   ├── Cargo.toml                  # Rust crate manifest (Edition 2024, MSRV 1.90)
 │   └── tauri.conf.json             # Tauri v2 desktop configuration
 └── tests/                          # Automated Unit, Integration, Adversarial & Benchmark Suites
-    ├── benchmarks/                 # 100k-event DuckDB scaling benchmarks
-    ├── conformance/                # Dedicated Conformance E2E & Boundary Tests (169 tests)
+    ├── benchmarks/                 # 100k-event DuckDB scaling & React memory benchmarks
+    ├── conformance/                # Dedicated Conformance E2E, Parity & Adversarial Suites (169 tests)
     ├── harness/                    # Reference test engines and assertion helpers
-    ├── tier1/                      # 37 core feature suites (F1 - F37)
+    ├── tier1/                      # 38 core feature & forensic suites (F1–F37 + M2)
     ├── tier2/                      # Boundary & corner cases
     ├── tier3/                      # Pairwise interaction combinations
     ├── tier4/                      # Real-world workload scenarios
@@ -207,8 +247,8 @@ Ever wondered why that purchase order took 3 weeks, where customer applications 
 ## 🚀 Getting Started
 
 ### Prerequisites
-* **Node.js**: v18.0.0 or higher
-* **Rust**: `rustc` and `cargo` (required for Desktop mode and building `.exe`)
+* **Node.js**: `v20.19.0+` or `v22.12.0+` (required by Vite 8)
+* **Rust**: `rustc` / `cargo` `v1.90` or higher (Edition 2024; required for Desktop mode and native `.exe` builds)
 * **OS**: Windows 10/11 (macOS and Linux also supported by Tauri v2)
 
 ### 1. Installation
@@ -220,17 +260,17 @@ npm install
 ```
 
 ### 2. Run in Desktop Mode (Tauri Dev)
-Runs the desktop window powered by native Rust backend computation:
+Runs the desktop window powered by native Rust and embedded DuckDB computation:
 ```bash
 npm run tauri dev
 ```
 
 ### 3. Run in Browser Mode (Fast Web Preview)
-Runs the application in any modern web browser with the built-in in-browser engine:
+Runs the application in any modern web browser with the built-in TypeScript fallback engine:
 ```bash
 npm run dev
 ```
-Open [http://localhost:5173](http://localhost:5173) in your browser.
+Open [http://localhost:5173](http://localhost:5173) in your browser. You can also preview a production build with `npm run preview`.
 
 ### 4. Build Standalone Desktop Executable (`.exe`)
 Compiles a self-contained, offline production executable and installer:
@@ -242,16 +282,20 @@ npm run tauri build
 
 ## 🧪 Testing & Quality Assurance
 
-Run the comprehensive test matrix (**824 TypeScript tests + 169 Conformance E2E tests + Native Cargo Rust tests**):
+Run the full verification suite (**1,128 automated tests**: 824 TypeScript master tests + 169 Conformance E2E tests + 135 Native Rust tests):
+
 ```bash
-# Run TypeScript Master E2E & Conformance test runner (824 tests)
+# Run TypeScript Master E2E & Feature test runner (824 tests)
 npx tsx tests/runner.ts
 
-# Run Dedicated Conformance E2E test runner (169 tests)
+# Run Dedicated Conformance E2E & Adversarial test runner (169 tests)
 npx tsx tests/conformance/runner.ts
 
-# Run Native Rust unit, fuzzing, BPMN replay, and DuckDB tests (134 tests)
+# Run Native Rust unit, IPC, adversarial, BPMN replay, and DuckDB tests (135 tests)
 cargo test --manifest-path src-tauri/Cargo.toml
+
+# Run 100k-event DuckDB ingestion & React memory scaling benchmark
+npx tsx tests/benchmarks/benchmark_duckdb_scaling.ts
 
 # Production typecheck & Vite build verification
 npm run build
@@ -262,7 +306,8 @@ npm run lint
 
 ---
 
-## 📄 License & Attribution
+## 📄 Changelog & License
 
+* **Changelog**: See [CHANGELOG.md](CHANGELOG.md) for version and milestone history.
 * **License**: Permissive Open Source ([MIT](LICENSE)).
 * **Attribution**: Diagram canvas powered by `@xyflow/react` (attribution strictly preserved).
