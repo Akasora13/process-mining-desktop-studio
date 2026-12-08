@@ -303,6 +303,35 @@ test(SUITE_G2, 'T1.25.2.4 - Solid knockout badge styling prevents background lin
   );
 });
 
+test(SUITE_G2, 'T1.25.2.5 - EdgeLabelRenderer stacks strictly above SVG edges and keeps dimmed pills opaque', () => {
+  const cssPath = path.resolve(process.cwd(), 'src/index.css');
+  const cssContent = fs.readFileSync(cssPath, 'utf-8');
+  const edgesIdx = cssContent.indexOf('.react-flow__edges');
+  const labelIdx = cssContent.indexOf('.react-flow__edgelabel-renderer');
+  const nodesIdx = cssContent.indexOf('.react-flow__nodes');
+
+  assert(edgesIdx !== -1 && labelIdx !== -1 && nodesIdx !== -1, 'index.css must declare edges, edgelabel-renderer, and nodes rules');
+  assert(
+    edgesIdx < labelIdx && labelIdx < nodesIdx,
+    'index.css must order .react-flow__edgelabel-renderer after .react-flow__edges and before .react-flow__nodes'
+  );
+  assert(
+    /\.react-flow__edgelabel-renderer\s*\{[^}]*z-index:\s*1\s*!important/.test(cssContent),
+    '.react-flow__edgelabel-renderer must set z-index: 1 !important so KPI badges paint above SVG edge lines'
+  );
+
+  const edgeCompPath = path.resolve(process.cwd(), 'src/components/CustomTransitionEdge.tsx');
+  const edgeCompContent = fs.readFileSync(edgeCompPath, 'utf-8');
+  assert(
+    edgeCompContent.includes('zIndex: badgeZIndex'),
+    'CustomTransitionEdge must apply tiered zIndex on EdgeLabelRenderer wrapper'
+  );
+  assert(
+    !edgeCompContent.includes("isDimmed ? 'opacity-20'"),
+    'CustomTransitionEdge must not apply container-level opacity-20 so dimmed knockout pills stay opaque'
+  );
+});
+
 // =============================================================================
 // GROUP 3: Item #8 - Executive Process Summary & Temporal Infographics
 // =============================================================================

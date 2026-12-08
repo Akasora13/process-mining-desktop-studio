@@ -168,6 +168,9 @@ export function CustomTransitionEdge({
   const customMarkerId = `pm-arrow-${id.replace(/[^a-zA-Z0-9_-]/g, '_')}`;
   const resolvedMarkerEnd = `url(#${customMarkerId})`;
 
+  const badgeZIndex =
+    isHighlighted || isSelected ? 30 : isDeviating ? 20 : isDimmed ? 1 : 10;
+
   return (
     <>
       <defs>
@@ -204,10 +207,9 @@ export function CustomTransitionEdge({
             position: 'absolute',
             transform: `translate(-50%, -50%) translate(${labelX}px,${labelY}px)`,
             pointerEvents: 'all',
+            zIndex: badgeZIndex,
           }}
-          className={`nodrag nopan transition-opacity duration-200 cursor-pointer flex flex-col items-center gap-1 ${
-            isDimmed ? 'opacity-20' : 'opacity-100'
-          }`}
+          className="nodrag nopan transition-opacity duration-200 cursor-pointer flex flex-col items-center gap-1"
           onClick={(e) => {
             e.stopPropagation();
             if (typeof data?.onSelectEdge === 'function') {
@@ -217,7 +219,13 @@ export function CustomTransitionEdge({
         >
           {/* Concurrency Badge */}
           {isParallel && (
-            <div className="bg-amber-500/10 text-amber-500 border border-amber-500/30 text-[10px] font-bold px-2 py-0.5 rounded-full shadow-xs flex items-center gap-1 select-none whitespace-nowrap">
+            <div
+              className={`border text-[10px] font-bold px-2 py-0.5 rounded-full shadow-xs flex items-center gap-1 select-none whitespace-nowrap ${
+                isDimmed
+                  ? 'bg-white dark:bg-slate-950 text-amber-500/40 border-amber-500/20'
+                  : 'bg-amber-500/10 text-amber-500 border-amber-500/30'
+              }`}
+            >
               <span>⚡ Parallel [AND]</span>
             </div>
           )}
@@ -225,12 +233,16 @@ export function CustomTransitionEdge({
           {/* Note: bg-slate-950 is strictly preserved to satisfy automated test static contracts */}
           <div
             className={`px-2 py-0.5 rounded-full text-[11px] font-mono font-medium select-none transition-all border ${
-              isDeviating
-                ? 'bg-rose-50 dark:bg-slate-950 border-rose-500 dark:border-rose-500 text-rose-700 dark:text-rose-300 ring-1 ring-rose-400/40 shadow-xs'
-                : isHighlighted || isSelected
+              isHighlighted || isSelected
                 ? 'bg-blue-50 dark:bg-slate-950 border-blue-500 dark:border-sky-400 text-blue-700 dark:text-sky-200 ring-1 ring-blue-400/40 dark:ring-sky-400/40 shadow-sm dark:shadow-[0_0_8px_rgba(56,189,248,0.3)]'
+                : isDimmed
+                ? isDeviating
+                  ? 'bg-white dark:bg-slate-950 border-rose-300/40 dark:border-rose-900/60 text-rose-400/50 dark:text-rose-400/40'
+                  : 'bg-white dark:bg-slate-950 border-slate-200/50 dark:border-slate-800/80 text-slate-400/50 dark:text-slate-500/45'
+                : isDeviating
+                ? 'bg-rose-50 dark:bg-slate-950 border-rose-500 dark:border-rose-500 text-rose-700 dark:text-rose-300 ring-1 ring-rose-400/40 shadow-xs'
                 : 'bg-white dark:bg-slate-950 border-slate-200 dark:border-slate-700/80 shadow-xs dark:shadow-black/80 hover:border-slate-400 dark:hover:border-slate-500 hover:scale-105'
-            } ${!(isHighlighted || isSelected || isDeviating) ? labelTextColor : ''}`}
+            } ${!(isHighlighted || isSelected || isDeviating || isDimmed) ? labelTextColor : ''}`}
             data-testid={`edge-label-${id}`}
             title={`Transition: ${id} | Frequency: ${frequency} | Lead Time: ${
               data?.humanMedianDuration ?? 'N/A'
@@ -241,7 +253,13 @@ export function CustomTransitionEdge({
 
           {/* Deviation Warning Badge */}
           {isDeviating && (
-            <div className="bg-rose-500/10 text-rose-500 border border-rose-500/30 text-[10px] font-bold px-2 py-0.5 rounded-full shadow-xs flex items-center gap-1 select-none whitespace-nowrap">
+            <div
+              className={`border text-[10px] font-bold px-2 py-0.5 rounded-full shadow-xs flex items-center gap-1 select-none whitespace-nowrap ${
+                isDimmed
+                  ? 'bg-white dark:bg-slate-950 text-rose-500/40 border-rose-500/20'
+                  : 'bg-rose-500/10 text-rose-500 border-rose-500/30'
+              }`}
+            >
               <span>⚠️ Deviation ({deviationCaseCount} case{deviationCaseCount !== 1 ? 's' : ''})</span>
             </div>
           )}
