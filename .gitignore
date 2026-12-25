@@ -30,12 +30,6 @@ desktop-dist/
 # Internal agent configs, rules, & orchestration files (Local workspace only)
 .agents/
 AGENTS.md
-PROJECT.md
-TEST_READY.md
-TEST_INFRA.md
-
-# Personal development notes, PRDs, & backlog (Local Obsidian vault only)
-docs/
 
 # Local temporary output logs
 stdout.txt
